@@ -5,6 +5,8 @@ import Link from "next/link";
 import { apiFetch, supabase } from "@/lib/supabase/client";
 import { sincronizarVendas } from "@/lib/sincronizar";
 import MarcaMP from "@/components/MarcaMP";
+import FaixaMarketplaces from "@/components/FaixaMarketplaces";
+import { filtrarPorCusto, passaBusca, totaisPorMarketplace } from "@/lib/pedidos-filtros";
 import { CANAIS, faixaDoPreco } from "@/lib/taxas-publicas";
 import { Sale, brl, mensagemErro, pct } from "@/lib/types";
 
@@ -234,6 +236,8 @@ export default function PedidosPage() {
   const [buscaAtiva, setBuscaAtiva] = useState("");
   // Loja (conta do Mercado Livre) escolhida: "" = todas juntas. A escolha fica lembrada neste navegador.
   const [lojaSel, setLojaSel] = useState<string[]>([]);
+  // Marketplace escolhido na faixa de cima (mercado_livre, shopee, tiktok_shop): null = todos. Vale no lugar da escolha de lojas.
+  const [mpSel, setMpSel] = useState<string | null>(null);
   // Filtro de status do pedido: todos, com custo, sem custo ou negativos (prejuízo)
   const [filtroCusto, setFiltroCusto] = useState<"todos" | "com" | "sem" | "negativos">("todos");
   const soSemCusto = filtroCusto === "sem";
@@ -268,12 +272,19 @@ export default function PedidosPage() {
     }
   }, []);
   const escolherLoja = (ids: string[]) => {
+    setMpSel(null); // escolher lojas à mão desliga o atalho do marketplace
     setLojaSel(ids);
     try {
       localStorage.setItem("pedidos.loja", ids.join(","));
     } catch {
       /* ignora */
     }
+  };
+  // Clique na faixa de marketplaces: mostra só ele (todas as lojas dele); clicar de novo volta a mostrar tudo.
+  // A escolha de lojas salva neste navegador não é apagada: ela volta ao reabrir a tela.
+  const escolherMarketplace = (id: string) => {
+    setMpSel((atual) => (atual === id ? null : id));
+    setLojaSel([]);
   };
   // Pesquisa em todas as datas: espera a pessoa parar de digitar.
   useEffect(() => {
@@ -573,8 +584,8 @@ export default function PedidosPage() {
 
   const baseFiltrada = useMemo(() => {
     const q = busca.trim().toLowerCase();
-    return (linhas ?? []).filter((l) => (lojaSel.length === 0 || lojaSel.includes(l.contaId)) && (!q || l.pedido.toLowerCase().includes(q) || l.pack.includes(q) || l.produto.toLowerCase().includes(q) || l.sku.toLowerCase().includes(q) || l.uf.toLowerCase() === q));
-  }, [linhas, busca, lojaSel]);
+    return (linhas ?? []).filter((l) => (!mpSel || l.mp === mpSel) && (lojaSel.length === 0 || lojaSel.includes(l.contaId)) && passaBusca(l, q));
+  }, [linhas, busca, lojaSel, mpSel]);
   // Pedidos (um pedido pode ter vários itens) que ainda têm alguma venda sem custo
   const pedidosSemCusto = useMemo(() => new Set(baseFiltrada.filter((l) => l.custo === 0).map((l) => l.pack || l.pedido)).size, [baseFiltrada]);
   // Pedidos com prejuízo (soma do que sobrou de todos os itens do pedido abaixo de zero)
@@ -586,16 +597,13 @@ export default function PedidosPage() {
     chaves.forEach((k) => (valor += soma.get(k) ?? 0));
     return { chaves, valor };
   }, [baseFiltrada]);
-  const visiveis = useMemo(
-    () => {
-      if (filtroCusto === "todos") return baseFiltrada;
-      if (filtroCusto === "negativos") return baseFiltrada.filter((l) => negativos.chaves.has(l.pack || l.pedido));
-      // Pedido "sem custo" = algum item do pedido está sem custo; "com custo" = todos os itens têm custo
-      const semCusto = new Set(baseFiltrada.filter((l) => l.custo === 0).map((l) => l.pack || l.pedido));
-      return baseFiltrada.filter((l) => semCusto.has(l.pack || l.pedido) === (filtroCusto === "sem"));
-    },
-    [baseFiltrada, filtroCusto, negativos]
-  );
+  // Pedido "sem custo" = algum item do pedido está sem custo; "com custo" = todos os itens têm custo
+  const visiveis = useMemo(() => filtrarPorCusto(baseFiltrada, filtroCusto), [baseFiltrada, filtroCusto]);
+  // Faixa por marketplace: o que a lista mostraria se você clicasse nele (mesmo período, busca e filtro de custo)
+  const totaisMp = useMemo(() => {
+    const q = busca.trim().toLowerCase();
+    return totaisPorMarketplace((linhas ?? []).filter((l) => passaBusca(l, q)), filtroCusto);
+  }, [linhas, busca, filtroCusto]);
 
   // Um pedido com vários produtos vira uma linha só (valores somados, produtos listados dentro dela).
   const grupos = useMemo(() => {
@@ -859,7 +867,7 @@ export default function PedidosPage() {
             </button>
           ))}
         </div>
-        {lojas.length > 0 && <SeletorLoja lojas={lojas} valor={lojaSel} onChange={escolherLoja} />}
+        {lojas.length > 0 && <SeletorLoja lojas={lojas} valor={lojaSel} onChange={escolherLoja} textoTodas={mpSel ? `Todas (${NOME_MP[mpSel] ?? mpSel})` : "Todas as lojas"} />}
         <div>
           <label className="label">Custo</label>
           <select className={`input ${filtroCusto !== "todos" ? "!border-brand !text-brand" : ""}`} value={filtroCusto} onChange={(e) => setFiltroCusto(e.target.value as typeof filtroCusto)}>
@@ -875,6 +883,8 @@ export default function PedidosPage() {
           {busca.trim() && <div className="mt-1 text-[11px] text-slate-500">Pesquisando em todas as datas, ignorando o filtro de período.</div>}
         </div>
       </div>
+
+      <FaixaMarketplaces itens={totaisMp} selecionado={mpSel} onEscolher={escolherMarketplace} />
 
       <div className="grid gap-4 xl:grid-cols-[1fr_400px]">
         <div className="grid grid-cols-2 gap-4 md:grid-cols-3">
