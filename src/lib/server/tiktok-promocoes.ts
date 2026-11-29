@@ -343,6 +343,8 @@ export type ItemPlano = SkuLoja & {
   minimo: number; // % de margem mínima do SKU
   ok: boolean; // entra na promoção
   motivo: string; // por que ficou de fora
+  lim_origem?: number | null; // limite de unidades que o item tinha na promoção original
+  cliente_origem?: number | null; // limite por cliente que o item tinha na promoção original
 };
 
 const arredonda = (v: number) => Math.round(v * 100) / 100;
@@ -429,6 +431,13 @@ export async function ocupadosNoPeriodo(ac: Acesso, atividades: AtividadeTT[], i
 
 type ProdutoPromo = { id: string; quantity_limit?: number; quantity_per_user?: number; skus: Record<string, unknown>[] };
 
+// Unidades do SKU na oferta relâmpago: repete o limite da oferta original (sem passar do estoque); sem limite lá, usa o estoque
+function limiteSku(tipo: TipoPromo, i: ItemPlano): number {
+  if (tipo !== "FLASHSALE") return -1;
+  const estoque = Math.max(1, Math.floor(i.estoque));
+  return i.lim_origem != null && i.lim_origem > 0 ? Math.min(i.lim_origem, estoque) : estoque;
+}
+
 // Uma promoção por variação (SKU): cada SKU leva o próprio desconto ou preço
 function corpoProdutos(tipo: TipoPromo, itens: ItemPlano[]): ProdutoPromo[] {
   const porProduto = new Map<string, ItemPlano[]>();
@@ -436,11 +445,11 @@ function corpoProdutos(tipo: TipoPromo, itens: ItemPlano[]): ProdutoPromo[] {
   return Array.from(porProduto.entries()).map(([id, lista]) => ({
     id,
     // Oferta relâmpago: a TikTok exige o limite também no nível do produto (soma do estoque das variações)
-    ...(tipo === "FLASHSALE" ? { quantity_limit: lista.reduce((t, i) => t + Math.max(1, Math.floor(i.estoque)), 0), quantity_per_user: -1 } : {}),
+    ...(tipo === "FLASHSALE" ? { quantity_limit: lista.reduce((t, i) => t + limiteSku(tipo, i), 0), quantity_per_user: -1 } : {}),
     skus: lista.map((i) => ({
       id: i.sku_id,
-      quantity_limit: tipo === "FLASHSALE" ? Math.max(1, Math.floor(i.estoque)) : -1,
-      quantity_per_user: -1,
+      quantity_limit: limiteSku(tipo, i),
+      quantity_per_user: i.cliente_origem != null && i.cliente_origem > 0 ? i.cliente_origem : -1,
       ...(tipo === "DIRECT_DISCOUNT" ? { discount: String(i.desconto) } : { activity_price_amount: (i.preco_promo ?? 0).toFixed(2) }),
     })),
   }));
@@ -620,7 +629,7 @@ export async function duplicarPromocaoTT(
     const margem = margemNoPreco(base, precoPromo);
     const desconto = Math.round((1 - precoPromo / s.preco) * 1000) / 10;
     if (!minimoOk(precoPromo)) return fora(`no preço da promoção (R$ ${precoPromo.toFixed(2).replace(".", ",")}) a margem fica em ${margem.toFixed(1).replace(".", ",")}%, abaixo da mínima (${minimo}%)`);
-    return { ...s, desconto: tipo === "DIRECT_DISCOUNT" ? Math.round(Number(src.desconto)) : desconto, preco_promo: precoPromo, margem, minimo, ok: true, motivo: "" };
+    return { ...s, desconto: tipo === "DIRECT_DISCOUNT" ? Math.round(Number(src.desconto)) : desconto, preco_promo: precoPromo, margem, minimo, ok: true, motivo: "", lim_origem: src.limite, cliente_origem: src.limite_por_cliente };
   });
   const entram = plano.filter((i) => i.ok).length;
 

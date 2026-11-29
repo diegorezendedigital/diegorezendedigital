@@ -342,6 +342,26 @@ export default function ListaPromocoes({
                               <span className="text-red-700">{d.erro}</span>
                             ) : (
                               <div className="space-y-3">
+                                {d.itens.length > 0 && (() => {
+                                  const prods = new Set(d.itens.map((i) => i.produto_id || i.id)).size;
+                                  const porSku = d.itens.every((i) => i.nivel === "sku");
+                                  const unid = d.itens.reduce((t, i) => t + (i.limite ?? 0), 0);
+                                  const semLim = d.itens.filter((i) => i.limite == null).length;
+                                  const cli = Array.from(new Set(d.itens.map((i) => (i.limite_por_cliente == null ? "sem limite" : String(i.limite_por_cliente)))));
+                                  const prod0 = (d.amostra ?? {}) as Record<string, unknown>;
+                                  const extras = Object.entries(prod0).filter(([k, v]) => k !== "id" && k !== "skus" && typeof v !== "object").map(([k, v]) => `${k}: ${String(v)}`);
+                                  return (
+                                    <div className="rounded-lg bg-white p-3 text-sm text-slate-700">
+                                      <b>Estrutura da oferta</b>
+                                      <ul className="mt-1 list-disc pl-5">
+                                        <li>Nível: {porSku ? "por variação (SKU)" : "por produto"} · {prods} {prods === 1 ? "produto" : "produtos"}, {d.itens.length} {d.itens.length === 1 ? "item" : "itens"}</li>
+                                        <li>Unidades reservadas: {unid} no total{semLim ? ` (${semLim} ${semLim === 1 ? "item" : "itens"} sem limite, usando o estoque normal)` : ""}</li>
+                                        <li>Limite por cliente: {cli.join(", ")}</li>
+                                        {extras.length > 0 && <li>Campos do produto: {extras.join(" · ")}</li>}
+                                      </ul>
+                                    </div>
+                                  );
+                                })()}
                                 {d.itens.length === 0 ? (
                                   <span className="text-slate-500">Nenhum produto nesta promoção.</span>
                                 ) : (
