@@ -169,6 +169,15 @@ export function custosDoExtrato(e: { receita: unknown; frete: unknown; taxas: un
   if (Math.abs(r + s + f - a - t) <= tol || Math.abs(r + s + f - t) <= tol) return { taxas: -f, frete: -s };
   return null;
 }
+// Quando as parcelas não fecham (ex.: a comissão do afiliado fica fora de "taxas"), vale o repasse que a própria TikTok informa:
+// tudo o que não chegou ao vendedor (receita − repasse − frete) é custo da venda, inclusive a comissão do afiliado.
+function custosPeloRepasse(receita: unknown, frete: unknown, repasse: unknown): { taxas: number; frete: number } | null {
+  if (receita === undefined || receita === null || receita === "" || repasse === undefined || repasse === null || repasse === "") return null;
+  const r = Number(receita), t = Number(repasse), s = frete === undefined || frete === null || frete === "" ? 0 : Number(frete);
+  if (![r, t, s].every(Number.isFinite) || r <= 0 || t > r) return null;
+  const f = r - t - Math.abs(s);
+  return f >= 0 ? { taxas: f, frete: Math.abs(s) } : null;
+}
 const comoFinanceiro = (c: { taxas: number; frete: number }, real: boolean, afiliado = 0): Financeiro => ({ taxas: Math.max(0, c.taxas), frete: Math.max(0, c.frete), real, ...(afiliado > 0 ? { afiliado } : {}) });
 
 // Comissão paga ao afiliado/criador dentro das taxas do extrato. A TikTok põe o detalhe das taxas em objetos aninhados e o nome muda
@@ -206,7 +215,7 @@ async function naoLiquidados(token: string, cipher: string | null, de: number, a
     });
     for (const t of registrosCom(d, "est_settlement_amount")) {
       if (!t.order_id) continue;
-      const c = custosDoExtrato({ receita: t.est_revenue_amount, frete: t.est_shipping_cost_amount, taxas: t.est_fee_tax_amount, repasse: t.est_settlement_amount, ajuste: t.est_adjustment_amount });
+      const c = custosDoExtrato({ receita: t.est_revenue_amount, frete: t.est_shipping_cost_amount, taxas: t.est_fee_tax_amount, repasse: t.est_settlement_amount, ajuste: t.est_adjustment_amount }) ?? custosPeloRepasse(t.est_revenue_amount, t.est_shipping_cost_amount, t.est_settlement_amount);
       if (c) mapa.set(String(t.order_id), comoFinanceiro(c, false, comissaoAfiliadoDoExtrato(t)));
     }
     pageToken = d.next_page_token ?? "";
