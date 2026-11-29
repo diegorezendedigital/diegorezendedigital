@@ -87,7 +87,7 @@ function ResultadoCard({ r }: { r: Resultado }) {
   );
 }
 
-// Promoção automática: todo dia o robô cria uma promoção só com os SKUs que mantêm a margem mínima
+// Regras de promoção: cada regra cria uma promoção só com os SKUs que mantêm a margem mínima, quando você clica em Rodar agora (nada roda sozinho)
 export default function RoboTT({ loja }: { loja: string }) {
   const [regras, setRegras] = useState<Regra[] | null>(null);
   const [precisaSQL, setPrecisaSQL] = useState(false);
@@ -140,12 +140,6 @@ export default function RoboTT({ loja }: { loja: string }) {
     }
   }
 
-  async function alternar(r: Regra) {
-    if (!r.ativo && !confirm(`Ligar “${r.nome}”?\n\nA partir da próxima rodada (todo dia, por volta das 7h50) o robô cria promoções reais na TikTok Shop. Dica: clique em Simular antes para ver o que ele faria.`)) return;
-    await apiFetch("/api/tiktok/promocoes/robo", { method: "POST", body: JSON.stringify({ acao: "salvar", regra: { ...r, shop_id: loja, ativo: !r.ativo } }) }).catch((e) => setMsg(msgErro(e)));
-    carregar();
-  }
-
   async function excluir(id: string) {
     if (!confirm("Excluir esta regra? As promoções já criadas continuam na TikTok Shop.")) return;
     await apiFetch(`/api/tiktok/promocoes/robo?id=${id}`, { method: "DELETE" }).catch((e) => setMsg(msgErro(e)));
@@ -173,12 +167,12 @@ export default function RoboTT({ loja }: { loja: string }) {
     <div className="space-y-4">
       <div className="card text-sm text-slate-600">
         <p>
-          Todo dia, por volta das 7h50 (Brasília), o robô olha os produtos da loja e cria uma promoção só com os SKUs que continuam com a margem mínima depois do desconto. Cada SKU recebe o maior desconto que a margem aguenta, até o teto que você definir.
-          A promoção seguinte começa quando a anterior termina, então a loja fica coberta sem criar promoção repetida.
+          Cada regra olha os produtos da loja e cria uma promoção só com os SKUs que continuam com a margem mínima depois do desconto. Cada SKU recebe o maior desconto que a margem aguenta, até o teto que você definir.
+          Nada roda sozinho: a promoção só é criada quando você clica em Rodar agora. A promoção seguinte começa quando a anterior termina, então a loja fica coberta sem criar promoção repetida.
         </p>
         <p className="mt-2">
           Ficam de fora: SKU sem custo no armazém, sem folga de margem ou que já está em outra promoção. Por padrão o robô só usa produtos do armazém com “Promo auto” ligada e “Margem mínima da promoção” preenchida.
-          Toda regra nasce <span className="font-medium">desligada</span>: use Simular para ver o que ela faria antes de ligar.
+          Use Simular para ver o que a regra faria antes de rodar de verdade.
         </p>
       </div>
       {msg && <div className="card text-sm">{msg}</div>}
@@ -225,7 +219,6 @@ export default function RoboTT({ loja }: { loja: string }) {
             <div>
               <p className="font-semibold">
                 {r.nome}
-                <span className={`ml-2 rounded-full px-2 py-0.5 text-xs ${r.ativo ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>{r.ativo ? "Ligado" : "Desligado"}</span>
               </p>
               <p className="text-sm text-slate-600">
                 {TIPOS[r.tipo] ?? r.tipo} · desconto até {r.desconto_teto}% · {r.duracao_horas} h por promoção · {r.so_promo_auto ? "só produtos com Promo auto" : "todos os produtos da loja"}
@@ -235,7 +228,6 @@ export default function RoboTT({ loja }: { loja: string }) {
             <div className="flex flex-wrap gap-1">
               <button className="btn-ghost" disabled={ocupado !== ""} onClick={() => rodar(r, true)}>{ocupado === `sim-${r.id}` ? "Simulando…" : "Simular"}</button>
               <button className="btn-ghost" disabled={ocupado !== ""} onClick={() => rodar(r, false)}>{ocupado === `run-${r.id}` ? "Rodando…" : "Rodar agora"}</button>
-              <button className="btn-ghost" onClick={() => alternar(r)}>{r.ativo ? "Desligar" : "Ligar"}</button>
               <button className="btn-ghost" onClick={() => setEdit({ ...r })}>Editar</button>
               <button className="btn-ghost text-red-700" onClick={() => excluir(r.id)}>Excluir</button>
             </div>

@@ -39,18 +39,39 @@ export type AtividadeTT = {
   inicio: number; // segundos desde 1970
   fim: number;
   criada: number;
+  origem: OrigemPromo;
+  extra: Bruto; // campos da TikTok que a tela ainda não usa (ajudam a descobrir de onde a promoção veio)
 };
 
+// loja: preço base / desconto da loja · relampago: oferta relâmpago da loja · afiliado: oferta relâmpago ligada a um criador · live: oferta de LIVE
+export type OrigemPromo = "loja" | "relampago" | "afiliado" | "live";
+
+const CAMPOS_CONHECIDOS = new Set(["id", "activity_id", "title", "activity_type", "status", "product_level", "begin_time", "end_time", "create_time", "products"]);
+
+// A TikTok não tem um campo próprio documentado para isso; olha os campos extras da promoção atrás de criador/afiliado/LIVE.
+export function origemDe(tipo: string, extra: Bruto): OrigemPromo {
+  if (tipo !== "FLASHSALE") return "loja";
+  const dica = JSON.stringify(extra).toLowerCase();
+  if (/creator|affiliate|collab|kol/.test(dica)) return "afiliado";
+  if (/\blive\b|livestream|live_|_live/.test(dica)) return "live";
+  return "relampago";
+}
+
 function paraAtividade(a: Bruto): AtividadeTT {
+  const extra: Bruto = {};
+  for (const [k, v] of Object.entries(a)) if (!CAMPOS_CONHECIDOS.has(k)) extra[k] = v;
+  const tipo = String(a.activity_type ?? "");
   return {
     id: String(a.id ?? a.activity_id ?? ""),
     titulo: String(a.title ?? ""),
-    tipo: String(a.activity_type ?? ""),
+    tipo,
     status: String(a.status ?? ""),
     nivel: String(a.product_level ?? ""),
     inicio: n(a.begin_time),
     fim: n(a.end_time),
     criada: n(a.create_time),
+    origem: origemDe(tipo, extra),
+    extra,
   };
 }
 
@@ -94,7 +115,7 @@ export type ItemAtividadeTT = {
   limite: number | null; // unidades na promoção
   limite_por_cliente: number | null;
 };
-export type DetalheAtividadeTT = AtividadeTT & { itens: ItemAtividadeTT[]; amostra: Bruto | null };
+export type DetalheAtividadeTT = AtividadeTT & { itens: ItemAtividadeTT[]; amostra: Bruto | null; bruto: Bruto };
 
 function itemDe(x: Bruto, produtoId: string, nivel: "produto" | "sku"): ItemAtividadeTT {
   const preco = (x.activity_price ?? null) as Bruto | null;
@@ -121,7 +142,9 @@ export async function detalheAtividadeTT(ac: Acesso, id: string): Promise<Detalh
     if (skus.length) skus.forEach((s) => itens.push(itemDe(s, pid, "sku")));
     else itens.push(itemDe(p, pid, "produto"));
   }
-  return { ...base, itens, amostra: ((d.products as Bruto[] | undefined) ?? [])[0] ?? null };
+  const { products: _p, ...bruto } = d;
+  void _p;
+  return { ...base, itens, amostra: ((d.products as Bruto[] | undefined) ?? [])[0] ?? null, bruto };
 }
 
 // ---------- Produtos (SKUs) da loja ----------
@@ -379,10 +402,14 @@ export async function skusDosProdutos(ac: Acesso, produtoIds: string[], escolhid
 
 // SKUs que já estão em promoção que se sobrepõe ao período (a TikTok só aceita o produto em uma promoção por vez).
 // Se não conseguir ler, devolve vazio e deixa a própria TikTok recusar.
-export async function ocupadosNoPeriodo(ac: Acesso, atividades: AtividadeTT[], inicio: number, fim: number): Promise<Ocupados> {
+// Oferta relâmpago convive com o preço base da loja (preço fixo / desconto de produto); o conflito é só entre promoções da mesma família.
+const familiaDe = (tipo: string) => (tipo === "FLASHSALE" ? "flash" : "base");
+
+export async function ocupadosNoPeriodo(ac: Acesso, atividades: AtividadeTT[], inicio: number, fim: number, tipo?: string): Promise<Ocupados> {
   const o: Ocupados = { skus: new Set(), produtos: new Set() };
   const agora = Math.floor(Date.now() / 1000);
   const vivas = atividades
+    .filter((a) => !tipo || familiaDe(a.tipo) === familiaDe(tipo))
     .filter((a) => a.id && !/^(EXPIRED|DEACTIVATED|DRAFT|ENDED|CANCELL?ED|CLOSED)/i.test(a.status) && a.fim > agora && a.inicio < fim && a.fim > inicio)
     .slice(0, 12);
   await emLotes(vivas, 4, async (a) => {
@@ -495,6 +522,137 @@ export async function criarPromocaoTT(
   return { activity_id: id, ...r };
 }
 
+
+// ---------- Duplicar promoção (com trava de margem) ----------
+
+const DIGITOS_DATA = / · \d\d-\d\d \d\dh\d\d$/;
+
+// Refaz a promoção no próximo período. Cada SKU mantém o preço (ou o desconto) da original, mas só entra se a margem mínima ainda valer.
+export type CopiaPromo = {
+  origem: { id: string; titulo: string; tipo: string; status: string; inicio: number; fim: number };
+  titulo: string;
+  plano: ItemPlano[];
+  entram: number;
+  fora: number;
+  inicio: number;
+  fim: number;
+  erros: string[];
+  aviso: string;
+  criada?: { id: string; itens: number; erros: string[] };
+};
+
+export async function duplicarPromocaoTT(
+  ac: Acesso,
+  storeId: string,
+  shopId: string,
+  atividadeId: string,
+  o: { inicio?: number; criar: boolean }
+): Promise<CopiaPromo> {
+  const d = await detalheAtividadeTT(ac, atividadeId);
+  if (!ehTipoPromo(d.tipo)) throw new Error(`Este tipo de promoção (${d.tipo || "desconhecido"}) ainda não dá para duplicar por aqui.`);
+  const tipo: TipoPromo = d.tipo;
+  if (!d.itens.length) throw new Error("A promoção original não tem produtos para duplicar.");
+
+  const produtoIds = Array.from(new Set(d.itens.map((i) => (i.nivel === "sku" ? i.produto_id : i.id))));
+  if (produtoIds.length > 150) throw new Error(`A promoção tem ${produtoIds.length} produtos: grande demais para duplicar de uma vez.`);
+  const todosSku = d.itens.every((i) => i.nivel === "sku");
+  const lidos = await skusDosProdutos(ac, produtoIds, todosSku ? new Set(d.itens.map((i) => i.id)) : undefined);
+  if (!lidos.skus.length) throw new Error(lidos.erros[0] ?? "Nenhum produto da promoção original foi encontrado na TikTok.");
+  const ctx = await carregarContexto(storeId, shopId, lidos.skus);
+
+  const porSku = new Map(d.itens.filter((i) => i.nivel === "sku").map((i) => [i.id, i]));
+  const porProduto = new Map(d.itens.filter((i) => i.nivel === "produto").map((i) => [i.id, i]));
+
+  const agora = Math.floor(Date.now() / 1000);
+  const duracao = Math.min(30 * 24 * 3600, Math.max(900, d.fim - d.inicio));
+  const aindaVale = d.fim > agora && !/^(EXPIRED|DEACTIVATED)/i.test(d.status);
+  let inicio = o.inicio && o.inicio > 0 ? o.inicio : aindaVale ? d.fim + 60 : agora + 600;
+  if (inicio < agora + 600) inicio = agora + 600;
+  const fim = inicio + duracao;
+
+  let aviso = "";
+  let ocupados: Ocupados | undefined;
+  try {
+    ocupados = await ocupadosNoPeriodo(ac, await atividadesVivasTT(ac), inicio, fim, tipo);
+  } catch (e) {
+    aviso = `Não deu para conferir se os produtos já estão em outra promoção (${textoErro(e)}). A TikTok vai recusar o que estiver.`;
+  }
+
+  const plano = lidos.skus.map((s): ItemPlano => {
+    const { base, produto } = baseDoSku(s, ctx);
+    const minimo = margemMinimaDoSku(produto);
+    const fora = (motivo: string): ItemPlano => ({ ...s, desconto: null, preco_promo: null, margem: null, minimo, ok: false, motivo });
+    const src = porSku.get(s.sku_id) ?? porProduto.get(s.produto_id);
+    if (!src) return fora("não estava na promoção original");
+    if (ocupados && (ocupados.skus.has(s.sku_id) || ocupados.produtos.has(s.produto_id))) return fora("já está em outra promoção neste período");
+    if (!(s.preco > 0)) return fora("sem preço na TikTok");
+    if (tipo === "FLASHSALE" && !(s.estoque > 0)) return fora("sem estoque para a oferta relâmpago");
+    if (!base) return fora("sem custo no armazém: cadastre o custo do produto para a margem ser conferida");
+    let precoPromo: number;
+    if (tipo === "DIRECT_DISCOUNT") {
+      const pc = Number(src.desconto);
+      if (!(pc > 0 && pc < 100)) return fora("a promoção original não tinha desconto legível");
+      precoPromo = arredonda(s.preco * (1 - pc / 100));
+    } else {
+      if (src.preco == null || !(src.preco > 0)) return fora("a promoção original não tinha preço legível");
+      precoPromo = arredonda(src.preco);
+    }
+    if (!(precoPromo < s.preco)) return fora(`o preço atual (R$ ${s.preco.toFixed(2).replace(".", ",")}) já não é maior que o da promoção`);
+    const minimoOk = (p: number) => margemNoPreco(base, p) >= minimo && margemNoPreco(base, Math.max(0.01, p - 0.01)) >= minimo;
+    const margem = margemNoPreco(base, precoPromo);
+    const desconto = Math.round((1 - precoPromo / s.preco) * 1000) / 10;
+    if (!minimoOk(precoPromo)) return fora(`no preço da promoção (R$ ${precoPromo.toFixed(2).replace(".", ",")}) a margem fica em ${margem.toFixed(1).replace(".", ",")}%, abaixo da mínima (${minimo}%)`);
+    return { ...s, desconto: tipo === "DIRECT_DISCOUNT" ? Math.round(Number(src.desconto)) : desconto, preco_promo: precoPromo, margem, minimo, ok: true, motivo: "" };
+  });
+  const entram = plano.filter((i) => i.ok).length;
+
+  const sufixo = ` · ${tituloBrasilia(inicio)}`;
+  const raiz = d.titulo.replace(DIGITOS_DATA, "").trim() || "Promoção";
+  const titulo = `${raiz.slice(0, 50 - sufixo.length)}${sufixo}`;
+
+  const base: CopiaPromo = {
+    origem: { id: d.id, titulo: d.titulo, tipo: d.tipo, status: d.status, inicio: d.inicio, fim: d.fim },
+    titulo,
+    plano,
+    entram,
+    fora: plano.length - entram,
+    inicio,
+    fim,
+    erros: lidos.erros,
+    aviso,
+  };
+  if (!o.criar) return base;
+  if (!entram) throw new Error("Nenhum produto passou na margem mínima (ou todos já estão em outra promoção): nada foi criado.");
+  const c = await criarPromocaoTT(ac, { titulo, tipo, inicio, fim }, plano);
+  return { ...base, criada: { id: c.activity_id, itens: c.enviados, erros: c.erros } };
+}
+
+// ---------- Afiliados (colaboração com criadores) ----------
+
+// A oferta relâmpago do criador nasce numa colaboração direcionada (Affiliate Seller API). Ainda não sabemos o formato exato da resposta
+// nem se o app tem a permissão; esta leitura só consulta e devolve o que a TikTok responder (ou o motivo da recusa).
+export type SondaAfiliados = { ok: boolean; versao: string | null; resposta: unknown; tentativas: Record<string, string> };
+
+export async function sondaAfiliados(ac: Acesso): Promise<SondaAfiliados> {
+  const tentativas: Record<string, string> = {};
+  for (const v of ["202508", "202412", "202405"]) {
+    for (const variante of ["corpo", "url"] as const) {
+      try {
+        const d = await ttsRequest<Bruto>("POST", `/affiliate_seller/${v}/target_collaborations/search`, ac.token, {
+          ...(variante === "corpo" ? { body: { page_size: 20 } } : { query: { page_size: 20 }, body: {} }),
+          shopCipher: ac.cipher,
+        });
+        return { ok: true, versao: v, resposta: d, tentativas };
+      } catch (e) {
+        const m = textoErro(e);
+        tentativas[`${v}/${variante}`] = m;
+        if (/\[105005\]|does not include any scope/i.test(m)) return { ok: false, versao: null, resposta: null, tentativas };
+      }
+    }
+  }
+  return { ok: false, versao: null, resposta: null, tentativas };
+}
+
 // ---------- Promoção automática (robô) ----------
 
 // Todos os SKUs ativos da loja (para por tempo ou quantidade, o que vier primeiro)
@@ -588,7 +746,7 @@ export async function executarRegraTT(regra: RegraTT, o: { simular?: boolean; li
       return await guardar(regra, r);
     }
 
-    const ocupados = await ocupadosNoPeriodo(ac, lista, inicio, fim);
+    const ocupados = await ocupadosNoPeriodo(ac, lista, inicio, fim, regra.tipo);
     const plano = planejarItens(candidatos, ctx, { modo: "maximo", teto: Number(regra.desconto_teto) || 15 }, regra.tipo, ocupados);
     const entram = plano.filter((i) => i.ok);
     r.entram = entram.length;

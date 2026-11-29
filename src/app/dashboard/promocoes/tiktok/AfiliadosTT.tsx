@@ -1,0 +1,60 @@
+"use client";
+
+import { useState } from "react";
+import { apiFetch } from "@/lib/supabase/client";
+import { AVISO_PERMISSAO, faltaPermissao, msgErro } from "./util";
+
+type Sonda = { ok: boolean; versao: string | null; resposta: unknown; tentativas: Record<string, string> };
+
+// Consulta (só leitura) as colaborações com criadores da loja, que é onde a oferta relâmpago do afiliado nasce.
+export default function AfiliadosTT({ loja }: { loja: string }) {
+  const [sonda, setSonda] = useState<Sonda | null>(null);
+  const [lendo, setLendo] = useState(false);
+  const [erro, setErro] = useState("");
+
+  async function consultar() {
+    setLendo(true);
+    setErro("");
+    try {
+      setSonda(await apiFetch<Sonda>(`/api/tiktok/promocoes/afiliados?shop_id=${loja}`));
+    } catch (e) {
+      setSonda(null);
+      setErro(msgErro(e));
+    } finally {
+      setLendo(false);
+    }
+  }
+
+  const tentativas = Object.entries(sonda?.tentativas ?? {});
+  const semPermissao = tentativas.some(([, v]) => faltaPermissao(v));
+
+  return (
+    <div className="card space-y-3">
+      <div>
+        <p className="font-semibold">Criadores da loja</p>
+        <p className="max-w-3xl text-xs text-slate-500">
+          A oferta relâmpago do afiliado nasce na colaboração com o criador. Este botão só lê: mostra o que a TikTok responde sobre as colaborações da loja, para eu ligar cada criador à oferta dele. Nada é criado nem alterado.
+        </p>
+      </div>
+      <button className="btn" disabled={lendo} onClick={consultar}>{lendo ? "Consultando…" : "Consultar colaborações com criadores"}</button>
+      {erro && <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{erro}</div>}
+      {sonda && sonda.ok && (
+        <div className="space-y-2">
+          <p className="text-sm text-emerald-700">A TikTok respondeu (versão {sonda.versao}).</p>
+          <details open className="text-xs text-slate-600">
+            <summary className="cursor-pointer font-medium">Resposta da TikTok</summary>
+            <pre className="mt-2 max-h-96 overflow-auto whitespace-pre-wrap">{JSON.stringify(sonda.resposta, null, 2).slice(0, 12000)}</pre>
+          </details>
+        </div>
+      )}
+      {sonda && !sonda.ok && (
+        <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
+          {semPermissao ? <p>{AVISO_PERMISSAO} (Permissão de afiliados do vendedor.)</p> : <p>A TikTok não aceitou a consulta de colaborações:</p>}
+          <ul className="list-disc pl-5 text-xs">
+            {tentativas.map(([k, v]) => <li key={k}><span className="font-mono">{k}</span>: {v}</li>)}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}

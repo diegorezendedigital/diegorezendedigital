@@ -1,0 +1,275 @@
+"use client";
+
+import { Fragment, useEffect, useState } from "react";
+import { apiFetch } from "@/lib/supabase/client";
+import { brl } from "@/lib/types";
+import { dataHora, msgErro, ORIGENS, restante, TIPOS, viva, type Atividade, type Detalhe } from "./util";
+
+const STATUS: Record<string, [string, string]> = {
+  ONGOING: ["Acontecendo", "bg-emerald-50 text-emerald-700"],
+  NOT_START: ["Programada", "bg-sky-50 text-sky-700"],
+  DRAFT: ["Rascunho", "bg-amber-50 text-amber-700"],
+  EXPIRED: ["Encerrada", "bg-slate-100 text-slate-500"],
+  DEACTIVATED: ["Desativada", "bg-slate-100 text-slate-500"],
+};
+
+function Selo({ status }: { status: string }) {
+  const [texto, cor]: [string, string] = STATUS[status.toUpperCase()] ?? [status || "—", "bg-slate-100 text-slate-600"];
+  return <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${cor}`}>{texto}</span>;
+}
+
+type ItemCopia = { titulo: string; variacao: string; ok: boolean; motivo: string };
+type Copia = {
+  origem: { id: string; titulo: string };
+  titulo: string;
+  plano: ItemCopia[];
+  entram: number;
+  fora: number;
+  inicio: number;
+  fim: number;
+  erros: string[];
+  aviso: string;
+  criada?: { id: string; itens: number; erros: string[] };
+};
+
+const ENCERRA_EM = 24 * 3600;
+
+// Lista de promoções de uma aba, com ver produtos, encerrar e duplicar (a cópia só entra com os SKUs que ainda mantêm a margem mínima)
+export default function ListaPromocoes({
+  loja,
+  atividades,
+  carregando,
+  vazio,
+  nomes,
+  destacarFim,
+  aoMudar,
+  aviso,
+}: {
+  loja: string;
+  atividades: Atividade[];
+  carregando: boolean;
+  vazio: string;
+  nomes: Map<string, string>;
+  destacarFim?: boolean; // mostra quem encerra nas próximas 24 h e o botão de duplicar em lote
+  aoMudar: () => void; // recarrega a lista depois de criar/encerrar
+  aviso: (mensagem: string, erro?: boolean) => void;
+}) {
+  const [aberta, setAberta] = useState<string | null>(null);
+  const [detalhes, setDetalhes] = useState<Record<string, Detalhe | { erro: string } | "carregando">>({});
+  const [ocupada, setOcupada] = useState("");
+  const [lote, setLote] = useState(false);
+
+  useEffect(() => {
+    setAberta(null);
+    setDetalhes({});
+  }, [loja]);
+
+  async function verProdutos(id: string) {
+    if (aberta === id) return setAberta(null);
+    setAberta(id);
+    const atual = detalhes[id];
+    if (atual && atual !== "carregando" && !("erro" in atual)) return;
+    setDetalhes((d) => ({ ...d, [id]: "carregando" }));
+    try {
+      const r = await apiFetch<Detalhe>(`/api/tiktok/promocoes/${encodeURIComponent(id)}?shop_id=${loja}`);
+      setDetalhes((d) => ({ ...d, [id]: r }));
+    } catch (e) {
+      setDetalhes((d) => ({ ...d, [id]: { erro: msgErro(e) } }));
+    }
+  }
+
+  async function encerrar(a: Atividade) {
+    if (!confirm(`Encerrar a promoção “${a.titulo || a.id}”?\n\nOs produtos voltam ao preço normal na TikTok Shop.`)) return;
+    setOcupada(a.id);
+    try {
+      await apiFetch("/api/tiktok/promocoes", { method: "POST", body: JSON.stringify({ acao: "encerrar", shop_id: loja, id: a.id }) });
+      aviso(`Promoção “${a.titulo || a.id}” encerrada.`);
+      aoMudar();
+    } catch (e) {
+      aviso(msgErro(e), true);
+    } finally {
+      setOcupada("");
+    }
+  }
+
+  const chamar = (id: string, criar: boolean, inicio?: number) =>
+    apiFetch<Copia>("/api/tiktok/promocoes", { method: "POST", body: JSON.stringify({ acao: "duplicar", shop_id: loja, id, criar, ...(criar ? { confirmar: true } : {}), ...(inicio ? { inicio } : {}) }) });
+
+  const resumoCopia = (c: Copia) => {
+    const motivos = c.plano.filter((i) => !i.ok).slice(0, 3).map((i) => `• ${[i.titulo, i.variacao].filter(Boolean).join(" · ")}: ${i.motivo}`);
+    return `${c.entram} ${c.entram === 1 ? "SKU entra" : "SKUs entram"}${c.fora ? `, ${c.fora} ${c.fora === 1 ? "fica de fora" : "ficam de fora"}` : ""}. Vale de ${dataHora(c.inicio)} até ${dataHora(c.fim)}.${motivos.length ? `\n\nPor exemplo, ficam de fora:\n${motivos.join("\n")}` : ""}`;
+  };
+
+  async function duplicar(a: Atividade) {
+    setOcupada(a.id);
+    try {
+      const c = await chamar(a.id, false);
+      if (!c.entram) {
+        aviso(`Nada a duplicar em “${a.titulo}”: ${resumoCopia(c).split("\n")[0]} ${c.aviso}`.trim(), true);
+        return;
+      }
+      if (!confirm(`Duplicar “${a.titulo}” como “${c.titulo}”?\n\n${resumoCopia(c)}\n\nO preço dos produtos muda de verdade na loja.`)) return;
+      const r = await chamar(a.id, true, c.inicio);
+      const falhas = r.criada?.erros.length ? ` A TikTok recusou: ${r.criada.erros.join("; ")}` : "";
+      aviso(`“${r.titulo}” criada com ${r.criada?.itens ?? 0} ${(r.criada?.itens ?? 0) === 1 ? "SKU" : "SKUs"}, de ${dataHora(r.inicio)} até ${dataHora(r.fim)}.${falhas}`);
+      aoMudar();
+    } catch (e) {
+      aviso(msgErro(e), true);
+    } finally {
+      setOcupada("");
+    }
+  }
+
+  const agora = Math.floor(Date.now() / 1000);
+  const encerrando = atividades.filter((a) => /^ONGOING/i.test(a.status) && a.fim > agora && a.fim - agora <= ENCERRA_EM);
+
+  // Duplica de uma vez as que encerram em 24 h: calcula todas, pergunta uma vez e só então cria
+  async function duplicarEncerrando() {
+    const alvo = encerrando.slice(0, 6);
+    if (!alvo.length) return;
+    setLote(true);
+    try {
+      const calculos: { a: Atividade; c: Copia }[] = [];
+      const semNada: string[] = [];
+      for (const a of alvo) {
+        try {
+          const c = await chamar(a.id, false);
+          if (c.entram) calculos.push({ a, c });
+          else semNada.push(a.titulo);
+        } catch (e) {
+          semNada.push(`${a.titulo} (${msgErro(e)})`);
+        }
+      }
+      if (!calculos.length) {
+        aviso(`Nenhuma das que encerram em 24 h pôde ser duplicada: ${semNada.join("; ")}`, true);
+        return;
+      }
+      const linhas = calculos.map(({ a, c }) => `• ${a.titulo}: ${c.entram} ${c.entram === 1 ? "SKU" : "SKUs"} (de ${dataHora(c.inicio)} até ${dataHora(c.fim)})`).join("\n");
+      if (!confirm(`Duplicar ${calculos.length} ${calculos.length === 1 ? "promoção" : "promoções"} que encerram em até 24 h?\n\n${linhas}${semNada.length ? `\n\nFicam sem cópia: ${semNada.length}` : ""}\n\nOs preços mudam de verdade na loja.`)) return;
+      let feitas = 0;
+      const erros: string[] = [];
+      for (const { a, c } of calculos) {
+        try {
+          const r = await chamar(a.id, true, c.inicio);
+          if (r.criada?.id) feitas++;
+          if (r.criada?.erros.length) erros.push(`${a.titulo}: ${r.criada.erros.join("; ")}`);
+        } catch (e) {
+          erros.push(`${a.titulo}: ${msgErro(e)}`);
+        }
+      }
+      aviso(`${feitas} ${feitas === 1 ? "promoção duplicada" : "promoções duplicadas"}.${erros.length ? ` Problemas: ${erros.join(" | ")}` : ""}`, feitas === 0);
+      aoMudar();
+    } finally {
+      setLote(false);
+    }
+  }
+
+  const colunas = 6;
+  return (
+    <div className="space-y-3">
+      {destacarFim && (
+        <div className="flex flex-wrap items-center gap-3 text-sm">
+          <span className="text-slate-600">
+            {atividades.filter((a) => /^ONGOING/i.test(a.status)).length} acontecendo ·{" "}
+            <span className={encerrando.length ? "font-medium text-amber-700" : ""}>{encerrando.length} {encerrando.length === 1 ? "encerra" : "encerram"} em até 24 h</span>
+          </span>
+          {encerrando.length > 0 && (
+            <button className="btn" disabled={lote || !!ocupada} onClick={duplicarEncerrando}>
+              {lote ? "Duplicando…" : `Duplicar as que encerram em 24 h (${Math.min(encerrando.length, 6)})`}
+            </button>
+          )}
+        </div>
+      )}
+      <div className="card overflow-x-auto p-0 tabela-pro">
+        {carregando ? (
+          <p className="p-5 text-sm text-slate-500">Carregando…</p>
+        ) : (
+          <table className="w-full text-sm">
+            <thead>
+              <tr>
+                <th className="th">Promoção</th><th className="th">Tipo</th><th className="th">Início</th><th className="th">Fim</th><th className="th">Situação</th><th className="th"></th>
+              </tr>
+            </thead>
+            <tbody>
+              {atividades.length ? (
+                atividades.map((a) => {
+                  const d = detalhes[a.id];
+                  const falta = /^ONGOING/i.test(a.status) ? restante(a.fim, agora) : "";
+                  const logo = destacarFim && a.fim > agora && a.fim - agora <= ENCERRA_EM && /^ONGOING/i.test(a.status);
+                  return (
+                    <Fragment key={a.id}>
+                      <tr className={`border-t border-slate-100 ${logo ? "bg-amber-50/60" : ""}`}>
+                        <td className="td font-medium">
+                          {a.titulo || a.id}
+                          <span className="block text-xs font-normal text-slate-500">{ORIGENS[a.origem]}</span>
+                        </td>
+                        <td className="td">{TIPOS[a.tipo] ?? a.tipo}{a.nivel === "VARIATION" ? " · por variação" : ""}</td>
+                        <td className="td">{dataHora(a.inicio)}</td>
+                        <td className="td">{dataHora(a.fim)}{falta && <span className={`block text-xs ${logo ? "font-medium text-amber-700" : "text-slate-500"}`}>encerra em {falta}</span>}</td>
+                        <td className="td"><Selo status={a.status} /></td>
+                        <td className="td whitespace-nowrap text-right">
+                          <button className="btn-ghost" onClick={() => verProdutos(a.id)}>{aberta === a.id ? "Fechar" : "Ver produtos"}</button>
+                          {a.tipo && TIPOS[a.tipo] && (
+                            <button className="btn-ghost ml-1" disabled={ocupada === a.id || lote} onClick={() => duplicar(a)}>{ocupada === a.id ? "Aguarde…" : "Duplicar"}</button>
+                          )}
+                          {viva(a.status) && (
+                            <button className="btn-ghost ml-1 text-red-700" disabled={ocupada === a.id || lote} onClick={() => encerrar(a)}>Encerrar</button>
+                          )}
+                        </td>
+                      </tr>
+                      {aberta === a.id && (
+                        <tr className="bg-slate-50">
+                          <td className="td" colSpan={colunas}>
+                            {d === "carregando" || !d ? (
+                              <span className="text-slate-500">Carregando produtos…</span>
+                            ) : "erro" in d ? (
+                              <span className="text-red-700">{d.erro}</span>
+                            ) : (
+                              <div className="space-y-3">
+                                {d.itens.length === 0 ? (
+                                  <span className="text-slate-500">Nenhum produto nesta promoção.</span>
+                                ) : (
+                                  <table className="w-full text-sm">
+                                    <thead>
+                                      <tr><th className="th">Produto</th><th className="th text-right">Preço na promoção</th><th className="th text-right">Desconto</th><th className="th text-right">Unidades</th><th className="th text-right">Limite por cliente</th></tr>
+                                    </thead>
+                                    <tbody>
+                                      {d.itens.slice(0, 200).map((i) => (
+                                        <tr key={`${i.produto_id}-${i.id}`} className="border-t border-slate-200">
+                                          <td className="td whitespace-normal">
+                                            {nomes.get(i.id) ?? nomes.get(i.produto_id) ?? <span className="font-mono text-xs text-slate-500">{i.nivel === "sku" ? `SKU ${i.id}` : `Produto ${i.id}`}</span>}
+                                          </td>
+                                          <td className="td text-right">{i.preco != null ? brl(i.preco) : "—"}</td>
+                                          <td className="td text-right">{i.desconto != null ? `${i.desconto}%` : "—"}</td>
+                                          <td className="td text-right">{i.limite ?? "sem limite"}</td>
+                                          <td className="td text-right">{i.limite_por_cliente ?? "sem limite"}</td>
+                                        </tr>
+                                      ))}
+                                    </tbody>
+                                  </table>
+                                )}
+                                {d.itens.length > 200 && <p className="text-xs text-slate-500">Mostrando 200 de {d.itens.length} itens.</p>}
+                                {d.bruto && (
+                                  <details className="text-xs text-slate-600">
+                                    <summary className="cursor-pointer font-medium">Dados técnicos desta promoção</summary>
+                                    <pre className="mt-2 overflow-x-auto whitespace-pre-wrap">{JSON.stringify(d.bruto, null, 2)}</pre>
+                                  </details>
+                                )}
+                              </div>
+                            )}
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  );
+                })
+              ) : (
+                <tr><td className="td text-slate-500" colSpan={colunas}>{vazio}</td></tr>
+              )}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </div>
+  );
+}

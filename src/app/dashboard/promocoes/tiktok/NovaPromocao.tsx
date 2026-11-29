@@ -13,9 +13,12 @@ type Plano = { plano: ItemPlano[]; entram: number; fora: number; inicio: number;
 type Criada = Plano & { criada: { id: string; itens: number; erros: string[] } };
 
 // Painel de nova promoção: calcula o que entra (margem mínima mantida) e só então cria na TikTok Shop
-export default function NovaPromocao({ loja, escolhidos, limpar, aoCriar }: { loja: string; escolhidos: Sku[]; limpar: () => void; aoCriar: (mensagem: string) => void }) {
+export default function NovaPromocao({ loja, escolhidos, limpar, aoCriar, tipoInicial }: { loja: string; escolhidos: Sku[]; limpar: () => void; aoCriar: (mensagem: string) => void; tipoInicial?: string }) {
   const [titulo, setTitulo] = useState(() => `Promoção ${new Date().toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })}`);
-  const [tipo, setTipo] = useState("DIRECT_DISCOUNT");
+  const [tipo, setTipo] = useState(tipoInicial || "DIRECT_DISCOUNT");
+  useEffect(() => {
+    if (tipoInicial) setTipo(tipoInicial);
+  }, [tipoInicial]);
   const [modo, setModo] = useState<"maximo" | "fixo">("maximo");
   const [teto, setTeto] = useState("15");
   const [fixo, setFixo] = useState("10");

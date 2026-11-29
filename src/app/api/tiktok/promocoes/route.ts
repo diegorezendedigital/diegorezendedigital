@@ -6,6 +6,7 @@ import {
   atividadesVivasTT,
   carregarContexto,
   criarPromocaoTT,
+  duplicarPromocaoTT,
   ehTipoPromo,
   encerrarPromocaoTT,
   ocupadosNoPeriodo,
@@ -80,6 +81,7 @@ const MAX_PRODUTOS = 120;
 //   → só calcula: lê o preço de agora na TikTok e diz quais SKUs entram (margem mínima mantida) e quais ficam de fora. Nada é criado.
 // POST { acao: "criar", ...o mesmo, titulo, confirmar: true } → refaz o cálculo e cria a promoção na TikTok só com os SKUs aprovados
 // POST { acao: "encerrar", shop_id, id } → encerra a promoção (os produtos voltam ao preço normal)
+// POST { acao: "duplicar", shop_id, id, criar?: boolean, confirmar?: true, inicio? } → refaz a promoção no próximo período com a trava de margem (sem criar: só mostra o que entraria)
 export async function POST(req: Request) {
   const user = await userFromRequest(req);
   if (!user) return NextResponse.json({ error: "Não autenticado" }, { status: 401 });
@@ -99,6 +101,14 @@ export async function POST(req: Request) {
       if (!id) return erro("Informe a promoção");
       await encerrarPromocaoTT(ac, id);
       return NextResponse.json({ ok: true });
+    }
+    if (b.acao === "duplicar") {
+      const id = String(b.id ?? "");
+      if (!id) return erro("Informe a promoção");
+      const criar = b.criar === true;
+      if (criar && b.confirmar !== true) return erro("Confirme a criação da promoção");
+      const ini = Math.floor(Number(b.inicio));
+      return NextResponse.json(await duplicarPromocaoTT(ac, user.id, shopId, id, { inicio: ini > 0 ? ini : undefined, criar }));
     }
     if (b.acao !== "planejar" && b.acao !== "criar") return erro("Ação desconhecida");
 
@@ -143,7 +153,7 @@ export async function POST(req: Request) {
     let ocupados: Ocupados | undefined;
     let avisoOcupados = "";
     try {
-      ocupados = await ocupadosNoPeriodo(ac, await atividadesVivasTT(ac), inicio, fim);
+      ocupados = await ocupadosNoPeriodo(ac, await atividadesVivasTT(ac), inicio, fim, tipo);
     } catch (e) {
       avisoOcupados = `Não deu para conferir se os produtos já estão em outra promoção (${e instanceof Error ? e.message : String(e)}). A TikTok vai recusar o que estiver.`;
     }
