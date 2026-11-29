@@ -4,7 +4,7 @@ import { useState } from "react";
 import { apiFetch } from "@/lib/supabase/client";
 import { AVISO_PERMISSAO, faltaPermissao, msgErro } from "./util";
 
-type Sonda = { ok: boolean; versao: string | null; resposta: unknown; tentativas: Record<string, string>; pedidos?: { ok: boolean; resposta?: unknown; erro?: string }; pedidosLoja?: { ok: boolean; total?: number; chaves?: string[]; sinais?: { caminho: string; exemplo: string; pedidos: number }[]; erro?: string } };
+type Sonda = { ok: boolean; versao: string | null; resposta: unknown; tentativas: Record<string, string>; pedidos?: { ok: boolean; resposta?: unknown; erro?: string }; pedidosLoja?: { ok: boolean; total?: number; chaves?: string[]; sinais?: { caminho: string; exemplo: string; pedidos: number }[]; erro?: string }; financeiro?: { ok: boolean; sinais?: { caminho: string; exemplo: string }[]; erro?: string } };
 
 // Consulta (só leitura) as colaborações com criadores da loja, que é onde a oferta relâmpago do afiliado nasce.
 export default function AfiliadosTT({ loja }: { loja: string }) {
@@ -76,6 +76,18 @@ export default function AfiliadosTT({ loja }: { loja: string }) {
               <details><summary className="cursor-pointer font-medium">Campos de um pedido</summary><p className="mt-1 font-mono">{sonda.pedidosLoja.chaves?.join(", ")}</p></details>
             </div>
           ) : <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">{sonda.pedidosLoja.erro}</p>}
+        </div>
+      )}
+      {sonda?.financeiro && (
+        <div className="space-y-2 border-t border-slate-100 pt-3">
+          <p className="text-sm font-medium">Extrato financeiro: a comissão do afiliado vem separada?</p>
+          {sonda.financeiro.ok ? (
+            <ul className="list-disc pl-5 text-xs text-slate-600">
+              {sonda.financeiro.sinais?.map((x) => <li key={x.caminho}><span className="font-mono">{x.caminho}</span> = {x.exemplo}</li>)}
+              {!sonda.financeiro.sinais?.length && <li className="font-medium text-amber-700">Nenhum campo de comissão veio.</li>}
+            </ul>
+          ) : null}
+          {sonda.financeiro.erro && <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">{sonda.financeiro.erro}</p>}
         </div>
       )}
       {sonda && !sonda.ok && (

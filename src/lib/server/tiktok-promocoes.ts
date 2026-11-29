@@ -632,7 +632,7 @@ export async function duplicarPromocaoTT(
 
 // A oferta relâmpago do criador nasce numa colaboração direcionada (Affiliate Seller API). Ainda não sabemos o formato exato da resposta
 // nem se o app tem a permissão; esta leitura só consulta e devolve o que a TikTok responder (ou o motivo da recusa).
-export type SondaAfiliados = { ok: boolean; versao: string | null; resposta: unknown; tentativas: Record<string, string>; pedidos?: { ok: boolean; resposta?: unknown; erro?: string }; pedidosLoja?: { ok: boolean; total?: number; chaves?: string[]; sinais?: { caminho: string; exemplo: string; pedidos: number }[]; erro?: string } };
+export type SondaAfiliados = { ok: boolean; versao: string | null; resposta: unknown; tentativas: Record<string, string>; pedidos?: { ok: boolean; resposta?: unknown; erro?: string }; pedidosLoja?: { ok: boolean; total?: number; chaves?: string[]; sinais?: { caminho: string; exemplo: string; pedidos: number }[]; erro?: string }; financeiro?: { ok: boolean; sinais?: { caminho: string; exemplo: string }[]; erro?: string } };
 
 // Pedidos de afiliado (venda por criador): só consulta, para ver se a TikTok devolve o criador e o tipo (vídeo, LIVE, vitrine).
 async function sondaPedidosAfiliado(ac: Acesso): Promise<NonNullable<SondaAfiliados["pedidos"]>> {
@@ -684,9 +684,43 @@ async function sondaPedidosLoja(ac: Acesso): Promise<NonNullable<SondaAfiliados[
   }
 }
 
+// Extrato financeiro (estimado e liquidado): procura a comissão do afiliado separada da comissão da plataforma.
+async function sondaFinanceiro(ac: Acesso): Promise<NonNullable<SondaAfiliados["financeiro"]>> {
+  const sinais = new Map<string, string>();
+  const RX = /commission|affiliate|creator|partner|fee/i;
+  const andar = (v: unknown, caminho: string, prof: number) => {
+    if (prof > 6 || v == null) return;
+    if (Array.isArray(v)) return v.slice(0, 2).forEach((x) => andar(x, `${caminho}[]`, prof + 1));
+    if (typeof v !== "object") return;
+    for (const [k, x] of Object.entries(v as Bruto)) {
+      const c = caminho ? `${caminho}.${k}` : k;
+      if (RX.test(k) && (typeof x !== "object" || x === null) && !sinais.has(c)) sinais.set(c, String(x).slice(0, 60));
+      andar(x, c, prof + 1);
+    }
+  };
+  const erros: string[] = [];
+  const agora = Math.floor(Date.now() / 1000);
+  try {
+    const d = await ttsRequest<Bruto>("GET", "/finance/202507/orders/unsettled", ac.token, { query: { page_size: 10, sort_field: "order_create_time", sort_order: "ASC", search_time_ge: agora - 7 * 86400, search_time_lt: agora }, shopCipher: ac.cipher });
+    andar({ estimado: d }, "", 0);
+  } catch (e) {
+    erros.push(`estimado: ${textoErro(e)}`);
+  }
+  try {
+    const l = await listarPedidosTT(ac.token, ac.cipher, { de: agora - 30 * 86400, campo: "create_time", pageSize: 20 });
+    const entregue = l.pedidos.find((p) => /DELIVERED|COMPLETED/i.test(String(p.status ?? "")));
+    if (entregue) andar({ liquidado: await ttsRequest<Bruto>("GET", `/finance/202501/orders/${encodeURIComponent(entregue.id)}/statement_transactions`, ac.token, { shopCipher: ac.cipher }) }, "", 0);
+    else erros.push("liquidado: nenhum pedido entregue nos últimos 30 dias para ler");
+  } catch (e) {
+    erros.push(`liquidado: ${textoErro(e)}`);
+  }
+  if (!sinais.size && erros.length) return { ok: false, erro: erros.join(" | ") };
+  return { ok: true, sinais: Array.from(sinais, ([caminho, exemplo]) => ({ caminho, exemplo })), ...(erros.length ? { erro: erros.join(" | ") } : {}) };
+}
+
 export async function sondaAfiliados(ac: Acesso): Promise<SondaAfiliados> {
-  const [r, pedidos, pedidosLoja] = await Promise.all([sondaColaboracoes(ac), sondaPedidosAfiliado(ac), sondaPedidosLoja(ac)]);
-  return { ...r, pedidos, pedidosLoja };
+  const [r, pedidos, pedidosLoja, financeiro] = await Promise.all([sondaColaboracoes(ac), sondaPedidosAfiliado(ac), sondaPedidosLoja(ac), sondaFinanceiro(ac)]);
+  return { ...r, pedidos, pedidosLoja, financeiro };
 }
 
 async function sondaColaboracoes(ac: Acesso): Promise<SondaAfiliados> {
