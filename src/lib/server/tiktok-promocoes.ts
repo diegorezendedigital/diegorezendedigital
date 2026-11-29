@@ -503,10 +503,21 @@ export async function criarPromocaoTT(
   o: { titulo: string; tipo: TipoPromo; inicio: number; fim: number },
   itens: ItemPlano[]
 ): Promise<{ activity_id: string; enviados: number; erros: string[] }> {
-  const d = await ttsRequest<Bruto>("POST", "/promotion/202309/activities", ac.token, {
-    body: { title: o.titulo, activity_type: o.tipo, begin_time: o.inicio, end_time: o.fim, product_level: "VARIATION" },
-    shopCipher: ac.cipher,
-  });
+  // Nome repetido (17029004): promoções encerradas também seguem ocupando o nome, então tenta com " #2", " #3"…
+  let d: Bruto = {};
+  for (let n = 1; ; n++) {
+    const sufixo = n === 1 ? "" : ` #${n}`;
+    const titulo = `${o.titulo.slice(0, 50 - sufixo.length)}${sufixo}`;
+    try {
+      d = await ttsRequest<Bruto>("POST", "/promotion/202309/activities", ac.token, {
+        body: { title: titulo, activity_type: o.tipo, begin_time: o.inicio, end_time: o.fim, product_level: "VARIATION" },
+        shopCipher: ac.cipher,
+      });
+      break;
+    } catch (e) {
+      if (n >= 6 || !String((e as Error).message).includes("17029004")) throw e;
+    }
+  }
   const id = String(d.activity_id ?? d.id ?? "");
   if (!id) throw new Error("A TikTok não devolveu o número da promoção criada.");
   const r = await adicionarItensTT(ac, id, o.tipo, itens);
