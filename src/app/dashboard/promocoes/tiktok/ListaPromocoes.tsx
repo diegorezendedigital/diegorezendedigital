@@ -43,7 +43,7 @@ export default function ListaPromocoes({
   nomes,
   destacarFim,
   aoMudar,
-  aviso,
+  aviso: avisoPai,
 }: {
   loja: string;
   atividades: Atividade[];
@@ -58,6 +58,28 @@ export default function ListaPromocoes({
   const [detalhes, setDetalhes] = useState<Record<string, Detalhe | { erro: string } | "carregando">>({});
   const [ocupada, setOcupada] = useState("");
   const [lote, setLote] = useState(false);
+
+  // Registro das ações (fica salvo neste navegador) para conferir se deu certo ou não
+  type Registro = { t: number; ok: boolean; msg: string };
+  const [registro, setRegistro] = useState<Registro[]>([]);
+  const [verRegistro, setVerRegistro] = useState(false);
+  useEffect(() => {
+    try {
+      setRegistro(JSON.parse(localStorage.getItem("promo-registro") || "[]"));
+    } catch {
+      /* sem registro salvo */
+    }
+  }, []);
+  function aviso(mensagem: string, erro?: boolean) {
+    const novo = [{ t: Math.floor(Date.now() / 1000), ok: !erro, msg: mensagem }, ...registro].slice(0, 40);
+    setRegistro(novo);
+    try {
+      localStorage.setItem("promo-registro", JSON.stringify(novo));
+    } catch {
+      /* ignora */
+    }
+    avisoPai(mensagem, erro);
+  }
 
   useEffect(() => {
     setAberta(null);
@@ -147,9 +169,10 @@ export default function ListaPromocoes({
     setRepetindo(null);
     setOcupada(a.id);
     try {
-      const r = await apiFetch<{ criadas: { titulo: string; inicio: number; fim: number; itens: number }[]; parou: string }>("/api/tiktok/promocoes", { method: "POST", body: JSON.stringify({ acao: "repetir", shop_id: loja, id: a.id, vezes, dias, confirmar: true }) });
+      const r = await apiFetch<{ criadas: { titulo: string; inicio: number; fim: number; itens: number; erros?: string[] }[]; parou: string }>("/api/tiktok/promocoes", { method: "POST", body: JSON.stringify({ acao: "repetir", shop_id: loja, id: a.id, vezes, dias, confirmar: true }) });
       const ultima = r.criadas[r.criadas.length - 1];
-      aviso(`${r.criadas.length} ${r.criadas.length === 1 ? "edição agendada" : "edições agendadas"}${ultima ? `, até ${dataHora(ultima.fim)}` : ""}.${r.parou ? ` Parou: ${r.parou}` : ""}`, !r.criadas.length);
+      const det = r.criadas.map((x) => `• ${dataHora(x.inicio)} → ${dataHora(x.fim)}: ${x.itens} SKUs${x.erros?.length ? ` (recusados: ${x.erros.join("; ")})` : ""}`).join("\n");
+      aviso(`Repetir “${a.titulo}”: ${r.criadas.length} ${r.criadas.length === 1 ? "edição agendada" : "edições agendadas"} de ${vezes}${ultima ? `, até ${dataHora(ultima.fim)}` : ""}.${det ? `\n${det}` : ""}${r.parou ? `\nParou: ${r.parou}` : ""}`, !r.criadas.length || !!r.parou);
       aoMudar();
     } catch (e) {
       aviso(msgErro(e), true);
@@ -242,9 +265,21 @@ export default function ListaPromocoes({
   return (
     <div className="space-y-3">
       {modalRepetir}
-      <div className="flex justify-end">
+      <div className="flex justify-end gap-2">
+        <button type="button" className="btn-ghost" onClick={() => setVerRegistro((v) => !v)}>{verRegistro ? "Fechar registro" : `Registro (${registro.length})`}</button>
         <button type="button" className="btn-ghost" onClick={aoMudar}>Atualizar lista</button>
       </div>
+      {verRegistro && (
+        <div className="card max-h-72 space-y-2 overflow-y-auto p-3 text-sm">
+          {registro.length ? registro.map((r, i) => (
+            <div key={i} className={`rounded-lg p-2 ${r.ok ? "bg-emerald-50 text-emerald-800" : "bg-red-50 text-red-800"}`}>
+              <b>{r.ok ? "Deu certo" : "Não deu certo"}</b> · {dataHora(r.t)}
+              <div className="whitespace-pre-line">{r.msg}</div>
+            </div>
+          )) : <p className="text-slate-500">Nenhuma ação registrada ainda.</p>}
+          {registro.length > 0 && <button type="button" className="btn-ghost" onClick={() => { setRegistro([]); try { localStorage.removeItem("promo-registro"); } catch { /* ignora */ } }}>Limpar registro</button>}
+        </div>
+      )}
       {destacarFim && (
         <div className="flex flex-wrap items-center gap-3 text-sm">
           <span className="text-slate-600">
