@@ -120,6 +120,31 @@ export default function ListaPromocoes({
     }
   }
 
+  // Repetir: agenda as próximas edições, uma começando quando a outra termina (a TikTok troca o preço sozinha na hora marcada)
+  async function repetir(a: Atividade) {
+    setOcupada(a.id);
+    try {
+      const c = await chamar(a.id, false);
+      if (!c.entram) {
+        aviso(`Nada a repetir em “${a.titulo}”: ${resumoCopia(c).split("\n")[0]} ${c.aviso}`.trim(), true);
+        return;
+      }
+      const resp = prompt(`Repetir “${a.titulo}” quantas vezes seguidas? (1 a 7)\n\nA próxima começa quando esta termina (${dataHora(c.inicio)}) e cada edição dura ${Math.round((c.fim - c.inicio) / 3600)} h.\n${resumoCopia(c).split("\n")[0]}`, "3");
+      if (resp === null) return;
+      const vezes = Math.min(7, Math.max(1, Math.floor(Number(resp)) || 0));
+      if (!vezes) return;
+      if (!confirm(`Agendar ${vezes} ${vezes === 1 ? "edição" : "edições"} seguidas de “${a.titulo}”?\n\nOs preços mudam sozinhos nos horários marcados, com a trava de margem conferida agora.`)) return;
+      const r = await apiFetch<{ criadas: { titulo: string; inicio: number; fim: number; itens: number }[]; parou: string }>("/api/tiktok/promocoes", { method: "POST", body: JSON.stringify({ acao: "repetir", shop_id: loja, id: a.id, vezes, confirmar: true }) });
+      const ultima = r.criadas[r.criadas.length - 1];
+      aviso(`${r.criadas.length} ${r.criadas.length === 1 ? "edição agendada" : "edições agendadas"}${ultima ? `, até ${dataHora(ultima.fim)}` : ""}.${r.parou ? ` Parou: ${r.parou}` : ""}`, !r.criadas.length);
+      aoMudar();
+    } catch (e) {
+      aviso(msgErro(e), true);
+    } finally {
+      setOcupada("");
+    }
+  }
+
   const agora = Math.floor(Date.now() / 1000);
   const encerrando = atividades.filter((a) => /^ONGOING/i.test(a.status) && a.fim > agora && a.fim - agora <= ENCERRA_EM);
 
@@ -211,6 +236,9 @@ export default function ListaPromocoes({
                           <button className="btn-ghost" onClick={() => verProdutos(a.id)}>{aberta === a.id ? "Fechar" : "Ver produtos"}</button>
                           {a.tipo && TIPOS[a.tipo] && (
                             <button className="btn-ghost ml-1" disabled={ocupada === a.id || lote} onClick={() => duplicar(a)}>{ocupada === a.id ? "Aguarde…" : "Duplicar"}</button>
+                          )}
+                          {a.tipo && TIPOS[a.tipo] && viva(a.status) && (
+                            <button className="btn-ghost ml-1" disabled={ocupada === a.id || lote} title="Agenda as próximas edições, cada uma começando quando a anterior termina" onClick={() => repetir(a)}>Repetir</button>
                           )}
                           {viva(a.status) && (
                             <button className="btn-ghost ml-1 text-red-700" disabled={ocupada === a.id || lote} onClick={() => encerrar(a)}>Encerrar</button>

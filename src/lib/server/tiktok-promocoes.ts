@@ -565,7 +565,9 @@ export async function duplicarPromocaoTT(
   const porProduto = new Map(d.itens.filter((i) => i.nivel === "produto").map((i) => [i.id, i]));
 
   const agora = Math.floor(Date.now() / 1000);
-  const duracao = Math.min(30 * 24 * 3600, Math.max(900, d.fim - d.inicio));
+  // Oferta relâmpago: a TikTok só aceita menos de 3 dias (acima disso recusa com "invalid time period"); as outras, até 30 dias.
+  const limite = tipo === "FLASHSALE" ? 3 * 24 * 3600 - 600 : 30 * 24 * 3600;
+  const duracao = Math.min(limite, Math.max(900, d.fim - d.inicio));
   const aindaVale = d.fim > agora && !/^(EXPIRED|DEACTIVATED)/i.test(d.status);
   let inicio = o.inicio && o.inicio > 0 ? o.inicio : aindaVale ? d.fim + 60 : agora + 600;
   if (inicio < agora + 600) inicio = agora + 600;
@@ -626,6 +628,25 @@ export async function duplicarPromocaoTT(
   if (!entram) throw new Error("Nenhum produto passou na margem mínima (ou todos já estão em outra promoção): nada foi criado.");
   const c = await criarPromocaoTT(ac, { titulo, tipo, inicio, fim }, plano);
   return { ...base, criada: { id: c.activity_id, itens: c.enviados, erros: c.erros } };
+}
+
+// Repetir: agenda de uma vez as próximas edições, uma logo depois da outra (a próxima começa quando a anterior termina).
+// A TikTok guarda as promoções agendadas, então não precisa de robô rodando: o preço troca sozinho na hora marcada.
+export type RepeticaoPromo = { criadas: { id: string; titulo: string; inicio: number; fim: number; itens: number }[]; parou: string };
+export async function repetirPromocaoTT(ac: Acesso, storeId: string, shopId: string, atividadeId: string, vezes: number): Promise<RepeticaoPromo> {
+  const criadas: RepeticaoPromo["criadas"] = [];
+  let inicio: number | undefined;
+  for (let i = 0; i < Math.min(7, Math.max(1, vezes)); i++) {
+    try {
+      const c = await duplicarPromocaoTT(ac, storeId, shopId, atividadeId, { inicio, criar: true });
+      if (!c.criada) return { criadas, parou: "A TikTok não confirmou a criação." };
+      criadas.push({ id: c.criada.id, titulo: c.titulo, inicio: c.inicio, fim: c.fim, itens: c.criada.itens });
+      inicio = c.fim + 60;
+    } catch (e) {
+      return { criadas, parou: textoErro(e) };
+    }
+  }
+  return { criadas, parou: "" };
 }
 
 // ---------- Afiliados (colaboração com criadores) ----------
