@@ -121,6 +121,8 @@ export default function ListaPromocoes({
   }
 
   // Repetir: agenda as próximas edições, uma começando quando a outra termina (a TikTok troca o preço sozinha na hora marcada)
+  const [repetindo, setRepetindo] = useState<{ a: Atividade; c: Copia; vezes: number } | null>(null);
+
   async function repetir(a: Atividade) {
     setOcupada(a.id);
     try {
@@ -129,11 +131,20 @@ export default function ListaPromocoes({
         aviso(`Nada a repetir em “${a.titulo}”: ${resumoCopia(c).split("\n")[0]} ${c.aviso}`.trim(), true);
         return;
       }
-      const resp = prompt(`Repetir “${a.titulo}” quantas vezes seguidas? (1 a 7)\n\nA próxima começa quando esta termina (${dataHora(c.inicio)}) e cada edição dura ${Math.round((c.fim - c.inicio) / 3600)} h.\n${resumoCopia(c).split("\n")[0]}`, "3");
-      if (resp === null) return;
-      const vezes = Math.min(7, Math.max(1, Math.floor(Number(resp)) || 0));
-      if (!vezes) return;
-      if (!confirm(`Agendar ${vezes} ${vezes === 1 ? "edição" : "edições"} seguidas de “${a.titulo}”?\n\nOs preços mudam sozinhos nos horários marcados, com a trava de margem conferida agora.`)) return;
+      setRepetindo({ a, c, vezes: 3 });
+    } catch (e) {
+      aviso(msgErro(e), true);
+    } finally {
+      setOcupada("");
+    }
+  }
+
+  async function confirmarRepetir() {
+    if (!repetindo) return;
+    const { a, vezes } = repetindo;
+    setRepetindo(null);
+    setOcupada(a.id);
+    try {
       const r = await apiFetch<{ criadas: { titulo: string; inicio: number; fim: number; itens: number }[]; parou: string }>("/api/tiktok/promocoes", { method: "POST", body: JSON.stringify({ acao: "repetir", shop_id: loja, id: a.id, vezes, confirmar: true }) });
       const ultima = r.criadas[r.criadas.length - 1];
       aviso(`${r.criadas.length} ${r.criadas.length === 1 ? "edição agendada" : "edições agendadas"}${ultima ? `, até ${dataHora(ultima.fim)}` : ""}.${r.parou ? ` Parou: ${r.parou}` : ""}`, !r.criadas.length);
@@ -190,8 +201,32 @@ export default function ListaPromocoes({
   }
 
   const colunas = 6;
+  const modalRepetir = repetindo && (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => setRepetindo(null)}>
+      <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
+        <h3 className="text-base font-semibold">Repetir “{repetindo.a.titulo}”</h3>
+        <p className="mt-2 text-sm text-slate-600">
+          Mesmos preços e mesma margem mínima. A próxima edição começa quando esta termina ({dataHora(repetindo.c.inicio)}) e cada uma dura {Math.round((repetindo.c.fim - repetindo.c.inicio) / 3600)} h.
+        </p>
+        <p className="mt-2 text-sm text-slate-600">{resumoCopia(repetindo.c).split("\n")[0]}</p>
+        <div className="mt-3 flex items-center gap-2 text-sm">
+          <span>Quantas edições seguidas:</span>
+          {[1, 2, 3, 5, 7].map((n) => (
+            <button key={n} type="button" className={n === repetindo.vezes ? "btn" : "btn-ghost"} onClick={() => setRepetindo({ ...repetindo, vezes: n })}>{n}</button>
+          ))}
+        </div>
+        <div className="mt-5 flex flex-wrap justify-end gap-2">
+          <button type="button" className="btn-ghost" onClick={() => setRepetindo(null)}>Cancelar</button>
+          <button type="button" className="btn" onClick={confirmarRepetir}>Continuar com os mesmos valores ({repetindo.vezes} {repetindo.vezes === 1 ? "edição" : "edições"})</button>
+        </div>
+        <p className="mt-3 text-xs text-slate-500">Os preços trocam sozinhos nos horários marcados. Para desfazer, encerre a edição agendada.</p>
+      </div>
+    </div>
+  );
+
   return (
     <div className="space-y-3">
+      {modalRepetir}
       {destacarFim && (
         <div className="flex flex-wrap items-center gap-3 text-sm">
           <span className="text-slate-600">
