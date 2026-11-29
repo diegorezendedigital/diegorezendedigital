@@ -6,7 +6,7 @@ import { CANAIS, faixaDoPreco } from "@/lib/taxas-publicas";
 import { IndiceSku } from "@/lib/sku";
 import { supabaseAdmin } from "./supabase-admin";
 import { tokenTikTok, ttsRequest } from "./tiktok";
-import { detalhesPedidosTT, listarPedidosTT } from "./tiktok-pedidos";
+import { detalhesPedidosTT, listarPedidosTT, registrosCom } from "./tiktok-pedidos";
 
 // Promoções da TikTok Shop: lê as promoções da loja, os produtos (SKUs) e calcula a margem de cada SKU em um preço de promoção.
 // Mesma regra do Mercado Livre: a margem mínima é a do SKU no armazém (“Margem mínima da promoção”) ou 10% quando o SKU não define.
@@ -703,6 +703,22 @@ async function sondaFinanceiro(ac: Acesso): Promise<NonNullable<SondaAfiliados["
   try {
     const d = await ttsRequest<Bruto>("GET", "/finance/202507/orders/unsettled", ac.token, { query: { page_size: 10, sort_field: "order_create_time", sort_order: "ASC", search_time_ge: agora - 7 * 86400, search_time_lt: agora }, shopCipher: ac.cipher });
     andar({ estimado: d }, "", 0);
+    // Todos os campos (só números/textos curtos, o extrato financeiro não traz dados do comprador) do pedido não liquidado mais recente:
+    // mostra onde a TikTok põe a "Comissão paga aos criadores" que o Seller Center exibe.
+    const regs = registrosCom(d, "est_settlement_amount");
+    const reg = regs.find((r) => r.order_id) ?? null;
+    if (reg) {
+      const todas = (v: unknown, caminho: string, prof: number) => {
+        if (prof > 7 || v == null) return;
+        if (Array.isArray(v)) return v.slice(0, 2).forEach((x) => todas(x, `${caminho}[]`, prof + 1));
+        if (typeof v !== "object") {
+          if (sinais.size < 160) sinais.set(`[pedido ${String((reg as Bruto).order_id)}] ${caminho}`, String(v).slice(0, 40));
+          return;
+        }
+        for (const [k, x] of Object.entries(v as Bruto)) todas(x, caminho ? `${caminho}.${k}` : k, prof + 1);
+      };
+      todas(reg, "", 0);
+    }
   } catch (e) {
     erros.push(`estimado: ${textoErro(e)}`);
   }

@@ -187,7 +187,7 @@ export function comissaoAfiliadoDoExtrato(reg: unknown, nivel = 0): number {
 type Reg = Record<string, unknown>;
 // Procura em qualquer lugar da resposta os registros (objetos) que têm o campo indicado: a TikTok muda o nome da lista de uma
 // versão da API para outra. Quando acha o registro, não olha dentro dele (evita contar duas vezes os itens do pedido).
-function registrosCom(v: unknown, campo: string, nivel = 0): Reg[] {
+export function registrosCom(v: unknown, campo: string, nivel = 0): Reg[] {
   if (!v || typeof v !== "object" || nivel > 4) return [];
   if (Array.isArray(v)) return v.flatMap((x) => registrosCom(x, campo, nivel + 1));
   const o = v as Reg;
