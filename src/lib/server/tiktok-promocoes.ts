@@ -458,7 +458,7 @@ function corpoProdutos(tipo: TipoPromo, itens: ItemPlano[]): ProdutoPromo[] {
 const textoErro = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 // Envia um lote. Se a TikTok recusar, divide ao meio para achar o produto que travou (limite de tentativas por promoção).
-async function enviarLote(ac: Acesso, atividadeId: string, lote: ProdutoPromo[], erros: string[], orcamento: { n: number }): Promise<number> {
+async function enviarLote(ac: Acesso, atividadeId: string, lote: ProdutoPromo[], erros: string[], orcamento: { n: number }, recusados: string[] = []): Promise<number> {
   const skus = lote.reduce((t, p) => t + p.skus.length, 0);
   orcamento.n -= 1;
   try {
@@ -476,7 +476,8 @@ async function enviarLote(ac: Acesso, atividadeId: string, lote: ProdutoPromo[],
         const tirados = skus - restante.reduce((t, p) => t + p.skus.length, 0);
         if (tirados > 0) {
           erros.push(`${tirados} ${tirados === 1 ? "SKU ficou" : "SKUs ficaram"} de fora: o preço relâmpago não é menor que o menor preço dos últimos 30 dias (${Array.from(ids).slice(0, 6).join(", ")}${ids.size > 6 ? "…" : ""})`);
-          return restante.length ? enviarLote(ac, atividadeId, restante, erros, orcamento) : 0;
+          ids.forEach((x) => recusados.push(x));
+          return restante.length ? enviarLote(ac, atividadeId, restante, erros, orcamento, recusados) : 0;
         }
       }
     }
@@ -489,14 +490,14 @@ async function enviarLote(ac: Acesso, atividadeId: string, lote: ProdutoPromo[],
       return 0;
     }
     const meio = Math.ceil(lote.length / 2);
-    const a = await enviarLote(ac, atividadeId, lote.slice(0, meio), erros, orcamento);
-    const b = await enviarLote(ac, atividadeId, lote.slice(meio), erros, orcamento);
+    const a = await enviarLote(ac, atividadeId, lote.slice(0, meio), erros, orcamento, recusados);
+    const b = await enviarLote(ac, atividadeId, lote.slice(meio), erros, orcamento, recusados);
     return a + b;
   }
 }
 
 // Coloca os SKUs aprovados na promoção (até 300 SKUs por chamada, sem separar as variações de um mesmo produto)
-export async function adicionarItensTT(ac: Acesso, atividadeId: string, tipo: TipoPromo, itens: ItemPlano[]): Promise<{ enviados: number; erros: string[] }> {
+export async function adicionarItensTT(ac: Acesso, atividadeId: string, tipo: TipoPromo, itens: ItemPlano[]): Promise<{ enviados: number; erros: string[]; recusados: string[] }> {
   const produtos = corpoProdutos(tipo, itens.filter((i) => i.ok));
   const lotes: ProdutoPromo[][] = [];
   let atual: ProdutoPromo[] = [];
@@ -514,8 +515,9 @@ export async function adicionarItensTT(ac: Acesso, atividadeId: string, tipo: Ti
   const erros: string[] = [];
   const orcamento = { n: 30 };
   let enviados = 0;
-  for (const lote of lotes) enviados += await enviarLote(ac, atividadeId, lote, erros, orcamento);
-  return { enviados, erros };
+  const recusados: string[] = [];
+  for (const lote of lotes) enviados += await enviarLote(ac, atividadeId, lote, erros, orcamento, recusados);
+  return { enviados, erros, recusados };
 }
 
 export async function encerrarPromocaoTT(ac: Acesso, id: string): Promise<void> {
@@ -525,9 +527,9 @@ export async function encerrarPromocaoTT(ac: Acesso, id: string): Promise<void> 
 // Cria a promoção (por variação) e coloca os SKUs aprovados. Promoção que ficou sem nenhum produto é encerrada.
 export async function criarPromocaoTT(
   ac: Acesso,
-  o: { titulo: string; tipo: TipoPromo; inicio: number; fim: number },
+  o: { titulo: string; tipo: TipoPromo; inicio: number; fim: number; estrito?: boolean },
   itens: ItemPlano[]
-): Promise<{ activity_id: string; enviados: number; erros: string[] }> {
+): Promise<{ activity_id: string; enviados: number; erros: string[]; recusados: string[] }> {
   // Nome repetido (17029004): promoções encerradas também seguem ocupando o nome, então tenta com " #2", " #3"…
   let d: Bruto = {};
   for (let n = 1; ; n++) {
@@ -546,6 +548,11 @@ export async function criarPromocaoTT(
   const id = String(d.activity_id ?? d.id ?? "");
   if (!id) throw new Error("A TikTok não devolveu o número da promoção criada.");
   const r = await adicionarItensTT(ac, id, o.tipo, itens);
+  // Modo estrito: se a TikTok recusou algum SKU, a edição não fica pela metade — é desfeita e o usuário decide
+  if (o.estrito && r.recusados.length) {
+    await encerrarPromocaoTT(ac, id).catch(() => undefined);
+    return { activity_id: id, enviados: 0, erros: r.erros, recusados: r.recusados };
+  }
   if (r.enviados === 0) await encerrarPromocaoTT(ac, id).catch(() => undefined);
   else {
     // Confere na TikTok: se ela registrou menos SKUs do que foram enviados, avisa
@@ -575,7 +582,7 @@ export type CopiaPromo = {
   fim: number;
   erros: string[];
   aviso: string;
-  criada?: { id: string; itens: number; erros: string[] };
+  criada?: { id: string; itens: number; erros: string[]; recusados?: string[] };
 };
 
 export async function duplicarPromocaoTT(
@@ -583,7 +590,7 @@ export async function duplicarPromocaoTT(
   storeId: string,
   shopId: string,
   atividadeId: string,
-  o: { inicio?: number; criar: boolean; dias?: number }
+  o: { inicio?: number; criar: boolean; dias?: number; ajustar?: string[]; estrito?: boolean }
 ): Promise<CopiaPromo> {
   const d = await detalheAtividadeTT(ac, atividadeId);
   if (!ehTipoPromo(d.tipo)) throw new Error(`Este tipo de promoção (${d.tipo || "desconhecido"}) ainda não dá para duplicar por aqui.`);
@@ -637,6 +644,8 @@ export async function duplicarPromocaoTT(
     } else {
       if (src.preco == null || !(src.preco > 0)) return fora("a promoção original não tinha preço legível");
       precoPromo = arredonda(src.preco);
+      // Combinado com o usuário: R$ 0,01 a menos nos SKUs que a TikTok recusou por não serem menores que o menor preço de 30 dias
+      if (o.ajustar?.includes(s.sku_id)) precoPromo = arredonda(precoPromo - 0.01);
     }
     if (!(precoPromo < s.preco)) return fora(`o preço atual (R$ ${s.preco.toFixed(2).replace(".", ",")}) já não é maior que o da promoção`);
     const minimoOk = (p: number) => margemNoPreco(base, p) >= minimo && margemNoPreco(base, Math.max(0.01, p - 0.01)) >= minimo;
@@ -664,20 +673,24 @@ export async function duplicarPromocaoTT(
   };
   if (!o.criar) return base;
   if (!entram) throw new Error("Nenhum produto passou na margem mínima (ou todos já estão em outra promoção): nada foi criado.");
-  const c = await criarPromocaoTT(ac, { titulo, tipo, inicio, fim }, plano);
-  return { ...base, criada: { id: c.activity_id, itens: c.enviados, erros: c.erros } };
+  const c = await criarPromocaoTT(ac, { titulo, tipo, inicio, fim, estrito: o.estrito }, plano);
+  return { ...base, criada: { id: c.activity_id, itens: c.enviados, erros: c.erros, recusados: c.recusados } };
 }
 
 // Repetir: agenda de uma vez as próximas edições, uma logo depois da outra (a próxima começa quando a anterior termina).
 // A TikTok guarda as promoções agendadas, então não precisa de robô rodando: o preço troca sozinho na hora marcada.
-export type RepeticaoPromo = { criadas: { id: string; titulo: string; inicio: number; fim: number; itens: number; erros?: string[] }[]; parou: string };
-export async function repetirPromocaoTT(ac: Acesso, storeId: string, shopId: string, atividadeId: string, vezes: number, dias?: number): Promise<RepeticaoPromo> {
+export type RepeticaoPromo = { criadas: { id: string; titulo: string; inicio: number; fim: number; itens: number; erros?: string[] }[]; parou: string; ajuste?: { skus: string[]; inicio: number; restantes: number; dias?: number } };
+export async function repetirPromocaoTT(ac: Acesso, storeId: string, shopId: string, atividadeId: string, vezes: number, dias?: number, ajustar: string[] = [], inicioInicial?: number): Promise<RepeticaoPromo> {
   const criadas: RepeticaoPromo["criadas"] = [];
-  let inicio: number | undefined;
+  let inicio: number | undefined = inicioInicial;
   for (let i = 0; i < Math.min(7, Math.max(1, vezes)); i++) {
     try {
-      const c = await duplicarPromocaoTT(ac, storeId, shopId, atividadeId, { inicio, criar: true, dias });
+      const c = await duplicarPromocaoTT(ac, storeId, shopId, atividadeId, { inicio, criar: true, dias, ajustar, estrito: true });
       if (!c.criada) return { criadas, parou: "A TikTok não confirmou a criação." };
+      if (c.criada.recusados?.length) {
+        const skus = Array.from(new Set([...ajustar, ...c.criada.recusados]));
+        return { criadas, parou: `Edição de ${tituloBrasilia(c.inicio)} não criada: a TikTok recusou ${c.criada.recusados.length} SKUs porque o preço não é menor que o menor dos últimos 30 dias.`, ajuste: { skus, inicio: c.inicio, restantes: Math.min(7, Math.max(1, vezes)) - i, dias } };
+      }
       // Sem nenhum produto aceito a promoção é desfeita (encerrada) logo após criar: não conta como criada
       if (!c.criada.itens) return { criadas, parou: `A TikTok não aceitou nenhum produto na edição de ${tituloBrasilia(c.inicio)}: ${c.criada.erros.slice(0, 3).join("; ") || "sem motivo informado"}` };
       criadas.push({ id: c.criada.id, titulo: c.titulo, inicio: c.inicio, fim: c.fim, itens: c.criada.itens, ...(c.criada.erros.length ? { erros: c.criada.erros.slice(0, 3) } : {}) });
