@@ -466,6 +466,20 @@ async function enviarLote(ac: Acesso, atividadeId: string, lote: ProdutoPromo[],
     return skus;
   } catch (e) {
     const msg = textoErro(e);
+    // 17029034: preço relâmpago precisa ser menor que o menor preço dos últimos 30 dias. A TikTok lista os SKUs que não passam: tira só eles e reenvia o resto
+    if (/\[17029034\]/.test(msg)) {
+      const ids = new Set((msg.match(/`([0-9,]+)`/g) ?? []).flatMap((t) => t.replace(/`/g, "").split(",")).filter(Boolean));
+      if (ids.size) {
+        const restante = lote
+          .map((p) => ({ ...p, skus: p.skus.filter((sk) => !ids.has(String(sk.id))) }))
+          .filter((p) => p.skus.length);
+        const tirados = skus - restante.reduce((t, p) => t + p.skus.length, 0);
+        if (tirados > 0) {
+          erros.push(`${tirados} ${tirados === 1 ? "SKU ficou" : "SKUs ficaram"} de fora: o preço relâmpago não é menor que o menor preço dos últimos 30 dias (${Array.from(ids).slice(0, 6).join(", ")}${ids.size > 6 ? "…" : ""})`);
+          return restante.length ? enviarLote(ac, atividadeId, restante, erros, orcamento) : 0;
+        }
+      }
+    }
     if (lote.length === 1) {
       erros.push(`Produto ${lote[0].id}: ${msg}`);
       return 0;
