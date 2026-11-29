@@ -130,6 +130,14 @@ export default function ListaPromocoes({
         aviso(`Nada a duplicar em “${a.titulo}”: ${resumoCopia(c).split("\n")[0]} ${c.aviso}`.trim(), true);
         return;
       }
+      if (a.tipo === "FLASHSALE") {
+        const ini = dataHora(c.inicio);
+        const fim14 = dataHora(c.inicio + 14 * 86400 - 60);
+        if (!confirm(`Duplicar “${a.titulo}” com os MESMOS valores praticados (sem recalcular margem)?\n\n${c.entram} ${c.entram === 1 ? "SKU entra" : "SKUs entram"}.\nComeça 1 minuto depois do fim da oferta atual: ${ini}.\nFica no ar por 14 dias, até ${fim14}.\n\nSe a TikTok não aceitar 14 dias de uma vez, o app emenda edições seguidas até cobrir o período.`)) return;
+        setOcupada("");
+        await rodarRepetir(a, 1, 14, [], undefined, undefined, 14);
+        return;
+      }
       if (!confirm(`Duplicar “${a.titulo}” como “${c.titulo}”?\n\n${resumoCopia(c)}\n\nO preço dos produtos muda de verdade na loja.`)) return;
       const r = await chamar(a.id, true, c.inicio);
       const falhas = r.criada?.erros.length ? ` A TikTok recusou: ${r.criada.erros.join("; ")}` : "";
@@ -167,14 +175,14 @@ export default function ListaPromocoes({
     const vezes = igual ? 1 : repetindo.vezes;
     const dias = igual ? Math.min(14, Math.max(1, Math.round((repetindo.c.fim - repetindo.c.inicio) / 86400))) : repetindo.dias;
     setRepetindo(null);
-    await rodarRepetir(a, vezes, dias, [], undefined);
+    await rodarRepetir(a, vezes, dias, [], undefined, undefined, vezes * dias);
   }
 
-  type RespRepetir = { criadas: { titulo: string; inicio: number; fim: number; itens: number; erros?: string[] }[]; parou: string; ajuste?: { skus: string[]; inicio: number; restantes: number } };
-  async function rodarRepetir(a: Atividade, vezes: number, dias: number, ajustar: string[], inicio: number | undefined) {
+  type RespRepetir = { criadas: { titulo: string; inicio: number; fim: number; itens: number; erros?: string[] }[]; parou: string; ajuste?: { skus: string[]; inicio: number; alvoFim?: number; restantes: number } };
+  async function rodarRepetir(a: Atividade, vezes: number, dias: number, ajustar: string[], inicio: number | undefined, alvoFim?: number, cobrirDias?: number) {
     setOcupada(a.id);
     try {
-      const r = await apiFetch<RespRepetir>("/api/tiktok/promocoes", { method: "POST", body: JSON.stringify({ acao: "repetir", shop_id: loja, id: a.id, vezes, dias, confirmar: true, ...(ajustar.length ? { ajustar } : {}), ...(inicio ? { inicio } : {}) }) });
+      const r = await apiFetch<RespRepetir>("/api/tiktok/promocoes", { method: "POST", body: JSON.stringify({ acao: "repetir", shop_id: loja, id: a.id, vezes, dias, confirmar: true, ...(ajustar.length ? { ajustar } : {}), ...(inicio ? { inicio } : {}), ...(alvoFim ? { alvo_fim: alvoFim } : {}), ...(cobrirDias ? { cobrir_dias: cobrirDias } : {}) }) });
       const ultima = r.criadas[r.criadas.length - 1];
       const det = r.criadas.map((x) => `• ${dataHora(x.inicio)} → ${dataHora(x.fim)}: ${x.itens} SKUs${x.erros?.length ? ` (recusados: ${x.erros.join("; ")})` : ""}`).join("\n");
       aviso(`Repetir “${a.titulo}”: ${r.criadas.length} ${r.criadas.length === 1 ? "edição agendada" : "edições agendadas"} de ${vezes}${ultima ? `, até ${dataHora(ultima.fim)}` : ""}.${det ? `\n${det}` : ""}${r.parou ? `\nParou: ${r.parou}` : ""}`, !r.criadas.length || !!r.parou);
@@ -182,7 +190,7 @@ export default function ListaPromocoes({
       if (r.ajuste) {
         const n = r.ajuste.skus.length;
         if (confirm(`A TikTok só aceita oferta relâmpago com preço menor que o menor preço dos últimos 30 dias.\n\n${n} ${n === 1 ? "SKU precisa" : "SKUs precisam"} de R$ 0,01 a menos (a margem mínima continua valendo).\n\nA edição NÃO foi criada pela metade. Diminuir R$ 0,01 nesses SKUs e criar ${r.ajuste.restantes} ${r.ajuste.restantes === 1 ? "edição" : "edições"} com todos os itens?`)) {
-          await rodarRepetir(a, r.ajuste.restantes, dias, r.ajuste.skus, r.ajuste.inicio);
+          await rodarRepetir(a, r.ajuste.restantes, dias, r.ajuste.skus, r.ajuste.inicio, r.ajuste.alvoFim);
           return;
         }
         aviso("Repetição cancelada: nada foi criado com itens faltando.", true);

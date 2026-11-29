@@ -529,7 +529,7 @@ export async function criarPromocaoTT(
   ac: Acesso,
   o: { titulo: string; tipo: TipoPromo; inicio: number; fim: number; estrito?: boolean },
   itens: ItemPlano[]
-): Promise<{ activity_id: string; enviados: number; erros: string[]; recusados: string[] }> {
+): Promise<{ activity_id: string; enviados: number; erros: string[]; recusados: string[]; fim_real: number }> {
   // Nome repetido (17029004): promoções encerradas também seguem ocupando o nome. Na colisão, acrescenta um código curto aleatório
   // e corta o começo do título (a data da edição, no fim, é preservada). Limite da TikTok: 50 caracteres.
   const comCodigo = (t: string, cod: string) => {
@@ -541,16 +541,28 @@ export async function criarPromocaoTT(
     return `${raiz}${fim}${sufixo}`.slice(0, 50);
   };
   let d: Bruto = {};
+  // Duração: tenta a pedida; se a TikTok recusar o período (17029001), tenta durações menores e devolve a que valeu
+  const total = o.fim - o.inicio;
+  const duracoes = [total, ...[10 * 86400, 7 * 86400, 5 * 86400, 3 * 86400 - 600, 2 * 86400, 86400].filter((x) => x < total)];
+  let fimReal = o.fim;
+  let di = 0;
   for (let n = 1; ; n++) {
     const titulo = comCodigo(o.titulo, n === 1 ? "" : Math.random().toString(36).slice(2, 5));
+    fimReal = o.inicio + duracoes[di];
     try {
       d = await ttsRequest<Bruto>("POST", "/promotion/202309/activities", ac.token, {
-        body: { title: titulo, activity_type: o.tipo, begin_time: o.inicio, end_time: o.fim, product_level: "VARIATION" },
+        body: { title: titulo, activity_type: o.tipo, begin_time: o.inicio, end_time: fimReal, product_level: "VARIATION" },
         shopCipher: ac.cipher,
       });
       break;
     } catch (e) {
-      if (n >= 8 || !String((e as Error).message).includes("17029004")) throw e;
+      const m = String((e as Error).message);
+      if (m.includes("17029001") && di < duracoes.length - 1) {
+        di++;
+        n--; // mesmo nome, outra duração
+        continue;
+      }
+      if (n >= 8 || !m.includes("17029004")) throw e;
     }
   }
   const id = String(d.activity_id ?? d.id ?? "");
@@ -559,7 +571,7 @@ export async function criarPromocaoTT(
   // Modo estrito: se a TikTok recusou algum SKU, a edição não fica pela metade — é desfeita e o usuário decide
   if (o.estrito && r.recusados.length) {
     await encerrarPromocaoTT(ac, id).catch(() => undefined);
-    return { activity_id: id, enviados: 0, erros: r.erros, recusados: r.recusados };
+    return { activity_id: id, enviados: 0, erros: r.erros, recusados: r.recusados, fim_real: fimReal };
   }
   if (r.enviados === 0) await encerrarPromocaoTT(ac, id).catch(() => undefined);
   else {
@@ -571,7 +583,7 @@ export async function criarPromocaoTT(
       /* conferência é só um extra */
     }
   }
-  return { activity_id: id, ...r };
+  return { activity_id: id, ...r, fim_real: fimReal };
 }
 
 
@@ -598,7 +610,7 @@ export async function duplicarPromocaoTT(
   storeId: string,
   shopId: string,
   atividadeId: string,
-  o: { inicio?: number; criar: boolean; dias?: number; ajustar?: string[]; estrito?: boolean }
+  o: { inicio?: number; criar: boolean; dias?: number; ajustar?: string[]; estrito?: boolean; cobrirSeg?: number; fimAlvo?: number }
 ): Promise<CopiaPromo> {
   const d = await detalheAtividadeTT(ac, atividadeId);
   if (!ehTipoPromo(d.tipo)) throw new Error(`Este tipo de promoção (${d.tipo || "desconhecido"}) ainda não dá para duplicar por aqui.`);
@@ -616,14 +628,15 @@ export async function duplicarPromocaoTT(
   const porProduto = new Map(d.itens.filter((i) => i.nivel === "produto").map((i) => [i.id, i]));
 
   const agora = Math.floor(Date.now() / 1000);
-  // Oferta relâmpago: a TikTok só aceita menos de 3 dias (acima disso recusa com "invalid time period"); as outras, até 30 dias.
-  const limite = tipo === "FLASHSALE" ? 3 * 24 * 3600 - 600 : 30 * 24 * 3600;
-  // Com "dias" (1 a 14) vale o que o usuário escolheu: termina 1 minuto antes da mesma hora do último dia (ex.: 17:56 → 17:55), como no Seller Center.
+  // Duplicar = mesmos valores praticados. Duração: a pedida (1 a 14 dias, termina 1 min antes da mesma hora do último dia, como no Seller Center)
+  // ou a da promoção original (até 14 dias).
+  const LIMITE_DIAS = 14 * 24 * 3600;
   const dias = o.dias && o.dias >= 1 ? Math.min(14, Math.floor(o.dias)) : 0;
-  const duracao = dias ? dias * 24 * 3600 - 60 : Math.min(limite, Math.max(900, d.fim - d.inicio));
+  const duracaoPadrao = dias ? dias * 24 * 3600 - 60 : Math.min(LIMITE_DIAS, Math.max(900, d.fim - d.inicio));
   const aindaVale = d.fim > agora && !/^(EXPIRED|DEACTIVATED)/i.test(d.status);
   let inicio = o.inicio && o.inicio > 0 ? o.inicio : aindaVale ? d.fim + 60 : agora + 600;
   if (inicio < agora + 600) inicio = agora + 600;
+  const duracao = o.fimAlvo && o.fimAlvo > inicio + 900 ? o.fimAlvo - inicio : o.cobrirSeg && o.cobrirSeg > 900 ? o.cobrirSeg : duracaoPadrao;
   const fim = inicio + duracao;
 
   let aviso = "";
@@ -643,7 +656,7 @@ export async function duplicarPromocaoTT(
     if (ocupados && (ocupados.skus.has(s.sku_id) || ocupados.produtos.has(s.produto_id))) return fora("já está em outra promoção neste período");
     if (!(s.preco > 0)) return fora("sem preço na TikTok");
     if (tipo === "FLASHSALE" && !(s.estoque > 0)) return fora("sem estoque para a oferta relâmpago");
-    if (!base) return fora("sem custo no armazém: cadastre o custo do produto para a margem ser conferida");
+    // Duplicar repete o valor já praticado: não recalcula margem nem exige custo (a margem só vale ao criar uma promoção nova)
     let precoPromo: number;
     if (tipo === "DIRECT_DISCOUNT") {
       const pc = Number(src.desconto);
@@ -655,11 +668,8 @@ export async function duplicarPromocaoTT(
       // Combinado com o usuário: R$ 0,01 a menos nos SKUs que a TikTok recusou por não serem menores que o menor preço de 30 dias
       if (o.ajustar?.includes(s.sku_id)) precoPromo = arredonda(precoPromo - 0.01);
     }
-    if (!(precoPromo < s.preco)) return fora(`o preço atual (R$ ${s.preco.toFixed(2).replace(".", ",")}) já não é maior que o da promoção`);
-    const minimoOk = (p: number) => margemNoPreco(base, p) >= minimo && margemNoPreco(base, Math.max(0.01, p - 0.01)) >= minimo;
-    const margem = margemNoPreco(base, precoPromo);
-    const desconto = Math.round((1 - precoPromo / s.preco) * 1000) / 10;
-    if (!minimoOk(precoPromo)) return fora(`no preço da promoção (R$ ${precoPromo.toFixed(2).replace(".", ",")}) a margem fica em ${margem.toFixed(1).replace(".", ",")}%, abaixo da mínima (${minimo}%)`);
+    const margem = base ? margemNoPreco(base, precoPromo) : null;
+    const desconto = s.preco > 0 ? Math.round((1 - precoPromo / s.preco) * 1000) / 10 : 0;
     return { ...s, desconto: tipo === "DIRECT_DISCOUNT" ? Math.round(Number(src.desconto)) : desconto, preco_promo: precoPromo, margem, minimo, ok: true, motivo: "", lim_origem: src.limite, cliente_origem: src.limite_por_cliente };
   });
   const entram = plano.filter((i) => i.ok).length;
@@ -682,31 +692,51 @@ export async function duplicarPromocaoTT(
   if (!o.criar) return base;
   if (!entram) throw new Error("Nenhum produto passou na margem mínima (ou todos já estão em outra promoção): nada foi criado.");
   const c = await criarPromocaoTT(ac, { titulo, tipo, inicio, fim, estrito: o.estrito }, plano);
-  return { ...base, criada: { id: c.activity_id, itens: c.enviados, erros: c.erros, recusados: c.recusados } };
+  return { ...base, fim: c.fim_real, criada: { id: c.activity_id, itens: c.enviados, erros: c.erros, recusados: c.recusados } };
 }
 
 // Repetir: agenda de uma vez as próximas edições, uma logo depois da outra (a próxima começa quando a anterior termina).
 // A TikTok guarda as promoções agendadas, então não precisa de robô rodando: o preço troca sozinho na hora marcada.
-export type RepeticaoPromo = { criadas: { id: string; titulo: string; inicio: number; fim: number; itens: number; erros?: string[] }[]; parou: string; ajuste?: { skus: string[]; inicio: number; restantes: number; dias?: number } };
-export async function repetirPromocaoTT(ac: Acesso, storeId: string, shopId: string, atividadeId: string, vezes: number, dias?: number, ajustar: string[] = [], inicioInicial?: number): Promise<RepeticaoPromo> {
+export type RepeticaoPromo = { criadas: { id: string; titulo: string; inicio: number; fim: number; itens: number; erros?: string[] }[]; parou: string; ajuste?: { skus: string[]; inicio: number; alvoFim?: number; restantes: number; dias?: number } };
+// cobrirDias: período total a cobrir (a TikTok pode aceitar menos que isso numa edição só; o app emenda as edições, cada uma 1 min depois da anterior).
+export async function repetirPromocaoTT(
+  ac: Acesso,
+  storeId: string,
+  shopId: string,
+  atividadeId: string,
+  vezes: number,
+  dias?: number,
+  ajustar: string[] = [],
+  inicioInicial?: number,
+  alvoFimInicial?: number,
+  cobrirDias?: number
+): Promise<RepeticaoPromo> {
   const criadas: RepeticaoPromo["criadas"] = [];
   let inicio: number | undefined = inicioInicial;
-  for (let i = 0; i < Math.min(7, Math.max(1, vezes)); i++) {
+  let alvoFim = alvoFimInicial;
+  const totalDias = cobrirDias && cobrirDias >= 1 ? Math.min(98, Math.floor(cobrirDias)) : 0;
+  const totalSeg = totalDias ? totalDias * 86400 - 60 : 0;
+  const cobrindo = !!(alvoFim || totalSeg);
+  const maximo = cobrindo ? 12 : Math.min(7, Math.max(1, vezes));
+  for (let i = 0; i < maximo; i++) {
     try {
-      const c = await duplicarPromocaoTT(ac, storeId, shopId, atividadeId, { inicio, criar: true, dias, ajustar, estrito: true });
+      const c = await duplicarPromocaoTT(ac, storeId, shopId, atividadeId, { inicio, criar: true, dias: cobrindo ? undefined : dias, ajustar, estrito: true, fimAlvo: alvoFim, cobrirSeg: !alvoFim && totalSeg ? totalSeg : undefined });
       if (!c.criada) return { criadas, parou: "A TikTok não confirmou a criação." };
+      if (!alvoFim && totalSeg) alvoFim = c.inicio + totalSeg;
       if (c.criada.recusados?.length) {
         const skus = Array.from(new Set([...ajustar, ...c.criada.recusados]));
-        return { criadas, parou: `Edição de ${tituloBrasilia(c.inicio)} não criada: a TikTok recusou ${c.criada.recusados.length} SKUs porque o preço não é menor que o menor dos últimos 30 dias.`, ajuste: { skus, inicio: c.inicio, restantes: Math.min(7, Math.max(1, vezes)) - i, dias } };
+        return { criadas, parou: `Edição de ${tituloBrasilia(c.inicio)} não criada: a TikTok recusou ${c.criada.recusados.length} SKUs porque o preço não é menor que o menor dos últimos 30 dias.`, ajuste: { skus, inicio: c.inicio, alvoFim, restantes: maximo - i, dias } };
       }
       // Sem nenhum produto aceito a promoção é desfeita (encerrada) logo após criar: não conta como criada
       if (!c.criada.itens) return { criadas, parou: `A TikTok não aceitou nenhum produto na edição de ${tituloBrasilia(c.inicio)}: ${c.criada.erros.slice(0, 3).join("; ") || "sem motivo informado"}` };
       criadas.push({ id: c.criada.id, titulo: c.titulo, inicio: c.inicio, fim: c.fim, itens: c.criada.itens, ...(c.criada.erros.length ? { erros: c.criada.erros.slice(0, 3) } : {}) });
       inicio = c.fim + 60;
+      if (cobrindo && alvoFim && c.fim >= alvoFim - 3600) break;
     } catch (e) {
       return { criadas, parou: textoErro(e) };
     }
   }
+  if (cobrindo && alvoFim && criadas.length && criadas[criadas.length - 1].fim < alvoFim - 3600) return { criadas, parou: "O período pedido não foi coberto por inteiro (limite de edições da rodada)." };
   return { criadas, parou: "" };
 }
 

@@ -115,7 +115,7 @@ export async function POST(req: Request) {
       const id = String(b.id ?? "");
       if (!id) return erro("Informe a promoção");
       if (b.confirmar !== true) return erro("Confirme a criação das promoções");
-      return NextResponse.json(await repetirPromocaoTT(ac, user.id, shopId, id, Math.floor(Number(b.vezes)) || 1, Math.floor(Number(b.dias)) || undefined, Array.isArray(b.ajustar) ? b.ajustar.map(String).slice(0, 500) : [], Math.floor(Number(b.inicio)) > 0 ? Math.floor(Number(b.inicio)) : undefined));
+      return NextResponse.json(await repetirPromocaoTT(ac, user.id, shopId, id, Math.floor(Number(b.vezes)) || 1, Math.floor(Number(b.dias)) || undefined, Array.isArray(b.ajustar) ? b.ajustar.map(String).slice(0, 500) : [], Math.floor(Number(b.inicio)) > 0 ? Math.floor(Number(b.inicio)) : undefined, Math.floor(Number(b.alvo_fim)) > 0 ? Math.floor(Number(b.alvo_fim)) : undefined, Math.floor(Number(b.cobrir_dias)) || undefined));
     }
     if (b.acao !== "planejar" && b.acao !== "criar") return erro("Ação desconhecida");
 
