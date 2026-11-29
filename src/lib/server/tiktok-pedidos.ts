@@ -180,6 +180,8 @@ function custosPeloRepasse(receita: unknown, frete: unknown, repasse: unknown): 
 }
 const comoFinanceiro = (c: { taxas: number; frete: number }, real: boolean, afiliado = 0): Financeiro => ({ taxas: Math.max(0, c.taxas), frete: Math.max(0, c.frete), real, ...(afiliado > 0 ? { afiliado } : {}) });
 
+// Campos reais da TikTok (conferidos): fee_tax_breakdown.fee.affiliate_commission_amount (+ affiliate_partner_commission_amount e
+// affiliate_ads_commission_amount). Os campos "..._before_pit_...", deposit e release repetem o mesmo valor e ficam de fora.
 // Comissão paga ao afiliado/criador dentro das taxas do extrato. A TikTok põe o detalhe das taxas em objetos aninhados e o nome muda
 // entre versões da API; soma os valores numéricos cujo nome fala de comissão e de afiliado/criador (sem contar o objeto pai duas vezes).
 export function comissaoAfiliadoDoExtrato(reg: unknown, nivel = 0): number {
@@ -188,7 +190,7 @@ export function comissaoAfiliadoDoExtrato(reg: unknown, nivel = 0): number {
   let total = 0;
   for (const [k, v] of Object.entries(reg as Record<string, unknown>)) {
     if (v && typeof v === "object") total += comissaoAfiliadoDoExtrato(v, nivel + 1);
-    else if (/(affiliate|creator)/i.test(k) && /commission/i.test(k) && !/(rate|percent|ratio)/i.test(k)) total += Math.abs(n(v));
+    else if (/(affiliate|creator)/i.test(k) && /commission/i.test(k) && !/(rate|percent|ratio|before_pit|deposit|release|withheld|pit_)/i.test(k)) total += Math.abs(n(v));
   }
   return arredonda(total);
 }
