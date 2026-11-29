@@ -139,9 +139,11 @@ export default function ListaPromocoes({
     }
   }
 
-  async function confirmarRepetir() {
+  async function confirmarRepetir(igual = false) {
     if (!repetindo) return;
-    const { a, vezes, dias } = repetindo;
+    const { a } = repetindo;
+    const vezes = igual ? 1 : repetindo.vezes;
+    const dias = igual ? Math.min(14, Math.max(1, Math.round((repetindo.c.fim - repetindo.c.inicio) / 86400))) : repetindo.dias;
     setRepetindo(null);
     setOcupada(a.id);
     try {
@@ -229,7 +231,8 @@ export default function ListaPromocoes({
         </div>
         <div className="mt-5 flex flex-wrap justify-end gap-2">
           <button type="button" className="btn-ghost" onClick={() => setRepetindo(null)}>Cancelar</button>
-          <button type="button" className="btn" onClick={confirmarRepetir}>Continuar ({repetindo.vezes} × {repetindo.dias} {repetindo.dias === 1 ? "dia" : "dias"})</button>
+          <button type="button" className="btn-ghost" title="Uma edição, com a mesma duração, os mesmos preços e a mesma margem" onClick={() => confirmarRepetir(true)}>Continuar sem alterar (1 edição, mesmos valores)</button>
+          <button type="button" className="btn" onClick={() => confirmarRepetir()}>Continuar ({repetindo.vezes} × {repetindo.dias} {repetindo.dias === 1 ? "dia" : "dias"})</button>
         </div>
         <p className="mt-3 text-xs text-slate-500">Os preços trocam sozinhos nos horários marcados. Para desfazer, encerre a edição agendada.</p>
       </div>
