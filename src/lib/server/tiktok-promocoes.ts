@@ -634,7 +634,7 @@ export async function duplicarPromocaoTT(
 
 // Repetir: agenda de uma vez as próximas edições, uma logo depois da outra (a próxima começa quando a anterior termina).
 // A TikTok guarda as promoções agendadas, então não precisa de robô rodando: o preço troca sozinho na hora marcada.
-export type RepeticaoPromo = { criadas: { id: string; titulo: string; inicio: number; fim: number; itens: number }[]; parou: string };
+export type RepeticaoPromo = { criadas: { id: string; titulo: string; inicio: number; fim: number; itens: number; erros?: string[] }[]; parou: string };
 export async function repetirPromocaoTT(ac: Acesso, storeId: string, shopId: string, atividadeId: string, vezes: number, dias?: number): Promise<RepeticaoPromo> {
   const criadas: RepeticaoPromo["criadas"] = [];
   let inicio: number | undefined;
@@ -642,7 +642,9 @@ export async function repetirPromocaoTT(ac: Acesso, storeId: string, shopId: str
     try {
       const c = await duplicarPromocaoTT(ac, storeId, shopId, atividadeId, { inicio, criar: true, dias });
       if (!c.criada) return { criadas, parou: "A TikTok não confirmou a criação." };
-      criadas.push({ id: c.criada.id, titulo: c.titulo, inicio: c.inicio, fim: c.fim, itens: c.criada.itens });
+      // Sem nenhum produto aceito a promoção é desfeita (encerrada) logo após criar: não conta como criada
+      if (!c.criada.itens) return { criadas, parou: `A TikTok não aceitou nenhum produto na edição de ${tituloBrasilia(c.inicio)}: ${c.criada.erros.slice(0, 3).join("; ") || "sem motivo informado"}` };
+      criadas.push({ id: c.criada.id, titulo: c.titulo, inicio: c.inicio, fim: c.fim, itens: c.criada.itens, ...(c.criada.erros.length ? { erros: c.criada.erros.slice(0, 3) } : {}) });
       inicio = c.fim + 60;
     } catch (e) {
       return { criadas, parou: textoErro(e) };
