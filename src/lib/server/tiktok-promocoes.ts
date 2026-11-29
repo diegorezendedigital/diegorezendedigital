@@ -427,7 +427,7 @@ export async function ocupadosNoPeriodo(ac: Acesso, atividades: AtividadeTT[], i
   return o;
 }
 
-type ProdutoPromo = { id: string; skus: Record<string, unknown>[] };
+type ProdutoPromo = { id: string; quantity_limit?: number; quantity_per_user?: number; skus: Record<string, unknown>[] };
 
 // Uma promoção por variação (SKU): cada SKU leva o próprio desconto ou preço
 function corpoProdutos(tipo: TipoPromo, itens: ItemPlano[]): ProdutoPromo[] {
@@ -435,6 +435,8 @@ function corpoProdutos(tipo: TipoPromo, itens: ItemPlano[]): ProdutoPromo[] {
   for (const i of itens) porProduto.set(i.produto_id, [...(porProduto.get(i.produto_id) ?? []), i]);
   return Array.from(porProduto.entries()).map(([id, lista]) => ({
     id,
+    // Oferta relâmpago: a TikTok exige o limite também no nível do produto (soma do estoque das variações)
+    ...(tipo === "FLASHSALE" ? { quantity_limit: lista.reduce((t, i) => t + Math.max(1, Math.floor(i.estoque)), 0), quantity_per_user: -1 } : {}),
     skus: lista.map((i) => ({
       id: i.sku_id,
       quantity_limit: tipo === "FLASHSALE" ? Math.max(1, Math.floor(i.estoque)) : -1,
