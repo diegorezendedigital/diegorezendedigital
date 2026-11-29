@@ -58,20 +58,29 @@ export async function ttsRequest<T = Record<string, unknown>>(
   opts: { query?: Record<string, string | number>; body?: unknown; shopCipher?: string | null } = {}
 ): Promise<T> {
   const { key, secret } = credenciais();
-  const query: Record<string, string> = { app_key: key, timestamp: String(Math.floor(Date.now() / 1000)) };
-  for (const [k, v] of Object.entries(opts.query ?? {})) query[k] = String(v);
-  if (opts.shopCipher) query.shop_cipher = opts.shopCipher;
   const corpo = opts.body !== undefined ? JSON.stringify(opts.body) : "";
-  query.sign = assinar(path, query, corpo, secret);
-  const r = await fetch(`${API}${path}?${new URLSearchParams(query)}`, {
-    method: metodo,
-    headers: { "content-type": "application/json", "x-tts-access-token": token },
-    body: corpo || undefined,
-    signal: AbortSignal.timeout(20000),
-  });
-  const j = (await r.json().catch(() => ({}))) as { code?: number; message?: string; data?: T };
-  if (!r.ok || (j.code !== undefined && j.code !== 0)) throw new Error(`TikTok Shop: ${j.message || r.status}${j.code ? ` [${j.code}]` : ""}`);
-  return (j.data ?? {}) as T;
+  // Limite de requisições da TikTok (36009002 / 429): a chamada não foi processada, então espera e tenta de novo
+  const esperas = [2000, 5000, 10000];
+  for (let tentativa = 0; ; tentativa++) {
+    const query: Record<string, string> = { app_key: key, timestamp: String(Math.floor(Date.now() / 1000)) };
+    for (const [k, v] of Object.entries(opts.query ?? {})) query[k] = String(v);
+    if (opts.shopCipher) query.shop_cipher = opts.shopCipher;
+    query.sign = assinar(path, query, corpo, secret);
+    const r = await fetch(`${API}${path}?${new URLSearchParams(query)}`, {
+      method: metodo,
+      headers: { "content-type": "application/json", "x-tts-access-token": token },
+      body: corpo || undefined,
+      signal: AbortSignal.timeout(20000),
+    });
+    const j = (await r.json().catch(() => ({}))) as { code?: number; message?: string; data?: T };
+    const limite = r.status === 429 || j.code === 36009002;
+    if (limite && tentativa < esperas.length) {
+      await new Promise((res) => setTimeout(res, esperas[tentativa]));
+      continue;
+    }
+    if (!r.ok || (j.code !== undefined && j.code !== 0)) throw new Error(`TikTok Shop: ${j.message || r.status}${j.code ? ` [${j.code}]` : ""}`);
+    return (j.data ?? {}) as T;
+  }
 }
 
 export type LojaAutorizada = { id: string; name?: string; region?: string; cipher?: string; code?: string; seller_type?: string };
