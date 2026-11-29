@@ -75,7 +75,7 @@ const sentido = (o: Ordem) =>
 const ORIGENS_VENDA: Record<string, string> = { live: "LIVE", video: "Vídeo", vitrine: "Vitrine", anuncio: "Anúncio", afiliado: "Afiliado" };
 // Filtro de origem: "afiliado" pega tudo que teve comissão de afiliado ou criador identificado
 const passaOrigem = (l: { origem: string; afiliado: number; criador: string }, f: string) =>
-  f === "todas" || (f === "afiliado" ? l.afiliado > 0 || !!l.criador : l.origem === f);
+  f === "todas" || (f === "loja" ? l.afiliado <= 0 && !l.criador && !l.origem : f === "afiliado" ? l.afiliado > 0 || !!l.criador : l.origem === f);
 const soma = (l: Linha[], k: Chave) => l.reduce((a, x) => a + x[k], 0);
 
 // Datas no horário de Brasília
@@ -254,7 +254,7 @@ export default function PedidosPage() {
   const [filtroCusto, setFiltroCusto] = useState<"todos" | "com" | "sem" | "negativos">("todos");
   const soSemCusto = filtroCusto === "sem";
   const soNegativos = filtroCusto === "negativos";
-  const [filtroOrigem, setFiltroOrigem] = useState<"todas" | "afiliado" | "live" | "video" | "anuncio">("todas");
+  const [filtroOrigem, setFiltroOrigem] = useState<"todas" | "loja" | "afiliado" | "live" | "video" | "anuncio">("todas");
   const setSoSemCusto = (v: boolean) => setFiltroCusto(v ? "sem" : "todos");
   const setSoNegativos = (v: boolean) => setFiltroCusto(v ? "negativos" : "todos");
   // Link da tela inicial: /dashboard/pedidos?negativos=1&de=AAAA-MM-DD&ate=AAAA-MM-DD
@@ -718,6 +718,22 @@ export default function PedidosPage() {
   const totalSobra = soma(visiveis, "sobra");
   const totalTaxa = soma(visiveis, "comissao");
   const totalAfiliado = soma(visiveis, "afiliado");
+  const [verRanking, setVerRanking] = useState(false);
+  const ranking = useMemo(() => {
+    const m = new Map<string, { criador: string; pedidos: Set<string>; fat: number; afil: number; lucro: number; live: number }>();
+    for (const l of visiveis) {
+      if (!l.criador && l.afiliado <= 0 && l.origem !== "live" && l.origem !== "afiliado") continue;
+      const chave = l.criador ? l.criador.replace(/^@/, "").toLowerCase() : "(@ não identificado)";
+      const r = m.get(chave) ?? { criador: l.criador ? `@${l.criador.replace(/^@/, "")}` : "(@ não identificado)", pedidos: new Set<string>(), fat: 0, afil: 0, lucro: 0, live: 0 };
+      r.pedidos.add(String(l.pedido));
+      r.fat += l.preco;
+      r.afil += l.afiliado;
+      r.lucro += l.sobra;
+      if (l.origem === "live") r.live += 1;
+      m.set(chave, r);
+    }
+    return [...m.values()].sort((a, b) => b.fat - a.fat);
+  }, [visiveis]);
   const totalFrete = soma(visiveis, "frete");
   const totalFreteComprador = soma(visiveis, "freteComprador");
   const totalImpostos = soma(visiveis, "impostos");
@@ -906,6 +922,7 @@ export default function PedidosPage() {
           <label className="label">Origem da venda</label>
           <select className={`input ${filtroOrigem !== "todas" ? "!border-brand !text-brand" : ""}`} value={filtroOrigem} onChange={(e) => setFiltroOrigem(e.target.value as typeof filtroOrigem)}>
             <option value="todas">Todas</option>
+            <option value="loja">Loja normal (sem afiliado)</option>
             <option value="afiliado">Com afiliado / criador</option>
             <option value="live">LIVE</option>
             <option value="video">Vídeo</option>
@@ -920,6 +937,36 @@ export default function PedidosPage() {
       </div>
 
       <FaixaMarketplaces itens={totaisMp} selecionado={mpSel} onEscolher={escolherMarketplace} />
+
+      <div className="card p-4">
+        <button type="button" className="flex w-full items-center justify-between text-left text-sm font-semibold" onClick={() => setVerRanking(!verRanking)}>
+          <span>Ranking de criadores ({ranking.length}) <span className="font-normal text-slate-500">· quem mais vendeu nos pedidos filtrados</span></span>
+          <span className="text-slate-400">{verRanking ? "▲" : "▼"}</span>
+        </button>
+        {verRanking && (ranking.length === 0 ? (
+          <p className="mt-3 text-sm text-slate-500">Nenhum pedido com afiliado/criador nos filtros atuais. Se você sabe que há vendas de criador, a TikTok ainda não está informando esse dado: abra Promoções → TikTok Shop → Afiliados e use “Consultar colaborações com criadores”.</p>
+        ) : (
+          <div className="mt-3 overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="text-left text-xs text-slate-500"><tr><th className="py-1 pr-3">#</th><th className="pr-3">Criador</th><th className="pr-3 text-right">Pedidos</th><th className="pr-3 text-right">Vendas</th><th className="pr-3 text-right">Comissão do afiliado</th><th className="pr-3 text-right">% pago</th><th className="pr-3 text-right">Sobrou</th><th className="text-right">Em LIVE</th></tr></thead>
+              <tbody>
+                {ranking.map((r, i) => (
+                  <tr key={r.criador} className="border-t border-slate-100">
+                    <td className="py-1.5 pr-3 text-slate-400">{i + 1}</td>
+                    <td className="pr-3 font-medium">{r.criador}</td>
+                    <td className="pr-3 text-right">{r.pedidos.size}</td>
+                    <td className="pr-3 text-right">{brl(r.fat)}</td>
+                    <td className="pr-3 text-right">{r.afil > 0 ? brl(r.afil) : "—"}</td>
+                    <td className="pr-3 text-right">{r.afil > 0 && r.fat > 0 ? `${((r.afil / r.fat) * 100).toFixed(1)}%` : "—"}</td>
+                    <td className="pr-3 text-right">{brl(r.lucro)}</td>
+                    <td className="text-right">{r.live || "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ))}
+      </div>
 
       <div className="grid gap-4 xl:grid-cols-[1fr_400px]">
         <div className="grid grid-cols-2 gap-4 md:grid-cols-3">
