@@ -4,7 +4,7 @@ import { useState } from "react";
 import { apiFetch } from "@/lib/supabase/client";
 import { AVISO_PERMISSAO, faltaPermissao, msgErro } from "./util";
 
-type Sonda = { ok: boolean; versao: string | null; resposta: unknown; tentativas: Record<string, string>; pedidos?: { ok: boolean; resposta?: unknown; erro?: string } };
+type Sonda = { ok: boolean; versao: string | null; resposta: unknown; tentativas: Record<string, string>; pedidos?: { ok: boolean; resposta?: unknown; erro?: string }; pedidosLoja?: { ok: boolean; total?: number; chaves?: string[]; sinais?: { caminho: string; exemplo: string; pedidos: number }[]; erro?: string } };
 
 // Consulta (só leitura) as colaborações com criadores da loja, que é onde a oferta relâmpago do afiliado nasce.
 export default function AfiliadosTT({ loja }: { loja: string }) {
@@ -60,6 +60,22 @@ export default function AfiliadosTT({ loja }: { loja: string }) {
           ) : (
             <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">{sonda.pedidos.erro}</p>
           )}
+        </div>
+      )}
+      {sonda?.pedidosLoja && (
+        <div className="space-y-2 border-t border-slate-100 pt-3">
+          <p className="text-sm font-medium">Pedidos da loja (últimos 7 dias): a TikTok diz de onde veio a venda?</p>
+          {sonda.pedidosLoja.ok ? (
+            <div className="space-y-2 text-xs text-slate-600">
+              <p>{sonda.pedidosLoja.total} pedidos lidos. Campos que lembram LIVE, criador, afiliado ou vídeo:</p>
+              {sonda.pedidosLoja.sinais?.length ? (
+                <ul className="list-disc pl-5">
+                  {sonda.pedidosLoja.sinais.map((x) => <li key={x.caminho}><span className="font-mono">{x.caminho}</span> = {x.exemplo} <span className="text-slate-400">({x.pedidos} {x.pedidos === 1 ? "pedido" : "pedidos"})</span></li>)}
+                </ul>
+              ) : <p className="font-medium text-amber-700">Nenhum campo desse tipo veio nos pedidos.</p>}
+              <details><summary className="cursor-pointer font-medium">Campos de um pedido</summary><p className="mt-1 font-mono">{sonda.pedidosLoja.chaves?.join(", ")}</p></details>
+            </div>
+          ) : <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">{sonda.pedidosLoja.erro}</p>}
         </div>
       )}
       {sonda && !sonda.ok && (

@@ -6,6 +6,7 @@ import { CANAIS, faixaDoPreco } from "@/lib/taxas-publicas";
 import { IndiceSku } from "@/lib/sku";
 import { supabaseAdmin } from "./supabase-admin";
 import { tokenTikTok, ttsRequest } from "./tiktok";
+import { detalhesPedidosTT, listarPedidosTT } from "./tiktok-pedidos";
 
 // Promoções da TikTok Shop: lê as promoções da loja, os produtos (SKUs) e calcula a margem de cada SKU em um preço de promoção.
 // Mesma regra do Mercado Livre: a margem mínima é a do SKU no armazém (“Margem mínima da promoção”) ou 10% quando o SKU não define.
@@ -631,7 +632,7 @@ export async function duplicarPromocaoTT(
 
 // A oferta relâmpago do criador nasce numa colaboração direcionada (Affiliate Seller API). Ainda não sabemos o formato exato da resposta
 // nem se o app tem a permissão; esta leitura só consulta e devolve o que a TikTok responder (ou o motivo da recusa).
-export type SondaAfiliados = { ok: boolean; versao: string | null; resposta: unknown; tentativas: Record<string, string>; pedidos?: { ok: boolean; resposta?: unknown; erro?: string } };
+export type SondaAfiliados = { ok: boolean; versao: string | null; resposta: unknown; tentativas: Record<string, string>; pedidos?: { ok: boolean; resposta?: unknown; erro?: string }; pedidosLoja?: { ok: boolean; total?: number; chaves?: string[]; sinais?: { caminho: string; exemplo: string; pedidos: number }[]; erro?: string } };
 
 // Pedidos de afiliado (venda por criador): só consulta, para ver se a TikTok devolve o criador e o tipo (vídeo, LIVE, vitrine).
 async function sondaPedidosAfiliado(ac: Acesso): Promise<NonNullable<SondaAfiliados["pedidos"]>> {
@@ -643,9 +644,49 @@ async function sondaPedidosAfiliado(ac: Acesso): Promise<NonNullable<SondaAfilia
   }
 }
 
+// Pedidos comuns da loja dos últimos 7 dias: procura campos que indiquem LIVE, criador, afiliado ou vídeo (sem copiar endereço nem dados do comprador).
+async function sondaPedidosLoja(ac: Acesso): Promise<NonNullable<SondaAfiliados["pedidosLoja"]>> {
+  try {
+    const agora = Math.floor(Date.now() / 1000);
+    const l = await listarPedidosTT(ac.token, ac.cipher, { de: agora - 7 * 86400, campo: "create_time", pageSize: 20 });
+    const det = await detalhesPedidosTT(ac.token, ac.cipher, l.pedidos.map((p) => p.id).slice(0, 20));
+    const chaves = new Set<string>();
+    const sinais = new Map<string, { exemplo: string; pedidos: number }>();
+    const RX = /live|creator|affiliate|content|trace|commission|video|source|channel|campaign|anchor|stream/i;
+    const andar = (v: unknown, caminho: string, visto: Set<string>, prof: number) => {
+      if (prof > 4 || v == null) return;
+      if (Array.isArray(v)) return v.slice(0, 3).forEach((x) => andar(x, `${caminho}[]`, visto, prof + 1));
+      if (typeof v !== "object") return;
+      for (const [k, x] of Object.entries(v as Bruto)) {
+        if (/address|buyer|email|phone|name$/i.test(k) && !RX.test(k)) continue;
+        const c = caminho ? `${caminho}.${k}` : k;
+        if (prof <= 1) chaves.add(c);
+        if (RX.test(k)) {
+          visto.add(c);
+          const ex = typeof x === "object" ? JSON.stringify(x) : String(x);
+          const atual = sinais.get(c);
+          if (!atual) sinais.set(c, { exemplo: ex.slice(0, 120), pedidos: 0 });
+        }
+        andar(x, c, visto, prof + 1);
+      }
+    };
+    for (const p of det) {
+      const visto = new Set<string>();
+      andar(p, "", visto, 0);
+      visto.forEach((c) => {
+        const x = sinais.get(c);
+        if (x) x.pedidos += 1;
+      });
+    }
+    return { ok: true, total: det.length, chaves: Array.from(chaves).sort(), sinais: Array.from(sinais, ([caminho, v]) => ({ caminho, ...v })) };
+  } catch (e) {
+    return { ok: false, erro: textoErro(e) };
+  }
+}
+
 export async function sondaAfiliados(ac: Acesso): Promise<SondaAfiliados> {
-  const r = await sondaColaboracoes(ac);
-  return { ...r, pedidos: await sondaPedidosAfiliado(ac) };
+  const [r, pedidos, pedidosLoja] = await Promise.all([sondaColaboracoes(ac), sondaPedidosAfiliado(ac), sondaPedidosLoja(ac)]);
+  return { ...r, pedidos, pedidosLoja };
 }
 
 async function sondaColaboracoes(ac: Acesso): Promise<SondaAfiliados> {
