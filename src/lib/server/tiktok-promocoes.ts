@@ -431,11 +431,11 @@ export async function ocupadosNoPeriodo(ac: Acesso, atividades: AtividadeTT[], i
 
 type ProdutoPromo = { id: string; quantity_limit?: number; quantity_per_user?: number; skus: Record<string, unknown>[] };
 
-// Unidades do SKU na oferta relâmpago: repete o limite da oferta original (sem passar do estoque); sem limite lá, usa o estoque
+// Unidades do SKU na oferta relâmpago: espelha a oferta original (sem limite = -1; com limite, nunca acima do estoque)
 function limiteSku(tipo: TipoPromo, i: ItemPlano): number {
   if (tipo !== "FLASHSALE") return -1;
-  const estoque = Math.max(1, Math.floor(i.estoque));
-  return i.lim_origem != null && i.lim_origem > 0 ? Math.min(i.lim_origem, estoque) : estoque;
+  if (i.lim_origem != null && i.lim_origem > 0) return Math.min(i.lim_origem, Math.max(1, Math.floor(i.estoque)));
+  return -1;
 }
 
 // Uma promoção por variação (SKU): cada SKU leva o próprio desconto ou preço
@@ -445,7 +445,7 @@ function corpoProdutos(tipo: TipoPromo, itens: ItemPlano[]): ProdutoPromo[] {
   return Array.from(porProduto.entries()).map(([id, lista]) => ({
     id,
     // Oferta relâmpago: a TikTok exige o limite também no nível do produto (soma do estoque das variações)
-    ...(tipo === "FLASHSALE" ? { quantity_limit: lista.reduce((t, i) => t + limiteSku(tipo, i), 0), quantity_per_user: -1 } : {}),
+    ...(tipo === "FLASHSALE" ? { quantity_limit: lista.some((i) => limiteSku(tipo, i) < 0) ? -1 : lista.reduce((t, i) => t + limiteSku(tipo, i), 0), quantity_per_user: -1 } : {}),
     skus: lista.map((i) => ({
       id: i.sku_id,
       quantity_limit: limiteSku(tipo, i),
