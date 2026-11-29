@@ -462,7 +462,7 @@ async function enviarLote(ac: Acesso, atividadeId: string, lote: ProdutoPromo[],
   const skus = lote.reduce((t, p) => t + p.skus.length, 0);
   orcamento.n -= 1;
   try {
-    await ttsRequest<Bruto>("PUT", `/promotion/202309/activities/${encodeURIComponent(atividadeId)}/products`, ac.token, { body: { products: lote }, shopCipher: ac.cipher });
+    await ttsRequest<Bruto>("PUT", `/promotion/202309/activities/${encodeURIComponent(atividadeId)}/products`, ac.token, { body: { activity_id: atividadeId, products: lote }, shopCipher: ac.cipher });
     return skus;
   } catch (e) {
     const msg = textoErro(e);
