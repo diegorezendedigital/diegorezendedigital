@@ -1,6 +1,6 @@
 {
   "name": "margemcerta",
-  "version": "2.110.0",
+  "version": "2.111.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
@@ -11,8 +11,7 @@
     "next": "^14.2.25",
     "react": "18.3.1",
     "react-dom": "18.3.1",
-    "@supabase/supabase-js": "2.45.4",
-    "xlsx": "0.18.5"
+    "@supabase/supabase-js": "2.45.4"
   },
   "devDependencies": {
     "tailwindcss": "3.4.10",

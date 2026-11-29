@@ -14,6 +14,13 @@ function limparAbas(x: unknown): string[] | null {
 
 export const dynamic = "force-dynamic";
 
+// Endereço usado nos links dos e-mails de convite: só o site oficial (ou o próprio endereço da Vercel), nunca um valor livre vindo do cabeçalho
+function origemSegura(req: Request): string {
+  const oficial = process.env.NEXT_PUBLIC_SITE_URL || "https://www.diegorezendedigital.com.br";
+  const o = req.headers.get("origin") || "";
+  return o === oficial || /^https:\/\/[a-z0-9-]+\.vercel\.app$/.test(o) ? o : oficial;
+}
+
 const falta = (m: string) => /store_members|schema cache|does not exist/i.test(m);
 
 // GET: quem sou eu na loja + (para o master) a lista de convidados
@@ -80,7 +87,7 @@ export async function POST(req: Request) {
   }
 
   // 2) Cria o login e manda o e-mail para a pessoa criar a senha
-  const origem = req.headers.get("origin") || `https://${req.headers.get("host")}`;
+  const origem = origemSegura(req);
   const senhaNova = String(b.senha ?? "");
   if (senhaNova && senhaNova.length < 8) {
     await admin.from("store_members").delete().eq("id", conv.id);
@@ -157,7 +164,7 @@ export async function PUT(req: Request) {
     if (error) return NextResponse.json({ error: error.message }, { status: 500 });
     return NextResponse.json({ ok: true });
   }
-  const origem = req.headers.get("origin") || `https://${req.headers.get("host")}`;
+  const origem = origemSegura(req);
   const { error } = await admin.auth.resetPasswordForEmail(String(m.email), { redirectTo: `${origem}/redefinir-senha` });
   if (error) {
     if (/rate limit|seconds/i.test(error.message)) return NextResponse.json({ error: "Aguarde um minuto antes de reenviar de novo." }, { status: 429 });

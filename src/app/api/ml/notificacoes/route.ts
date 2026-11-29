@@ -13,8 +13,14 @@ const TOPICOS = new Set(["public_candidates", "public_offers"]);
 export async function POST(req: Request) {
   const n = (await req.json().catch(() => null)) as { topic?: string; resource?: string; user_id?: number | string; application_id?: number | string } | null;
   if (!n?.topic || !n.resource || !n.user_id) return NextResponse.json({ ok: true });
+  // O aviso do Mercado Livre sempre traz o application_id do nosso app: sem ele (ou diferente) é descartado. Evita que qualquer pessoa
+  // dispare o processamento de uma conta só conhecendo o ID do vendedor.
   const app = process.env.ML_CLIENT_ID;
-  if (app && n.application_id != null && String(n.application_id) !== String(app)) return NextResponse.json({ ok: true });
+  if (!app || n.application_id == null || String(n.application_id) !== String(app)) return NextResponse.json({ ok: true });
+  // Caminho opcional extra: se NOTIF_SECRET existir, a URL cadastrada no Mercado Livre precisa terminar com ?k=<segredo>
+  const extra = process.env.ML_NOTIF_SECRET;
+  if (extra && new URL(req.url).searchParams.get("k") !== extra) return NextResponse.json({ ok: true });
+  if (String(n.resource).length > 300 || !/^[\w\-\/:.?=&%]+$/.test(String(n.resource))) return NextResponse.json({ ok: true });
   if (!TOPICOS.has(n.topic)) return NextResponse.json({ ok: true });
 
   const mlUserId = String(n.user_id);

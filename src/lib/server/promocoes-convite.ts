@@ -17,7 +17,8 @@ async function lerRecurso(token: string, topic: string, resource: string): Promi
   const codigo = resource.match(new RegExp(`${prefixo}-[A-Z]{3}\\d+-[\\w-]+`, "i"))?.[0];
   const caminhos: string[] = [];
   if (codigo) caminhos.push(`/seller-promotions/${topic === "public_offers" ? "offers" : "candidates"}/${encodeURIComponent(codigo)}?app_version=v2`);
-  if (resource.startsWith("/")) caminhos.push(`${resource}${resource.includes("?") ? "&" : "?"}app_version=v2`);
+  // Só caminhos de promoções do vendedor: o aviso não pode mandar o servidor ler outro endereço da API com o token da conta
+  if (resource.startsWith("/seller-promotions/")) caminhos.push(`${resource}${resource.includes("?") ? "&" : "?"}app_version=v2`);
   for (const caminho of caminhos) {
     try {
       const r = await mlGet<InfoConvite>(token, caminho);

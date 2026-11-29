@@ -21,7 +21,7 @@ export async function POST(req: Request) {
   try {
     const body = await req.json().catch(() => ({}));
     const nova = String(body.nova ?? "");
-    if (nova.length < 6) return NextResponse.json({ error: "A senha master precisa ter pelo menos 6 caracteres." }, { status: 400 });
+    if (nova.length < 8) return NextResponse.json({ error: "A senha master precisa ter pelo menos 8 caracteres." }, { status: 400 });
 
     const situacao = await conferirSenha(user.id, String(body.atual ?? ""));
     if (situacao === "errada") return NextResponse.json({ error: "A senha atual está errada." }, { status: 403 });
