@@ -530,11 +530,19 @@ export async function criarPromocaoTT(
   o: { titulo: string; tipo: TipoPromo; inicio: number; fim: number; estrito?: boolean },
   itens: ItemPlano[]
 ): Promise<{ activity_id: string; enviados: number; erros: string[]; recusados: string[] }> {
-  // Nome repetido (17029004): promoções encerradas também seguem ocupando o nome, então tenta com " #2", " #3"…
+  // Nome repetido (17029004): promoções encerradas também seguem ocupando o nome. Na colisão, acrescenta um código curto aleatório
+  // e corta o começo do título (a data da edição, no fim, é preservada). Limite da TikTok: 50 caracteres.
+  const comCodigo = (t: string, cod: string) => {
+    const sufixo = cod ? ` ${cod}` : "";
+    if (t.length + sufixo.length <= 50) return `${t}${sufixo}`;
+    const i = t.lastIndexOf(" · ");
+    const fim = i >= 0 ? t.slice(i) : "";
+    const raiz = (i >= 0 ? t.slice(0, i) : t).slice(0, Math.max(5, 50 - fim.length - sufixo.length));
+    return `${raiz}${fim}${sufixo}`.slice(0, 50);
+  };
   let d: Bruto = {};
   for (let n = 1; ; n++) {
-    const sufixo = n === 1 ? "" : ` #${n}`;
-    const titulo = `${o.titulo.slice(0, 50 - sufixo.length)}${sufixo}`;
+    const titulo = comCodigo(o.titulo, n === 1 ? "" : Math.random().toString(36).slice(2, 5));
     try {
       d = await ttsRequest<Bruto>("POST", "/promotion/202309/activities", ac.token, {
         body: { title: titulo, activity_type: o.tipo, begin_time: o.inicio, end_time: o.fim, product_level: "VARIATION" },
@@ -542,7 +550,7 @@ export async function criarPromocaoTT(
       });
       break;
     } catch (e) {
-      if (n >= 6 || !String((e as Error).message).includes("17029004")) throw e;
+      if (n >= 8 || !String((e as Error).message).includes("17029004")) throw e;
     }
   }
   const id = String(d.activity_id ?? d.id ?? "");
