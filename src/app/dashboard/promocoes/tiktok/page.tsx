@@ -27,6 +27,10 @@ const STATUS: Record<string, [string, string]> = {
   EXPIRED: ["Encerrada", "bg-slate-100 text-slate-500"],
   DEACTIVATED: ["Desativada", "bg-slate-100 text-slate-500"],
 };
+// A TikTok responde 105005 quando o acesso da loja não inclui a permissão do app exigida pela consulta
+const faltaPermissao = (m: string) => /\[105005\]|does not include any scope/i.test(m);
+const AVISO_PERMISSAO =
+  "A TikTok recusou porque o acesso desta loja ainda não tem a permissão do app para esta consulta. Depois que a permissão for liberada no Partner Center do TikTok, use Reconectar em Integrações para a loja receber o acesso novo.";
 const dataHora = (s: number) => (s ? new Date(s * 1000).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" }) : "—");
 
 function Selo({ status }: { status: string }) {
@@ -231,7 +235,10 @@ export default function PromocoesTikTokPage() {
                 ))}
               </div>
 
-              {errosLista.length > 0 && (
+              {errosLista.length > 0 && errosLista.every(([, v]) => faltaPermissao(v)) && (
+                <div className="card border-amber-200 bg-amber-50 text-sm text-amber-800">{AVISO_PERMISSAO} (Permissão de promoções.)</div>
+              )}
+              {errosLista.length > 0 && !errosLista.every(([, v]) => faltaPermissao(v)) && (
                 <div className="card border-amber-200 bg-amber-50 text-sm text-amber-800">
                   A TikTok não liberou parte da consulta de promoções:
                   <ul className="mt-1 list-disc pl-5">
@@ -340,7 +347,11 @@ export default function PromocoesTikTokPage() {
                 </div>
               </div>
 
-              {erroSkus && <div className="card border-red-200 bg-red-50 text-sm text-red-700">{erroSkus}</div>}
+              {erroSkus && (
+                faltaPermissao(erroSkus)
+                  ? <div className="card border-amber-200 bg-amber-50 text-sm text-amber-800">{AVISO_PERMISSAO} (Permissão de produtos.)</div>
+                  : <div className="card border-red-200 bg-red-50 text-sm text-red-700">{erroSkus}</div>
+              )}
 
               <div className="card overflow-x-auto p-0 tabela-pro">
                 <table className="w-full text-sm">

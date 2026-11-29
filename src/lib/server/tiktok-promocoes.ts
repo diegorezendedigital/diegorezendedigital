@@ -60,9 +60,9 @@ export async function atividadesTT(ac: Acesso, status?: string): Promise<{ lista
   let amostra: Bruto | null = null;
   let pageToken = "";
   for (let pg = 0; pg < 6; pg++) {
+    // Nesta busca a TikTok quer page_size como número dentro do corpo (na URL ele chega como texto e é recusado)
     const d = await ttsRequest<{ activities?: Bruto[]; next_page_token?: string }>("POST", "/promotion/202309/activities/search", ac.token, {
-      query: { page_size: 50, ...(pageToken ? { page_token: pageToken } : {}) },
-      body: status ? { status } : {},
+      body: { page_size: 50, ...(pageToken ? { page_token: pageToken } : {}), ...(status ? { status } : {}) },
       shopCipher: ac.cipher,
     });
     for (const a of d.activities ?? []) {
