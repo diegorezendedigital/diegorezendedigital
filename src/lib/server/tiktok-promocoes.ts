@@ -631,9 +631,24 @@ export async function duplicarPromocaoTT(
 
 // A oferta relâmpago do criador nasce numa colaboração direcionada (Affiliate Seller API). Ainda não sabemos o formato exato da resposta
 // nem se o app tem a permissão; esta leitura só consulta e devolve o que a TikTok responder (ou o motivo da recusa).
-export type SondaAfiliados = { ok: boolean; versao: string | null; resposta: unknown; tentativas: Record<string, string> };
+export type SondaAfiliados = { ok: boolean; versao: string | null; resposta: unknown; tentativas: Record<string, string>; pedidos?: { ok: boolean; resposta?: unknown; erro?: string } };
+
+// Pedidos de afiliado (venda por criador): só consulta, para ver se a TikTok devolve o criador e o tipo (vídeo, LIVE, vitrine).
+async function sondaPedidosAfiliado(ac: Acesso): Promise<NonNullable<SondaAfiliados["pedidos"]>> {
+  try {
+    const d = await ttsRequest<Bruto>("POST", "/affiliate_seller/202410/orders/search", ac.token, { query: { page_size: 20 }, body: { page_size: 20 }, shopCipher: ac.cipher });
+    return { ok: true, resposta: d };
+  } catch (e) {
+    return { ok: false, erro: textoErro(e) };
+  }
+}
 
 export async function sondaAfiliados(ac: Acesso): Promise<SondaAfiliados> {
+  const r = await sondaColaboracoes(ac);
+  return { ...r, pedidos: await sondaPedidosAfiliado(ac) };
+}
+
+async function sondaColaboracoes(ac: Acesso): Promise<SondaAfiliados> {
   const tentativas: Record<string, string> = {};
   for (const v of ["202508", "202412", "202405"]) {
     for (const variante of ["corpo", "url"] as const) {

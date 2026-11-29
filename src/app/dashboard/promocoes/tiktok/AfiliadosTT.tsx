@@ -4,7 +4,7 @@ import { useState } from "react";
 import { apiFetch } from "@/lib/supabase/client";
 import { AVISO_PERMISSAO, faltaPermissao, msgErro } from "./util";
 
-type Sonda = { ok: boolean; versao: string | null; resposta: unknown; tentativas: Record<string, string> };
+type Sonda = { ok: boolean; versao: string | null; resposta: unknown; tentativas: Record<string, string>; pedidos?: { ok: boolean; resposta?: unknown; erro?: string } };
 
 // Consulta (só leitura) as colaborações com criadores da loja, que é onde a oferta relâmpago do afiliado nasce.
 export default function AfiliadosTT({ loja }: { loja: string }) {
@@ -45,6 +45,21 @@ export default function AfiliadosTT({ loja }: { loja: string }) {
             <summary className="cursor-pointer font-medium">Resposta da TikTok</summary>
             <pre className="mt-2 max-h-96 overflow-auto whitespace-pre-wrap">{JSON.stringify(sonda.resposta, null, 2).slice(0, 12000)}</pre>
           </details>
+        </div>
+      )}
+      {sonda?.pedidos && (
+        <div className="space-y-2 border-t border-slate-100 pt-3">
+          <p className="text-sm font-medium">Pedidos de afiliado (vendas por criador)</p>
+          {sonda.pedidos.ok ? (
+            <details open className="text-xs text-slate-600">
+              <summary className="cursor-pointer font-medium">Resposta da TikTok</summary>
+              <pre className="mt-2 max-h-96 overflow-auto whitespace-pre-wrap">{JSON.stringify(sonda.pedidos.resposta, null, 2).slice(0, 12000)}</pre>
+            </details>
+          ) : faltaPermissao(sonda.pedidos.erro ?? "") ? (
+            <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">{AVISO_PERMISSAO} (Permissão “Read Seller Affiliate Collaboration”.)</p>
+          ) : (
+            <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">{sonda.pedidos.erro}</p>
+          )}
         </div>
       )}
       {sonda && !sonda.ok && (
