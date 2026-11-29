@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 
 export type AbaTT = "criar" | "loja" | "relampago" | "afiliados" | "live" | "produtos" | "regras";
 
@@ -100,17 +100,9 @@ function Destaque({ texto }: { texto: string }) {
 }
 
 export default function CriarTT({ ir }: { ir: (aba: AbaTT, tipo?: string) => void }) {
-  const [aviso, setAviso] = useState("");
-
   return (
     <div className="rounded-xl p-4 sm:p-6" style={{ background: "#f4f4f4", color: "#161823" }}>
       <h2 className="mb-5 text-[22px] font-medium leading-tight">Explore todas as ferramentas de promoção</h2>
-      {aviso && (
-        <div className="mb-4 flex items-center justify-between rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-800">
-          <span>{aviso}</span>
-          <button type="button" aria-label="Fechar aviso" className="ml-3 text-amber-700" onClick={() => setAviso("")}>×</button>
-        </div>
-      )}
       <div className="space-y-5">
         {GRUPOS.map((g) => (
           <section key={g.titulo} className="rounded-lg bg-white p-4">
@@ -121,8 +113,8 @@ export default function CriarTT({ ir }: { ir: (aba: AbaTT, tipo?: string) => voi
                 <button
                   key={c.titulo}
                   type="button"
-                  onClick={() => (c.ir ? (setAviso(""), ir(c.ir.aba, c.ir.tipo)) : setAviso(`“${c.titulo}” ainda só dá para criar no Seller Center da TikTok Shop.`))}
-                  className="flex min-h-[124px] flex-col rounded-lg border p-4 text-left transition-shadow hover:shadow-md"
+                  onClick={() => (c.ir ? ir(c.ir.aba, c.ir.tipo) : undefined)}
+                  className={`flex min-h-[124px] flex-col rounded-lg border p-4 text-left transition-shadow ${c.ir ? "hover:shadow-md" : "cursor-default"}`}
                   style={{ borderColor: "#e4e4e4", background: c.destaque ? "linear-gradient(180deg,#ffffff 30%,#e6f7f5 100%)" : "#fff" }}
                 >
                   <span className="flex items-center gap-3">
@@ -134,6 +126,11 @@ export default function CriarTT({ ir }: { ir: (aba: AbaTT, tipo?: string) => voi
                     <span className="mt-auto flex items-center justify-center gap-1.5 pt-3 text-[13px]" style={{ color: TEAL }}>
                       <Polegar />
                       <span className="truncate"><Destaque texto={c.destaque} /></span>
+                    </span>
+                  )}
+                  {!c.ir && (
+                    <span className="mt-2 block rounded bg-amber-50 px-2 py-1 text-[12px] leading-4 text-amber-800">
+                      “{c.titulo}” ainda só dá para criar no Seller Center da TikTok Shop.
                     </span>
                   )}
                 </button>
