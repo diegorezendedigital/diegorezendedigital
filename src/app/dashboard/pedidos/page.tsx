@@ -24,6 +24,10 @@ type Linha = {
   comissao: number;
   comissaoPadrao: number; // comissão percentual padrão da faixa de preço (Shopee)
   taxaFixa: number; // parte fixa (R$) da tarifa, quando o marketplace informa (Shopee)
+  afiliado: number; // parte da comissão que foi para o afiliado/criador (R$)
+  afiliadoPct: number; // % do afiliado sobre a venda, quando informado
+  origem: string; // live | video | vitrine | anuncio | afiliado (vazio = não informado)
+  criador: string; // @ do criador
   mp: string;
   frete: number;
   freteComprador: number;
@@ -35,10 +39,10 @@ type Linha = {
   roi: number | null; // sobre o custo (investimento)
 };
 
-type Chave = "preco" | "comissao" | "frete" | "freteComprador" | "impostos" | "custo" | "sobra";
+type Chave = "preco" | "comissao" | "afiliado" | "frete" | "freteComprador" | "impostos" | "custo" | "sobra";
 
 // Ordenação da tabela: clique no título da coluna (1º clique: maior → menor; 2º: menor → maior; 3º: volta ao normal)
-type ColOrdem = "data" | "produto" | "sku" | "uf" | "preco" | "repasse" | "comissao" | "frete" | "freteComprador" | "impostos" | "custo" | "sobra" | "margem" | "roi";
+type ColOrdem = "data" | "produto" | "sku" | "uf" | "preco" | "repasse" | "comissao" | "afiliado" | "frete" | "freteComprador" | "impostos" | "custo" | "sobra" | "margem" | "roi";
 type Ordem = { col: ColOrdem; dir: "asc" | "desc" };
 const ORDEM_PADRAO: Ordem = { col: "data", dir: "desc" };
 const CANAL_SHOPEE = CANAIS.find((c) => c.id === "shopee")!;
@@ -57,6 +61,7 @@ const NOME_COLUNA: Record<ColOrdem, string> = {
   preco: "venda",
   repasse: "repasse",
   comissao: "comissão",
+  afiliado: "comissão do afiliado",
   frete: "frete",
   freteComprador: "frete do comprador",
   impostos: "impostos",
@@ -67,6 +72,10 @@ const NOME_COLUNA: Record<ColOrdem, string> = {
 };
 const sentido = (o: Ordem) =>
   o.col === "data" ? (o.dir === "desc" ? "mais recentes primeiro" : "mais antigos primeiro") : COLUNAS_TEXTO.has(o.col) ? (o.dir === "asc" ? "A → Z" : "Z → A") : o.dir === "desc" ? "maior para o menor" : "menor para o maior";
+const ORIGENS_VENDA: Record<string, string> = { live: "LIVE", video: "Vídeo", vitrine: "Vitrine", anuncio: "Anúncio", afiliado: "Afiliado" };
+// Filtro de origem: "afiliado" pega tudo que teve comissão de afiliado ou criador identificado
+const passaOrigem = (l: { origem: string; afiliado: number; criador: string }, f: string) =>
+  f === "todas" || (f === "afiliado" ? l.afiliado > 0 || !!l.criador : l.origem === f);
 const soma = (l: Linha[], k: Chave) => l.reduce((a, x) => a + x[k], 0);
 
 // Datas no horário de Brasília
@@ -245,6 +254,7 @@ export default function PedidosPage() {
   const [filtroCusto, setFiltroCusto] = useState<"todos" | "com" | "sem" | "negativos">("todos");
   const soSemCusto = filtroCusto === "sem";
   const soNegativos = filtroCusto === "negativos";
+  const [filtroOrigem, setFiltroOrigem] = useState<"todas" | "afiliado" | "live" | "video" | "anuncio">("todas");
   const setSoSemCusto = (v: boolean) => setFiltroCusto(v ? "sem" : "todos");
   const setSoNegativos = (v: boolean) => setFiltroCusto(v ? "negativos" : "todos");
   // Link da tela inicial: /dashboard/pedidos?negativos=1&de=AAAA-MM-DD&ate=AAAA-MM-DD
@@ -536,6 +546,10 @@ export default function PedidosPage() {
             preco,
             comissao: Number(s.fees_total) || 0,
             taxaFixa: Number(s.fees_fixed) || 0,
+            afiliado: Number(s.affiliate_fee) || 0,
+            afiliadoPct: Number(s.affiliate_percent) || 0,
+            origem: s.sale_origin || "",
+            criador: s.affiliate_handle || "",
             comissaoPadrao: s.marketplace_id === "shopee" ? comissaoPadraoShopee(preco, Number(s.quantity) || 1) : s.marketplace_id === "tiktok_shop" ? comissaoPadraoTikTok(preco, Number(s.quantity) || 1) : 0,
             mp: s.marketplace_id || "mercado_livre",
             frete: Number(s.shipping_cost) || 0,
@@ -591,8 +605,8 @@ export default function PedidosPage() {
 
   const baseFiltrada = useMemo(() => {
     const q = busca.trim().toLowerCase();
-    return (linhas ?? []).filter((l) => (!mpSel || l.mp === mpSel) && (lojaSel.length === 0 || lojaSel.includes(l.contaId)) && passaBusca(l, q));
-  }, [linhas, busca, lojaSel, mpSel]);
+    return (linhas ?? []).filter((l) => (!mpSel || l.mp === mpSel) && (lojaSel.length === 0 || lojaSel.includes(l.contaId)) && passaBusca(l, q) && passaOrigem(l, filtroOrigem));
+  }, [linhas, busca, lojaSel, mpSel, filtroOrigem]);
   // Pedidos (um pedido pode ter vários itens) que ainda têm alguma venda sem custo
   const pedidosSemCusto = useMemo(() => new Set(baseFiltrada.filter((l) => l.custo === 0).map((l) => l.pack || l.pedido)).size, [baseFiltrada]);
   // Pedidos com prejuízo (soma do que sobrou de todos os itens do pedido abaixo de zero)
@@ -631,6 +645,9 @@ export default function PedidosPage() {
         sobra,
         comissao: soma(itens, "comissao"),
         taxaFixa: itens.reduce((t, i) => t + i.taxaFixa, 0),
+        afiliado: soma(itens, "afiliado"),
+        origem: itens.find((i) => i.origem)?.origem ?? "",
+        criador: itens.find((i) => i.criador)?.criador ?? "",
         comissaoPadrao: itens.reduce((t, i) => t + i.comissaoPadrao, 0),
         frete: soma(itens, "frete"),
         freteComprador: soma(itens, "freteComprador"),
@@ -700,6 +717,7 @@ export default function PedidosPage() {
   const totalCusto = soma(visiveis, "custo");
   const totalSobra = soma(visiveis, "sobra");
   const totalTaxa = soma(visiveis, "comissao");
+  const totalAfiliado = soma(visiveis, "afiliado");
   const totalFrete = soma(visiveis, "frete");
   const totalFreteComprador = soma(visiveis, "freteComprador");
   const totalImpostos = soma(visiveis, "impostos");
@@ -884,6 +902,16 @@ export default function PedidosPage() {
             <option value="negativos">Negativos (prejuízo)</option>
           </select>
         </div>
+        <div>
+          <label className="label">Origem da venda</label>
+          <select className={`input ${filtroOrigem !== "todas" ? "!border-brand !text-brand" : ""}`} value={filtroOrigem} onChange={(e) => setFiltroOrigem(e.target.value as typeof filtroOrigem)}>
+            <option value="todas">Todas</option>
+            <option value="afiliado">Com afiliado / criador</option>
+            <option value="live">LIVE</option>
+            <option value="video">Vídeo</option>
+            <option value="anuncio">Anúncio</option>
+          </select>
+        </div>
         <div className="min-w-[240px] flex-1">
           <label className="label">Buscar (nº do pedido, produto, SKU ou UF)</label>
           <input className="input" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="ex.: 2000012345, jaqueta, SP" />
@@ -978,7 +1006,8 @@ export default function PedidosPage() {
                     {cab("uf", "UF")}
                     {cab("preco", "Venda", "px-4 py-4", true)}
                     {cab("repasse", "Repasse", "px-4 py-4", true, "Venda – comissão – frete: o que o marketplace libera para você")}
-                    {cab("comissao", "Comissão", "px-4 py-4", true)}
+                    {cab("comissao", "Comissão", "px-4 py-4", true, "Comissão padrão do marketplace (sem a parte do afiliado)")}
+                    {cab("afiliado", "Afiliado", "px-4 py-4", true, "Comissão paga ao afiliado/criador e de onde veio a venda")}
                     {cab("frete", "Frete", "px-4 py-4", true)}
                     {cab("freteComprador", "Frete comprador", "px-4 py-4", true, "Informativo: não entra na conta do lucro")}
                     {cab("impostos", "Impostos", "px-4 py-4", true)}
@@ -997,6 +1026,7 @@ export default function PedidosPage() {
                             <MarcaMP mp={l.mp} />
                             <span className="font-mono text-sm">{l.pedido}</span>
                             {lojas.length > 1 && nomeLoja(l.contaId) && <span className="rounded bg-brand-light px-1.5 py-0.5 text-[10px] font-semibold text-brand">{nomeLoja(l.contaId)}</span>}
+                            {l.origem && <span className="rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">{ORIGENS_VENDA[l.origem] ?? l.origem}</span>}
                           </div>
                           <div className="mt-0.5 text-xs text-slate-500">
                             {new Date(l.data).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}
@@ -1034,6 +1064,7 @@ export default function PedidosPage() {
                         {(() => {
                           const rep = l.preco - l.comissao - l.frete;
                           const f = (n: number) => pCel(n, l.preco);
+                          const plat = Math.max(0, l.comissao - l.afiliado);
                           return (
                             <>
                               <td className="px-4 py-5 text-right">
@@ -1055,17 +1086,36 @@ export default function PedidosPage() {
                                       ? [
                                           ["Comissão padrão", `${brl(l.comissaoPadrao)} · ${f(l.comissaoPadrao) ?? "—"}`],
                                           ["Taxa fixa", `${brl(l.taxaFixa)} · ${f(l.taxaFixa) ?? "—"}`],
-                                          ["Demais taxas", `${brl(Math.max(0, l.comissao - l.comissaoPadrao - l.taxaFixa))} · ${f(Math.max(0, l.comissao - l.comissaoPadrao - l.taxaFixa)) ?? "—"}`],
-                                          ["Total cobrado", `${brl(l.comissao)} · ${f(l.comissao) ?? "—"}`],
+                                          ["Demais taxas", `${brl(Math.max(0, plat - l.comissaoPadrao - l.taxaFixa))} · ${f(Math.max(0, plat - l.comissaoPadrao - l.taxaFixa)) ?? "—"}`],
+                                          ["Total cobrado", `${brl(plat)} · ${f(plat) ?? "—"}`],
                                         ]
-                                      : [[`Cobrado ${l.mp === "shopee" || l.mp === "tiktok_shop" ? "pela" : "pelo"} ${NOME_MP[l.mp] ?? "marketplace"}`, brl(l.comissao)], ["% da venda", f(l.comissao) ?? "—"]]
+                                      : [[`Cobrado ${l.mp === "shopee" || l.mp === "tiktok_shop" ? "pela" : "pelo"} ${NOME_MP[l.mp] ?? "marketplace"}`, brl(plat)], ["% da venda", f(plat) ?? "—"]]
                                   }
                                   nota={l.mp === "shopee" ? "Tarifa da Shopee: comissão padrão (por faixa de preço) + taxa fixa por item + demais taxas do extrato (serviço adicional, transação…)." : l.mp === "tiktok_shop" ? "Tarifa da TikTok Shop: comissão (por faixa de preço, com o programa de frete grátis) + tarifa fixa por item. Vem do extrato financeiro do pedido quando a TikTok informa; senão, da tabela de taxas." : "Tarifa de venda do Mercado Livre (percentual + valor fixo por unidade, quando houver)."}
                                 >
-                                  {brl(l.comissao)}
-                                  <Pc v={f(l.comissao)} />
-                                  {l.taxaFixa > 0 && <div className="text-[11px] text-slate-500">fixa {brl(l.taxaFixa)} · demais {brl(Math.max(0, l.comissao - l.comissaoPadrao - l.taxaFixa))}</div>}
+                                  {brl(plat)}
+                                  <Pc v={f(plat)} />
+                                  {l.taxaFixa > 0 && <div className="text-[11px] text-slate-500">fixa {brl(l.taxaFixa)} · demais {brl(Math.max(0, plat - l.comissaoPadrao - l.taxaFixa))}</div>}
                                 </Tip>
+                              </td>
+                              <td className="px-4 py-5 text-right">
+                                {l.afiliado > 0 || l.criador || l.origem ? (
+                                  <Tip
+                                    titulo="Afiliado"
+                                    linhas={[
+                                      ["Comissão do afiliado", `${brl(l.afiliado)} · ${f(l.afiliado) ?? "—"}`],
+                                      ["Origem", ORIGENS_VENDA[l.origem] ?? "não informada"],
+                                      ["Criador", l.criador ? `@${l.criador.replace(/^@/, "")}` : "não informado"],
+                                    ]}
+                                    nota="Parte da comissão total que foi paga ao afiliado/criador. Já está dentro do que o marketplace cobrou (Repasse e Sobrou não mudam)."
+                                  >
+                                    {l.afiliado > 0 ? brl(l.afiliado) : "—"}
+                                    {l.afiliado > 0 && <Pc v={f(l.afiliado)} />}
+                                    {l.criador && <div className="text-[11px] text-slate-500">@{l.criador.replace(/^@/, "")}</div>}
+                                  </Tip>
+                                ) : (
+                                  <span className="text-slate-300">—</span>
+                                )}
                               </td>
                               <td className="px-4 py-5 text-right">
                                 <Tip titulo="Frete pago por você" linhas={[["Mercado Envios (sua conta)", brl(l.frete)], ["% da venda", f(l.frete) ?? "—"]]} nota="Em pacote com vários pedidos o frete é cobrado uma vez só.">
@@ -1203,7 +1253,8 @@ export default function PedidosPage() {
                               <Pc v={pCel(repT, totalPreco)} />
                             </Tip>
                           </td>
-                          <td className="px-4 py-4 text-right">{brl(totalTaxa)}<Pc v={pCel(totalTaxa, totalPreco)} /></td>
+                          <td className="px-4 py-4 text-right">{brl(totalTaxa - totalAfiliado)}<Pc v={pCel(totalTaxa - totalAfiliado, totalPreco)} /></td>
+                          <td className="px-4 py-4 text-right">{totalAfiliado > 0 ? <>{brl(totalAfiliado)}<Pc v={pCel(totalAfiliado, totalPreco)} /></> : <span className="text-slate-300">—</span>}</td>
                           <td className="px-4 py-4 text-right">{brl(totalFrete)}<Pc v={pCel(totalFrete, totalPreco)} /></td>
                           <td className="px-4 py-4 text-right text-slate-500">{brl(totalFreteComprador)}</td>
                           <td className="px-4 py-4 text-right">{brl(totalImpostos)}<Pc v={pCel(totalImpostos, totalPreco)} /></td>

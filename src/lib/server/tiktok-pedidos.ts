@@ -41,7 +41,7 @@ export type PedidoTT = {
   payment?: { shipping_fee?: string };
   recipient_address?: EnderecoTT;
 };
-export type Financeiro = { taxas: number; frete: number; real: boolean };
+export type Financeiro = { taxas: number; frete: number; real: boolean; afiliado?: number };
 export type ResultadoImportacao = { processed: number; imported: number; listings_created: number; removed: number };
 
 const n = (v: unknown) => {
@@ -138,6 +138,23 @@ async function completarPedidos(token: string, cipher: string | null, lista: Ped
   return lista.map((p) => det.get(p.id) ?? p);
 }
 
+// De onde veio a venda, quando o pedido da TikTok informa (campos de LIVE ou de criador). Sem o campo, devolve vazio.
+export function origemDoPedido(p: PedidoTT): { origem: string; criador: string } {
+  let live = false;
+  let criador = "";
+  const andar = (v: unknown, nivel: number) => {
+    if (!v || typeof v !== "object" || nivel > 3) return;
+    if (Array.isArray(v)) return v.slice(0, 5).forEach((x) => andar(x, nivel + 1));
+    for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
+      if (/(^|_)live(_|$)|livestream|live_room/i.test(k) && (x === true || (typeof x === "string" && x !== "" && x !== "0" && x.toLowerCase() !== "false") || (typeof x === "number" && x !== 0))) live = true;
+      if (!criador && typeof x === "string" && x && /(creator|affiliate).*(username|nickname|handle|name)/i.test(k)) criador = x;
+      if (x && typeof x === "object") andar(x, nivel + 1);
+    }
+  };
+  andar(p, 0);
+  return { origem: live ? "live" : criador ? "afiliado" : "", criador };
+}
+
 // ---------- Extrato financeiro (taxas e frete) ----------
 
 // A TikTok define repasse = receita - frete - taxas (valores positivos). Se vier com os custos negativos, vale receita + frete + taxas.
@@ -152,7 +169,20 @@ export function custosDoExtrato(e: { receita: unknown; frete: unknown; taxas: un
   if (Math.abs(r + s + f - a - t) <= tol || Math.abs(r + s + f - t) <= tol) return { taxas: -f, frete: -s };
   return null;
 }
-const comoFinanceiro = (c: { taxas: number; frete: number }, real: boolean): Financeiro => ({ taxas: Math.max(0, c.taxas), frete: Math.max(0, c.frete), real });
+const comoFinanceiro = (c: { taxas: number; frete: number }, real: boolean, afiliado = 0): Financeiro => ({ taxas: Math.max(0, c.taxas), frete: Math.max(0, c.frete), real, ...(afiliado > 0 ? { afiliado } : {}) });
+
+// Comissão paga ao afiliado/criador dentro das taxas do extrato. A TikTok põe o detalhe das taxas em objetos aninhados e o nome muda
+// entre versões da API; soma os valores numéricos cujo nome fala de comissão e de afiliado/criador (sem contar o objeto pai duas vezes).
+export function comissaoAfiliadoDoExtrato(reg: unknown, nivel = 0): number {
+  if (!reg || typeof reg !== "object" || nivel > 5) return 0;
+  if (Array.isArray(reg)) return reg.reduce((a: number, x) => a + comissaoAfiliadoDoExtrato(x, nivel + 1), 0);
+  let total = 0;
+  for (const [k, v] of Object.entries(reg as Record<string, unknown>)) {
+    if (v && typeof v === "object") total += comissaoAfiliadoDoExtrato(v, nivel + 1);
+    else if (/(affiliate|creator)/i.test(k) && /commission/i.test(k) && !/(rate|percent|ratio)/i.test(k)) total += Math.abs(n(v));
+  }
+  return arredonda(total);
+}
 
 type Reg = Record<string, unknown>;
 // Procura em qualquer lugar da resposta os registros (objetos) que têm o campo indicado: a TikTok muda o nome da lista de uma
@@ -177,7 +207,7 @@ async function naoLiquidados(token: string, cipher: string | null, de: number, a
     for (const t of registrosCom(d, "est_settlement_amount")) {
       if (!t.order_id) continue;
       const c = custosDoExtrato({ receita: t.est_revenue_amount, frete: t.est_shipping_cost_amount, taxas: t.est_fee_tax_amount, repasse: t.est_settlement_amount, ajuste: t.est_adjustment_amount });
-      if (c) mapa.set(String(t.order_id), comoFinanceiro(c, false));
+      if (c) mapa.set(String(t.order_id), comoFinanceiro(c, false, comissaoAfiliadoDoExtrato(t)));
     }
     pageToken = d.next_page_token ?? "";
     if (!pageToken) break;
@@ -192,7 +222,7 @@ async function extratoPedido(token: string, cipher: string | null, pedidoId: str
   if (!regs.length) return null;
   const soma = (k: string[]) => regs.reduce((a, r) => a + n(r[k.find((c) => c in r) ?? k[0]]), 0);
   const c = custosDoExtrato({ receita: soma(["revenue_amount"]), frete: soma(["shipping_cost_amount"]), taxas: soma(["fee_and_tax_amount", "fee_tax_amount"]), repasse: soma(["settlement_amount"]) });
-  return c ? comoFinanceiro(c, true) : null;
+  return c ? comoFinanceiro(c, true, regs.reduce((a, r) => a + comissaoAfiliadoDoExtrato(r), 0)) : null;
 }
 
 // Melhor esforço: qualquer falha (permissão, pedido sem extrato, formato novo) deixa o pedido na tabela de taxas.
@@ -329,6 +359,8 @@ export async function importarPedidosTT(admin: Admin, storeId: string, shopId: s
   const canal = CANAIS.find((c) => c.id === MARKETPLACE_TT)!;
   // A parte fixa da taxa só é gravada se a coluna já existir no banco (migração 20261203)
   const temColunaFixa = !(await admin.from("sales").select("fees_fixed").limit(1)).error;
+  // Colunas de afiliado (migração 20261216): só grava se já existirem
+  const temAfiliado = !(await admin.from("sales").select("affiliate_fee").limit(1)).error;
   const vendas = validos.flatMap((p) => {
     const linhas = agruparItens(p);
     const soldAt = new Date(n(p.create_time) * 1000).toISOString();
@@ -336,6 +368,7 @@ export async function importarPedidosTT(admin: Admin, storeId: string, shopId: s
     const f = fin.get(p.id);
     const uf = ufDoEndereco(p.recipient_address);
     const freteComprador = n(p.payment?.shipping_fee);
+    const orig = origemDoPedido(p);
     return linhas.map((it, idx) => {
       const q = it.qtd;
       const preco = it.preco;
@@ -371,6 +404,14 @@ export async function importarPedidosTT(admin: Admin, storeId: string, shopId: s
         cost_price: custo,
         fees_total: arredonda(taxa),
         ...(temColunaFixa ? { fees_fixed: arredonda(taxaFixa) } : {}),
+        ...(temAfiliado
+          ? {
+              affiliate_fee: f?.afiliado ? arredonda(Math.min(taxa, (f.afiliado * preco) / totalPedido)) : 0,
+              affiliate_percent: f?.afiliado && preco > 0 ? arredonda((Math.min(taxa, (f.afiliado * preco) / totalPedido) / preco) * 100) : null,
+              sale_origin: orig.origem || (f?.afiliado ? "afiliado" : null),
+              affiliate_handle: orig.criador || null,
+            }
+          : {}),
         shipping_cost: arredonda(freteVenda),
         tax_amount: arredonda(imposto),
         sold_at: soldAt,
@@ -417,6 +458,14 @@ export async function importarPedidosTT(admin: Admin, storeId: string, shopId: s
             listing_id: v.listing_id,
             fees_total: v.fees_total,
             ...(temColunaFixa ? { fees_fixed: (v as { fees_fixed?: number }).fees_fixed ?? 0 } : {}),
+            ...(temAfiliado
+              ? {
+                  affiliate_fee: (v as { affiliate_fee?: number }).affiliate_fee ?? 0,
+                  affiliate_percent: (v as { affiliate_percent?: number | null }).affiliate_percent ?? null,
+                  sale_origin: (v as { sale_origin?: string | null }).sale_origin ?? null,
+                  affiliate_handle: (v as { affiliate_handle?: string | null }).affiliate_handle ?? null,
+                }
+              : {}),
             shipping_cost: v.shipping_cost,
             ...(jaMap.get(v.external_id)?.cost_manual ? {} : { tax_amount: v.tax_amount }),
           })

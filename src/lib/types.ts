@@ -99,6 +99,10 @@ export type Sale = {
   product_id: string | null;
   marketplace_id: string | null;
   fees_fixed?: number | null;
+  affiliate_fee?: number | null;
+  affiliate_percent?: number | null;
+  sale_origin?: string | null;
+  affiliate_handle?: string | null;
   quantity: number;
   sale_price: number;
   cost_price: number;
