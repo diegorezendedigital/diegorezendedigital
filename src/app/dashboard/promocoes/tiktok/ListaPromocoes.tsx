@@ -121,7 +121,7 @@ export default function ListaPromocoes({
   }
 
   // Repetir: agenda as próximas edições, uma começando quando a outra termina (a TikTok troca o preço sozinha na hora marcada)
-  const [repetindo, setRepetindo] = useState<{ a: Atividade; c: Copia; vezes: number } | null>(null);
+  const [repetindo, setRepetindo] = useState<{ a: Atividade; c: Copia; vezes: number; dias: number } | null>(null);
 
   async function repetir(a: Atividade) {
     setOcupada(a.id);
@@ -131,7 +131,7 @@ export default function ListaPromocoes({
         aviso(`Nada a repetir em “${a.titulo}”: ${resumoCopia(c).split("\n")[0]} ${c.aviso}`.trim(), true);
         return;
       }
-      setRepetindo({ a, c, vezes: 3 });
+      setRepetindo({ a, c, vezes: 3, dias: Math.min(14, Math.max(1, Math.round((c.fim - c.inicio) / 86400))) });
     } catch (e) {
       aviso(msgErro(e), true);
     } finally {
@@ -141,11 +141,11 @@ export default function ListaPromocoes({
 
   async function confirmarRepetir() {
     if (!repetindo) return;
-    const { a, vezes } = repetindo;
+    const { a, vezes, dias } = repetindo;
     setRepetindo(null);
     setOcupada(a.id);
     try {
-      const r = await apiFetch<{ criadas: { titulo: string; inicio: number; fim: number; itens: number }[]; parou: string }>("/api/tiktok/promocoes", { method: "POST", body: JSON.stringify({ acao: "repetir", shop_id: loja, id: a.id, vezes, confirmar: true }) });
+      const r = await apiFetch<{ criadas: { titulo: string; inicio: number; fim: number; itens: number }[]; parou: string }>("/api/tiktok/promocoes", { method: "POST", body: JSON.stringify({ acao: "repetir", shop_id: loja, id: a.id, vezes, dias, confirmar: true }) });
       const ultima = r.criadas[r.criadas.length - 1];
       aviso(`${r.criadas.length} ${r.criadas.length === 1 ? "edição agendada" : "edições agendadas"}${ultima ? `, até ${dataHora(ultima.fim)}` : ""}.${r.parou ? ` Parou: ${r.parou}` : ""}`, !r.criadas.length);
       aoMudar();
@@ -206,18 +206,30 @@ export default function ListaPromocoes({
       <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
         <h3 className="text-base font-semibold">Repetir “{repetindo.a.titulo}”</h3>
         <p className="mt-2 text-sm text-slate-600">
-          Mesmos preços e mesma margem mínima. A próxima edição começa quando esta termina ({dataHora(repetindo.c.inicio)}) e cada uma dura {Math.round((repetindo.c.fim - repetindo.c.inicio) / 3600)} h.
+          Mesmos preços e mesma margem mínima. A primeira edição começa quando esta termina ({dataHora(repetindo.c.inicio)}) e as seguintes vão emendando, sem intervalo.
         </p>
-        <p className="mt-2 text-sm text-slate-600">{resumoCopia(repetindo.c).split("\n")[0]}</p>
-        <div className="mt-3 flex items-center gap-2 text-sm">
+        <p className="mt-2 text-sm text-slate-600">{resumoCopia(repetindo.c).split("\n")[0].replace(/ Vale de.*$/, "")}</p>
+        <label className="mt-3 block text-sm">
+          Quantos dias cada edição fica no ar:
+          <select className="input ml-2 !w-auto" value={repetindo.dias} onChange={(e) => setRepetindo({ ...repetindo, dias: Number(e.target.value) })}>
+            {Array.from({ length: 14 }, (_, i) => i + 1).map((n) => (
+              <option key={n} value={n}>{n} {n === 1 ? "dia" : "dias"}</option>
+            ))}
+          </select>
+        </label>
+        <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
           <span>Quantas edições seguidas:</span>
           {[1, 2, 3, 5, 7].map((n) => (
             <button key={n} type="button" className={n === repetindo.vezes ? "btn" : "btn-ghost"} onClick={() => setRepetindo({ ...repetindo, vezes: n })}>{n}</button>
           ))}
         </div>
+        <div className="mt-3 rounded-lg bg-slate-50 p-3 text-sm text-slate-700">
+          {repetindo.vezes} × {repetindo.dias} {repetindo.dias === 1 ? "dia" : "dias"} = <b>{repetindo.vezes * repetindo.dias} dias</b> no ar<br />
+          De {dataHora(repetindo.c.inicio)} até {dataHora(repetindo.c.inicio + repetindo.vezes * repetindo.dias * 86400 - 60)}
+        </div>
         <div className="mt-5 flex flex-wrap justify-end gap-2">
           <button type="button" className="btn-ghost" onClick={() => setRepetindo(null)}>Cancelar</button>
-          <button type="button" className="btn" onClick={confirmarRepetir}>Continuar com os mesmos valores ({repetindo.vezes} {repetindo.vezes === 1 ? "edição" : "edições"})</button>
+          <button type="button" className="btn" onClick={confirmarRepetir}>Continuar ({repetindo.vezes} × {repetindo.dias} {repetindo.dias === 1 ? "dia" : "dias"})</button>
         </div>
         <p className="mt-3 text-xs text-slate-500">Os preços trocam sozinhos nos horários marcados. Para desfazer, encerre a edição agendada.</p>
       </div>
@@ -227,6 +239,9 @@ export default function ListaPromocoes({
   return (
     <div className="space-y-3">
       {modalRepetir}
+      <div className="flex justify-end">
+        <button type="button" className="btn-ghost" onClick={aoMudar}>Atualizar lista</button>
+      </div>
       {destacarFim && (
         <div className="flex flex-wrap items-center gap-3 text-sm">
           <span className="text-slate-600">

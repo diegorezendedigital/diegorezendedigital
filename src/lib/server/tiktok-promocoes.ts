@@ -547,7 +547,7 @@ export async function duplicarPromocaoTT(
   storeId: string,
   shopId: string,
   atividadeId: string,
-  o: { inicio?: number; criar: boolean }
+  o: { inicio?: number; criar: boolean; dias?: number }
 ): Promise<CopiaPromo> {
   const d = await detalheAtividadeTT(ac, atividadeId);
   if (!ehTipoPromo(d.tipo)) throw new Error(`Este tipo de promoção (${d.tipo || "desconhecido"}) ainda não dá para duplicar por aqui.`);
@@ -567,7 +567,9 @@ export async function duplicarPromocaoTT(
   const agora = Math.floor(Date.now() / 1000);
   // Oferta relâmpago: a TikTok só aceita menos de 3 dias (acima disso recusa com "invalid time period"); as outras, até 30 dias.
   const limite = tipo === "FLASHSALE" ? 3 * 24 * 3600 - 600 : 30 * 24 * 3600;
-  const duracao = Math.min(limite, Math.max(900, d.fim - d.inicio));
+  // Com "dias" (1 a 14) vale o que o usuário escolheu: termina 1 minuto antes da mesma hora do último dia (ex.: 17:56 → 17:55), como no Seller Center.
+  const dias = o.dias && o.dias >= 1 ? Math.min(14, Math.floor(o.dias)) : 0;
+  const duracao = dias ? dias * 24 * 3600 - 60 : Math.min(limite, Math.max(900, d.fim - d.inicio));
   const aindaVale = d.fim > agora && !/^(EXPIRED|DEACTIVATED)/i.test(d.status);
   let inicio = o.inicio && o.inicio > 0 ? o.inicio : aindaVale ? d.fim + 60 : agora + 600;
   if (inicio < agora + 600) inicio = agora + 600;
@@ -633,12 +635,12 @@ export async function duplicarPromocaoTT(
 // Repetir: agenda de uma vez as próximas edições, uma logo depois da outra (a próxima começa quando a anterior termina).
 // A TikTok guarda as promoções agendadas, então não precisa de robô rodando: o preço troca sozinho na hora marcada.
 export type RepeticaoPromo = { criadas: { id: string; titulo: string; inicio: number; fim: number; itens: number }[]; parou: string };
-export async function repetirPromocaoTT(ac: Acesso, storeId: string, shopId: string, atividadeId: string, vezes: number): Promise<RepeticaoPromo> {
+export async function repetirPromocaoTT(ac: Acesso, storeId: string, shopId: string, atividadeId: string, vezes: number, dias?: number): Promise<RepeticaoPromo> {
   const criadas: RepeticaoPromo["criadas"] = [];
   let inicio: number | undefined;
   for (let i = 0; i < Math.min(7, Math.max(1, vezes)); i++) {
     try {
-      const c = await duplicarPromocaoTT(ac, storeId, shopId, atividadeId, { inicio, criar: true });
+      const c = await duplicarPromocaoTT(ac, storeId, shopId, atividadeId, { inicio, criar: true, dias });
       if (!c.criada) return { criadas, parou: "A TikTok não confirmou a criação." };
       criadas.push({ id: c.criada.id, titulo: c.titulo, inicio: c.inicio, fim: c.fim, itens: c.criada.itens });
       inicio = c.fim + 60;
