@@ -120,7 +120,8 @@ insert into public.marketplaces (id, name, commission_percent, fixed_fee, extra_
   ('shopee', 'Shopee', 14, 4, 0),
   ('amazon', 'Amazon', 15, 0, 0),
   ('magalu', 'Magazine Luiza', 16, 5, 0),
-  ('americanas', 'Americanas', 15, 5, 0)
+  ('americanas', 'Americanas', 15, 5, 0),
+  ('tiktok_shop', 'TikTok Shop', 6, 6, 6)
 on conflict (id) do nothing;
 
 -- 4) CNPJs da loja, cada um com seu regime ------------------------------------------------------

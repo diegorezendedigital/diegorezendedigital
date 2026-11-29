@@ -44,6 +44,9 @@ const ORDEM_PADRAO: Ordem = { col: "data", dir: "desc" };
 const CANAL_SHOPEE = CANAIS.find((c) => c.id === "shopee")!;
 // Comissão percentual padrão da Shopee para o preço do item (a tabela por faixa de preço)
 const comissaoPadraoShopee = (preco: number, qtd: number) => (preco * faixaDoPreco(CANAL_SHOPEE, preco / Math.max(qtd, 1)).comissao) / 100;
+const CANAL_TIKTOK = CANAIS.find((c) => c.id === "tiktok_shop")!;
+// Comissão percentual padrão da TikTok Shop (faixa de preço + programa de frete grátis)
+const comissaoPadraoTikTok = (preco: number, qtd: number) => (preco * (faixaDoPreco(CANAL_TIKTOK, preco / Math.max(qtd, 1)).comissao + (CANAL_TIKTOK.extraPct ?? 0))) / 100;
 const NOME_MP: Record<string, string> = { mercado_livre: "Mercado Livre", shopee: "Shopee", tiktok_shop: "TikTok Shop" };
 const COLUNAS_TEXTO = new Set<ColOrdem>(["produto", "sku", "uf"]);
 const NOME_COLUNA: Record<ColOrdem, string> = {
@@ -261,7 +264,10 @@ export default function PedidosPage() {
     const sh = apiFetch<{ accounts: { shop_id: string; shop_name: string | null; store_name?: string | null }[] }>("/api/shopee/accounts")
       .then((r) => (r.accounts ?? []).map((c) => ({ id: String(c.shop_id), nome: c.store_name || c.shop_name || String(c.shop_id), mp: "Shopee" })))
       .catch(() => [] as { id: string; nome: string; mp: string }[]);
-    Promise.all([ml, sh]).then(([a, b]) => setLojas([...a.sort((x, y) => x.nome.localeCompare(y.nome, "pt-BR")), ...b.sort((x, y) => x.nome.localeCompare(y.nome, "pt-BR"))]));
+    const tt = apiFetch<{ accounts: { shop_id: string; shop_name: string | null; store_name?: string | null }[] }>("/api/tiktok/accounts")
+      .then((r) => (r.accounts ?? []).map((c) => ({ id: String(c.shop_id), nome: c.store_name || c.shop_name || String(c.shop_id), mp: "TikTok Shop" })))
+      .catch(() => [] as { id: string; nome: string; mp: string }[]);
+    Promise.all([ml, sh, tt]).then(([a, b, c]) => setLojas([a, b, c].flatMap((l) => l.sort((x, y) => x.nome.localeCompare(y.nome, "pt-BR")))));
   }, []);
   const nomeLoja = (id: string) => lojas.find((x) => x.id === id)?.nome ?? "";
   useEffect(() => {
@@ -341,15 +347,16 @@ export default function PedidosPage() {
     try {
       const dias = Math.min(90, Math.max(1, Math.ceil((Date.now() - new Date(`${de}T00:00:00-03:00`).getTime()) / 86400000) + 1));
       const r = await sincronizarVendas(dias, (t, f) => { setProgresso(t); if (f != null) setFracaoProg(f); }, lojaIds);
-      if (r.contas === 0) setErro("Nenhuma loja conectada (Mercado Livre ou Shopee). Conecte em Integrações.");
+      if (r.contas === 0) setErro("Nenhuma loja conectada (Mercado Livre, Shopee ou TikTok Shop). Conecte em Integrações.");
       else {
         const fmt = (d: Date) => d.toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
         const inicio = fmt(new Date(Date.now() - (dias - 1) * 86400000));
         const fim = fmt(new Date());
         const periodo = inicio === fim ? `de ${fim}` : `de ${inicio} a ${fim}`;
-        const MPN = { mercado_livre: "Mercado Livre", shopee: "Shopee" } as const;
+        const MPN = { mercado_livre: "Mercado Livre", shopee: "Shopee", tiktok_shop: "TikTok Shop" } as const;
         const porLoja = r.lojas.map((l) => `${l.nome} (${MPN[l.mp]}): ${l.vendas}`).join(" · ");
         setAviso(`Pedidos reprocessados ${periodo} · ${r.vendas} vendas novas ou completadas${porLoja ? ` — ${porLoja}` : ""}. O custo de vendas que já tinham custo não foi alterado.`);
+        if (r.avisos.length) setErro(r.avisos.join(" · "));
       }
       await carregar();
     } catch (e) {
@@ -529,7 +536,7 @@ export default function PedidosPage() {
             preco,
             comissao: Number(s.fees_total) || 0,
             taxaFixa: Number(s.fees_fixed) || 0,
-            comissaoPadrao: s.marketplace_id === "shopee" ? comissaoPadraoShopee(preco, Number(s.quantity) || 1) : 0,
+            comissaoPadrao: s.marketplace_id === "shopee" ? comissaoPadraoShopee(preco, Number(s.quantity) || 1) : s.marketplace_id === "tiktok_shop" ? comissaoPadraoTikTok(preco, Number(s.quantity) || 1) : 0,
             mp: s.marketplace_id || "mercado_livre",
             frete: Number(s.shipping_cost) || 0,
             freteComprador: Number(s.buyer_shipping) || 0,
@@ -1035,7 +1042,7 @@ export default function PedidosPage() {
                                 </Tip>
                               </td>
                               <td className="px-4 py-5 text-right font-medium">
-                                <Tip titulo={`Repasse · ${NOME_MP[l.mp] ?? "Marketplace"}`} linhas={[["Venda", brl(l.preco)], ["− Comissão" + (l.taxaFixa > 0 ? " + taxa fixa" : ""), brl(l.comissao)], ["− Frete (por sua conta)", brl(l.frete)], ["= Repasse", brl(rep)]]} nota={`Ainda não desconta imposto nem custo do produto. ${l.mp === "shopee" ? "Confere com o extrato do pedido na Shopee." : "Confere com o “Total” do Detalhe do recebimento do Mercado Livre."}`}>
+                                <Tip titulo={`Repasse · ${NOME_MP[l.mp] ?? "Marketplace"}`} linhas={[["Venda", brl(l.preco)], ["− Comissão" + (l.taxaFixa > 0 ? " + taxa fixa" : ""), brl(l.comissao)], ["− Frete (por sua conta)", brl(l.frete)], ["= Repasse", brl(rep)]]} nota={`Ainda não desconta imposto nem custo do produto. ${l.mp === "shopee" ? "Confere com o extrato do pedido na Shopee." : l.mp === "tiktok_shop" ? "Confere com o extrato financeiro do pedido na TikTok Shop (estimado até o pedido ser liquidado)." : "Confere com o “Total” do Detalhe do recebimento do Mercado Livre."}`}>
                                   {brl(rep)}
                                   <Pc v={f(rep)} />
                                 </Tip>
@@ -1051,9 +1058,9 @@ export default function PedidosPage() {
                                           ["Demais taxas", `${brl(Math.max(0, l.comissao - l.comissaoPadrao - l.taxaFixa))} · ${f(Math.max(0, l.comissao - l.comissaoPadrao - l.taxaFixa)) ?? "—"}`],
                                           ["Total cobrado", `${brl(l.comissao)} · ${f(l.comissao) ?? "—"}`],
                                         ]
-                                      : [[`Cobrado ${l.mp === "shopee" ? "pela" : "pelo"} ${NOME_MP[l.mp] ?? "marketplace"}`, brl(l.comissao)], ["% da venda", f(l.comissao) ?? "—"]]
+                                      : [[`Cobrado ${l.mp === "shopee" || l.mp === "tiktok_shop" ? "pela" : "pelo"} ${NOME_MP[l.mp] ?? "marketplace"}`, brl(l.comissao)], ["% da venda", f(l.comissao) ?? "—"]]
                                   }
-                                  nota={l.mp === "shopee" ? "Tarifa da Shopee: comissão padrão (por faixa de preço) + taxa fixa por item + demais taxas do extrato (serviço adicional, transação…)." : "Tarifa de venda do Mercado Livre (percentual + valor fixo por unidade, quando houver)."}
+                                  nota={l.mp === "shopee" ? "Tarifa da Shopee: comissão padrão (por faixa de preço) + taxa fixa por item + demais taxas do extrato (serviço adicional, transação…)." : l.mp === "tiktok_shop" ? "Tarifa da TikTok Shop: comissão (por faixa de preço, com o programa de frete grátis) + tarifa fixa por item. Vem do extrato financeiro do pedido quando a TikTok informa; senão, da tabela de taxas." : "Tarifa de venda do Mercado Livre (percentual + valor fixo por unidade, quando houver)."}
                                 >
                                   {brl(l.comissao)}
                                   <Pc v={f(l.comissao)} />

@@ -104,11 +104,24 @@ export async function guardarConexao(storeId: string, t: TokensTikTok, lojas: Lo
   if (error) throw new Error(error.message);
 }
 
+// Aviso (webhook) da TikTok Shop: o cabeçalho Authorization traz o HMAC-SHA256 em hexadecimal (minúsculo, sem "Bearer")
+// de app_key + corpo exatamente como chegou, com o app secret como chave. Compara em tempo constante.
+export function assinaturaWebhook(corpoBruto: string, key: string, secret: string) {
+  return crypto.createHmac("sha256", secret).update(`${key}${corpoBruto}`, "utf8").digest("hex");
+}
+export function webhookValido(corpoBruto: string, autorizacao: string | null): boolean {
+  const { key, secret } = credenciais();
+  const esperado = Buffer.from(assinaturaWebhook(corpoBruto, key, secret), "utf8");
+  const recebido = Buffer.from((autorizacao ?? "").trim(), "utf8");
+  return esperado.length === recebido.length && crypto.timingSafeEqual(esperado, recebido);
+}
+
 // Acesso válido da loja: renova sozinho quando falta menos de 1 hora
 export async function tokenTikTok(storeId: string, shopId: string): Promise<{ token: string; cipher: string | null } | null> {
   const admin = supabaseAdmin();
   const { data: c } = await admin.from("tiktok_connections").select("*").eq("store_id", storeId).eq("shop_id", shopId).maybeSingle();
   if (!c) return null;
+  if (!c.refresh_token) return null; // loja desautorizada pela TikTok: precisa conectar de novo
   if (new Date(c.expires_at as string).getTime() - Date.now() > 3600_000) return { token: c.access_token as string, cipher: (c.shop_cipher as string) ?? null };
   const t = await renovarToken(c.refresh_token as string);
   await admin

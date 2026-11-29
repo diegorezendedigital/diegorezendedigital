@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { apiFetch } from "@/lib/supabase/client";
+import { sincronizarVendas } from "@/lib/sincronizar";
 import { Company, mensagemErro } from "@/lib/types";
 
 type LojaTikTok = {
@@ -45,6 +46,8 @@ export default function PainelTikTok({ empresas, aoContar }: { empresas: Company
   const [precisaSQL, setPrecisaSQL] = useState(false);
   const [copiado, setCopiado] = useState(false);
   const [confirmando, setConfirmando] = useState<string | null>(null);
+  const [importando, setImportando] = useState<string | null>(null);
+  const [progresso, setProgresso] = useState("");
 
   const carregar = useCallback(async () => {
     try {
@@ -81,6 +84,25 @@ export default function PainelTikTok({ empresas, aoContar }: { empresas: Company
     }
   }
 
+  // Importa os pedidos dos últimos 30 dias (só leitura: nada é alterado na loja da TikTok Shop)
+  async function importar(l: LojaTikTok) {
+    setErro("");
+    setAviso("");
+    setImportando(l.shop_id);
+    setProgresso("Começando…");
+    try {
+      const r = await sincronizarVendas(30, (t) => setProgresso(t), [l.shop_id]);
+      if (r.avisos.length) setErro(r.avisos.join(" · "));
+      else setAviso(`Pedidos dos últimos 30 dias importados da ${l.store_name || l.shop_name || "TikTok Shop"}: ${r.vendas} vendas novas ou completadas. Veja em Pedidos. O custo de vendas que já tinham custo não foi alterado.`);
+      await carregar();
+    } catch (e) {
+      setErro(mensagemErro(e));
+    } finally {
+      setImportando(null);
+      setProgresso("");
+    }
+  }
+
   async function salvar(l: LojaTikTok, campo: "store_name" | "company_id", valor: string) {
     try {
       await apiFetch("/api/tiktok/accounts", { method: "PATCH", body: JSON.stringify({ shop_id: l.shop_id, [campo]: valor }) });
@@ -104,12 +126,13 @@ export default function PainelTikTok({ empresas, aoContar }: { empresas: Company
   return (
     <section className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <p className="text-sm text-slate-600">Conecte sua loja da TikTok Shop para importar pedidos, taxas e produtos.</p>
+        <p className="text-sm text-slate-600">Conecte sua loja da TikTok Shop para importar os pedidos (somente leitura) e ver taxas, custo, imposto e lucro de cada venda.</p>
         <button className="btn ml-auto" onClick={conectar} disabled={precisaSQL}>+ Conectar TikTok Shop</button>
       </div>
 
       {aviso && <p className="text-sm text-emerald-800">{aviso}</p>}
       {erro && <p className="text-sm text-red-700">{erro}</p>}
+      {importando && progresso && <p className="text-sm text-slate-600">{progresso}</p>}
 
       {precisaSQL && (
         <div className="card space-y-2 border-amber-300 bg-amber-50 text-sm">
@@ -128,7 +151,7 @@ export default function PainelTikTok({ empresas, aoContar }: { empresas: Company
       )}
 
       <div className="card overflow-x-auto p-0">
-        <table className="w-full min-w-[820px] text-sm">
+        <table className="w-full min-w-[980px] text-sm">
           <thead>
             <tr className="border-b border-slate-200 text-left text-[13px] font-medium text-slate-500">
               <th className="p-3">Nome da sua loja</th>
@@ -136,12 +159,13 @@ export default function PainelTikTok({ empresas, aoContar }: { empresas: Company
               <th className="p-3">CNPJ</th>
               <th className="p-3">Conectada em</th>
               <th className="p-3">Autorização expira em</th>
+              <th className="p-3">Última importação</th>
               <th className="p-3">Ações</th>
             </tr>
           </thead>
           <tbody>
             {lojas.length === 0 && (
-              <tr><td colSpan={6} className="p-6 text-center text-slate-500">Nenhuma loja da TikTok Shop conectada.</td></tr>
+              <tr><td colSpan={7} className="p-6 text-center text-slate-500">Nenhuma loja da TikTok Shop conectada.</td></tr>
             )}
             {lojas.map((l) => (
               <tr key={l.shop_id} className="border-b border-slate-100">
@@ -162,6 +186,7 @@ export default function PainelTikTok({ empresas, aoContar }: { empresas: Company
                 </td>
                 <td className="p-3 text-slate-600">{new Date(l.connected_at).toLocaleString("pt-BR")}</td>
                 <td className="p-3 text-slate-600">{l.refresh_expires_at ? new Date(l.refresh_expires_at).toLocaleDateString("pt-BR") : "—"}</td>
+                <td className="p-3 text-slate-600">{l.last_synced_at ? new Date(l.last_synced_at).toLocaleString("pt-BR") : "Ainda não importou"}</td>
                 <td className="p-3">
                   {confirmando === l.shop_id ? (
                     <span className="flex gap-2">
@@ -169,7 +194,12 @@ export default function PainelTikTok({ empresas, aoContar }: { empresas: Company
                       <button className="text-slate-500 hover:underline" onClick={() => setConfirmando(null)}>Cancelar</button>
                     </span>
                   ) : (
-                    <button className="text-red-700 hover:underline" onClick={() => setConfirmando(l.shop_id)}>Remover</button>
+                    <span className="flex flex-wrap gap-3">
+                      <button className="text-brand hover:underline disabled:opacity-50" onClick={() => importar(l)} disabled={importando !== null}>
+                        {importando === l.shop_id ? "Importando…" : "Importar pedidos"}
+                      </button>
+                      <button className="text-red-700 hover:underline" onClick={() => setConfirmando(l.shop_id)} disabled={importando !== null}>Remover</button>
+                    </span>
                   )}
                 </td>
               </tr>

@@ -7,6 +7,10 @@
     {
       "path": "/api/cron/shopee-relampago",
       "schedule": "30 11 * * *"
+    },
+    {
+      "path": "/api/cron/tiktok-recuperar",
+      "schedule": "40 8 * * *"
     }
   ]
 }
