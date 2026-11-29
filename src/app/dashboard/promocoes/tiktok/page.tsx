@@ -4,22 +4,19 @@ import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { apiFetch } from "@/lib/supabase/client";
 import { brl, pct } from "@/lib/types";
+import NovaPromocao from "./NovaPromocao";
+import RoboTT from "./RoboTT";
+import { AVISO_PERMISSAO, dataHora, faltaPermissao, msgErro, TIPOS, type Sku } from "./util";
 
 type Loja = { shop_id: string; shop_name: string | null; store_name?: string | null };
 type Atividade = { id: string; titulo: string; tipo: string; status: string; nivel: string; inicio: number; fim: number; criada: number };
 type Item = { id: string; produto_id: string; nivel: "produto" | "sku"; preco: number | null; desconto: string | null; limite: number | null; limite_por_cliente: number | null };
 type Detalhe = Atividade & { itens: Item[]; amostra: Record<string, unknown> | null };
 type Lista = { atividades: Atividade[]; contagem: { ativas: number; encerradas: number }; erros: Record<string, string>; amostra: Record<string, unknown> | null };
-type Sku = {
-  produto_id: string; sku_id: string; titulo: string; variacao: string; seller_sku: string; preco: number; estoque: number;
-  armazem_id: string | null; custo: number | null; margem: number | null; minimo: number; preco_minimo: number | null; desconto_max: number | null; promo_auto: boolean;
-};
 type PaginaSkus = { skus: Sku[]; cursor: string; total: number; amostra: Record<string, unknown> | null };
-type Aba = "promocoes" | "produtos";
+type Aba = "promocoes" | "produtos" | "automatico";
 type Filtro = "todos" | "folga" | "abaixo" | "sem_custo";
 
-const msgErro = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const TIPOS: Record<string, string> = { DIRECT_DISCOUNT: "Desconto de produto", FIXED_PRICE: "Preço fixo", FLASHSALE: "Oferta relâmpago" };
 const STATUS: Record<string, [string, string]> = {
   ONGOING: ["Acontecendo", "bg-emerald-50 text-emerald-700"],
   NOT_START: ["Programada", "bg-sky-50 text-sky-700"],
@@ -27,11 +24,8 @@ const STATUS: Record<string, [string, string]> = {
   EXPIRED: ["Encerrada", "bg-slate-100 text-slate-500"],
   DEACTIVATED: ["Desativada", "bg-slate-100 text-slate-500"],
 };
-// A TikTok responde 105005 quando o acesso da loja não inclui a permissão do app exigida pela consulta
-const faltaPermissao = (m: string) => /\[105005\]|does not include any scope/i.test(m);
-const AVISO_PERMISSAO =
-  "A TikTok recusou porque o acesso desta loja ainda não tem a permissão do app para esta consulta. Depois que a permissão for liberada no Partner Center do TikTok, use Reconectar em Integrações para a loja receber o acesso novo.";
-const dataHora = (s: number) => (s ? new Date(s * 1000).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" }) : "—");
+// Promoção que ainda dá para encerrar na TikTok (acontecendo ou programada)
+const encerravel = (status: string) => /^(ONGOING|NOT_START)/i.test(status);
 
 function Selo({ status }: { status: string }) {
   const [texto, cor]: [string, string] = STATUS[status.toUpperCase()] ?? [status || "—", "bg-slate-100 text-slate-600"];
@@ -61,6 +55,9 @@ export default function PromocoesTikTokPage() {
   const [amostraSku, setAmostraSku] = useState<Record<string, unknown> | null>(null);
   const [busca, setBusca] = useState("");
   const [filtro, setFiltro] = useState<Filtro>("todos");
+  const [marcados, setMarcados] = useState<Set<string>>(new Set());
+  const [aviso, setAviso] = useState("");
+  const [encerrando, setEncerrando] = useState("");
 
   useEffect(() => {
     apiFetch<{ accounts: Loja[] }>("/api/tiktok/accounts")
@@ -99,6 +96,8 @@ export default function PromocoesTikTokPage() {
     setAmostraSku(null);
     setDetalhes({});
     setAberta(null);
+    setMarcados(new Set());
+    setAviso("");
   }, [loja]);
 
   async function carregarSkus(todos: boolean) {
@@ -147,6 +146,30 @@ export default function PromocoesTikTokPage() {
     }
   }
 
+  async function encerrar(a: Atividade) {
+    if (!confirm(`Encerrar a promoção “${a.titulo || a.id}”?\n\nOs produtos voltam ao preço normal na TikTok Shop.`)) return;
+    setEncerrando(a.id);
+    setAviso("");
+    setErro("");
+    try {
+      await apiFetch("/api/tiktok/promocoes", { method: "POST", body: JSON.stringify({ acao: "encerrar", shop_id: loja, id: a.id }) });
+      setAviso(`Promoção “${a.titulo || a.id}” encerrada.`);
+      await carregar();
+    } catch (e) {
+      setErro(msgErro(e));
+    } finally {
+      setEncerrando("");
+    }
+  }
+
+  const alternarMarca = (id: string) =>
+    setMarcados((m) => {
+      const n = new Set(m);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+
   // Nome do produto/SKU a partir dos produtos já carregados na outra aba
   const nomes = useMemo(() => {
     const m = new Map<string, string>();
@@ -168,6 +191,24 @@ export default function PromocoesTikTokPage() {
     });
   }, [skus, busca, filtro]);
 
+  const escolhidos = useMemo(() => skus.filter((s) => marcados.has(s.sku_id)), [skus, marcados]);
+  const todosVisiveisMarcados = visiveis.length > 0 && visiveis.every((s) => marcados.has(s.sku_id));
+  const marcarVisiveis = (ligar: boolean) =>
+    setMarcados((m) => {
+      const n = new Set(m);
+      for (const s of visiveis) {
+        if (ligar) n.add(s.sku_id);
+        else n.delete(s.sku_id);
+      }
+      return n;
+    });
+  const marcarComFolga = () =>
+    setMarcados((m) => {
+      const n = new Set(m);
+      for (const s of visiveis) if ((s.desconto_max ?? 0) >= 1) n.add(s.sku_id);
+      return n;
+    });
+
   const resumo = useMemo(
     () => ({
       semCusto: skus.filter((s) => s.custo == null).length,
@@ -184,7 +225,7 @@ export default function PromocoesTikTokPage() {
       <div>
         <h1 className="page-title">Central de promoções · TikTok Shop</h1>
         <p className="mt-1 max-w-3xl text-sm text-slate-600">
-          Veja as promoções da sua loja na TikTok Shop e quanto de desconto cada produto aguenta sem passar da margem mínima. Nesta etapa a tela só lê da TikTok: nada é criado nem alterado na loja.
+          Veja as promoções da sua loja na TikTok Shop, quanto de desconto cada produto aguenta sem passar da margem mínima, crie promoção só com os produtos que mantêm a margem e deixe o robô fazer isso todo dia.
         </p>
       </div>
 
@@ -211,12 +252,15 @@ export default function PromocoesTikTokPage() {
       {loja && (
         <>
           <div className="flex flex-wrap gap-2" role="tablist">
-            {([["promocoes", "Promoções da loja"], ["produtos", "Produtos e margem"]] as [Aba, string][]).map(([id, nome]) => (
+            {([["promocoes", "Promoções da loja"], ["produtos", "Produtos e margem"], ["automatico", "Automático"]] as [Aba, string][]).map(([id, nome]) => (
               <button
                 key={id}
                 role="tab"
                 aria-selected={aba === id}
-                onClick={() => setAba(id)}
+                onClick={() => {
+                  setAba(id);
+                  setAviso("");
+                }}
                 className={`rounded-full px-4 py-2 text-sm font-medium ${aba === id ? "bg-brand text-white" : "bg-white text-slate-600 hover:bg-slate-100"}`}
               >
                 {nome}
@@ -234,6 +278,8 @@ export default function PromocoesTikTokPage() {
                   </button>
                 ))}
               </div>
+
+              {aviso && <div className="card border-emerald-200 bg-emerald-50 text-sm text-emerald-800">{aviso}</div>}
 
               {errosLista.length > 0 && errosLista.every(([, v]) => faltaPermissao(v)) && (
                 <div className="card border-amber-200 bg-amber-50 text-sm text-amber-800">{AVISO_PERMISSAO} (Permissão de promoções.)</div>
@@ -271,8 +317,11 @@ export default function PromocoesTikTokPage() {
                                 <td className="td">{dataHora(a.inicio)}</td>
                                 <td className="td">{dataHora(a.fim)}</td>
                                 <td className="td"><Selo status={a.status} /></td>
-                                <td className="td text-right">
+                                <td className="td whitespace-nowrap text-right">
                                   <button className="btn-ghost" onClick={() => verProdutos(a.id)}>{aberta === a.id ? "Fechar" : "Ver produtos"}</button>
+                                  {encerravel(a.status) && (
+                                    <button className="btn-ghost ml-1 text-red-700" disabled={encerrando === a.id} onClick={() => encerrar(a)}>{encerrando === a.id ? "Encerrando…" : "Encerrar"}</button>
+                                  )}
                                 </td>
                               </tr>
                               {aberta === a.id && (
@@ -326,14 +375,30 @@ export default function PromocoesTikTokPage() {
             </>
           )}
 
+          {aba === "automatico" && <RoboTT key={loja} loja={loja} />}
+
           {aba === "produtos" && (
             <>
+              {aviso && <div className="card border-emerald-200 bg-emerald-50 text-sm text-emerald-800">{aviso}</div>}
               <div className="grid gap-3 sm:grid-cols-4">
                 <div className="card"><p className="text-xs text-slate-500">SKUs carregados</p><p className="text-2xl font-semibold">{skus.length}{total ? <span className="text-sm font-normal text-slate-500"> de {total} produtos</span> : null}</p></div>
                 <div className="card"><p className="text-xs text-slate-500">Com folga para desconto (5% ou mais)</p><p className="text-2xl font-semibold text-emerald-700">{resumo.folga}</p></div>
                 <div className="card"><p className="text-xs text-slate-500">Abaixo da margem mínima hoje</p><p className="text-2xl font-semibold text-red-700">{resumo.abaixo}</p></div>
                 <div className="card"><p className="text-xs text-slate-500">Sem custo no armazém</p><p className="text-2xl font-semibold text-amber-700">{resumo.semCusto}</p></div>
               </div>
+
+              {escolhidos.length > 0 && (
+                <NovaPromocao
+                  loja={loja}
+                  escolhidos={escolhidos}
+                  limpar={() => setMarcados(new Set())}
+                  aoCriar={(mensagem) => {
+                    setMarcados(new Set());
+                    setAviso(mensagem);
+                    carregar();
+                  }}
+                />
+              )}
 
               <div className="flex flex-wrap items-end gap-3">
                 <div className="min-w-[220px] flex-1">
@@ -344,6 +409,7 @@ export default function PromocoesTikTokPage() {
                   {([["todos", "Todos"], ["folga", "Com folga"], ["abaixo", "Abaixo do mínimo"], ["sem_custo", "Sem custo"]] as [Filtro, string][]).map(([id, nome]) => (
                     <button key={id} onClick={() => setFiltro(id)} className={`rounded-full px-4 py-2 text-sm font-medium ${filtro === id ? "bg-brand text-white" : "bg-white text-slate-600 hover:bg-slate-100"}`}>{nome}</button>
                   ))}
+                  <button onClick={marcarComFolga} className="rounded-full bg-white px-4 py-2 text-sm font-medium text-brand hover:bg-slate-100">Marcar os com folga</button>
                 </div>
               </div>
 
@@ -357,6 +423,7 @@ export default function PromocoesTikTokPage() {
                 <table className="w-full text-sm">
                   <thead>
                     <tr>
+                      <th className="th w-8"><input type="checkbox" aria-label="Marcar todos os produtos da lista" checked={todosVisiveisMarcados} onChange={(e) => marcarVisiveis(e.target.checked)} /></th>
                       <th className="th">Produto</th><th className="th">SKU</th><th className="th text-right">Preço hoje</th><th className="th text-right">Custo</th>
                       <th className="th text-right">Margem hoje</th><th className="th text-right">Margem mínima</th><th className="th text-right">Desconto máximo</th><th className="th text-right">Preço mínimo</th>
                     </tr>
@@ -367,11 +434,12 @@ export default function PromocoesTikTokPage() {
                         const abaixo = s.margem != null && s.margem < s.minimo;
                         return (
                           <tr key={s.sku_id} className="border-t border-slate-100">
+                            <td className="td"><input type="checkbox" aria-label={`Marcar ${s.titulo}`} checked={marcados.has(s.sku_id)} onChange={() => alternarMarca(s.sku_id)} /></td>
                             <td className="td max-w-[320px] whitespace-normal">
                               <span className="font-medium">{s.titulo}</span>
                               {s.variacao && <span className="block text-xs text-slate-500">{s.variacao}</span>}
                             </td>
-                            <td className="td font-mono text-xs">{s.seller_sku || s.sku_id}</td>
+                            <td className="td font-mono text-xs">{s.seller_sku || s.sku_id}{s.promo_auto && <span className="ml-1 rounded bg-emerald-50 px-1 text-[10px] font-sans font-medium text-emerald-700">Promo auto</span>}</td>
                             <td className="td text-right">{s.preco > 0 ? brl(s.preco) : "—"}</td>
                             <td className="td text-right">{s.custo != null ? brl(s.custo) : <span className="text-amber-700">sem custo</span>}</td>
                             <td className={`td text-right font-medium ${s.margem == null ? "text-slate-400" : abaixo ? "text-red-700" : "text-emerald-700"}`}>{s.margem != null ? pct(s.margem) : "—"}</td>
@@ -382,7 +450,7 @@ export default function PromocoesTikTokPage() {
                         );
                       })
                     ) : (
-                      <tr><td className="td text-slate-500" colSpan={8}>{carregandoSkus ? "Carregando produtos…" : skus.length ? "Nenhum produto neste filtro." : "Nenhum produto ativo encontrado."}</td></tr>
+                      <tr><td className="td text-slate-500" colSpan={9}>{carregandoSkus ? "Carregando produtos…" : skus.length ? "Nenhum produto neste filtro." : "Nenhum produto ativo encontrado."}</td></tr>
                     )}
                   </tbody>
                 </table>

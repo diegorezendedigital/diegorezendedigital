@@ -11,6 +11,10 @@
     {
       "path": "/api/cron/tiktok-recuperar",
       "schedule": "40 8 * * *"
+    },
+    {
+      "path": "/api/cron/tiktok-promocoes",
+      "schedule": "50 10 * * *"
     }
   ]
 }
