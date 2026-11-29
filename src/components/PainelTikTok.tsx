@@ -133,6 +133,11 @@ export default function PainelTikTok({ empresas, aoContar }: { empresas: Company
       {aviso && <p className="text-sm text-emerald-800">{aviso}</p>}
       {erro && <p className="text-sm text-red-700">{erro}</p>}
       {importando && progresso && <p className="text-sm text-slate-600">{progresso}</p>}
+      {lojas.length > 0 && (
+        <p className="text-xs text-slate-500">
+          Reconectar abre a TikTok Shop para você autorizar de novo. Use quando o app ganhar permissões novas (como as de promoções) ou quando a autorização estiver perto de vencer. A loja continua a mesma, sem duplicar.
+        </p>
+      )}
 
       {precisaSQL && (
         <div className="card space-y-2 border-amber-300 bg-amber-50 text-sm">
@@ -197,6 +202,14 @@ export default function PainelTikTok({ empresas, aoContar }: { empresas: Company
                     <span className="flex flex-wrap gap-3">
                       <button className="text-brand hover:underline disabled:opacity-50" onClick={() => importar(l)} disabled={importando !== null}>
                         {importando === l.shop_id ? "Importando…" : "Importar pedidos"}
+                      </button>
+                      <button
+                        className="text-brand hover:underline disabled:opacity-50"
+                        onClick={conectar}
+                        disabled={precisaSQL || importando !== null}
+                        title="Abre a TikTok Shop para autorizar de novo e liberar as permissões novas do app"
+                      >
+                        Reconectar
                       </button>
                       <button className="text-red-700 hover:underline" onClick={() => setConfirmando(l.shop_id)} disabled={importando !== null}>Remover</button>
                     </span>
