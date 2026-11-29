@@ -30,19 +30,23 @@ export const MARKETPLACES = [
   { id: "tiktok_shop", nome: "TikTok Shop" },
 ] as const;
 
-export type TotalMarketplace = { id: string; nome: string; pedidos: number; faturamento: number; lucro: number };
+// margem = lucro ÷ faturamento, em % (a mesma "margem de contribuição" da tela); null quando não há venda.
+export type TotalMarketplace = { id: string; nome: string; pedidos: number; faturamento: number; lucro: number; margem: number | null };
 
-// Faturamento e lucro (o "sobrou") de cada marketplace, já com o filtro de custo aplicado dentro de cada um:
+// Faturamento, lucro (o "sobrou") e margem de cada marketplace, já com o filtro de custo aplicado dentro de cada um:
 // é exatamente o que a lista mostra ao clicar nele. Pedido com vários itens conta uma vez.
 export function totaisPorMarketplace(vendas: VendaMin[], filtro: FiltroCusto = "todos"): TotalMarketplace[] {
   return MARKETPLACES.map((m) => {
     const doMp = filtrarPorCusto(vendas.filter((l) => l.mp === m.id), filtro);
+    const faturamento = doMp.reduce((t, l) => t + l.preco, 0);
+    const lucro = doMp.reduce((t, l) => t + l.sobra, 0);
     return {
       id: m.id,
       nome: m.nome,
       pedidos: new Set(doMp.map(chavePedido)).size,
-      faturamento: doMp.reduce((t, l) => t + l.preco, 0),
-      lucro: doMp.reduce((t, l) => t + l.sobra, 0),
+      faturamento,
+      lucro,
+      margem: faturamento > 0 ? (lucro / faturamento) * 100 : null,
     };
   });
 }

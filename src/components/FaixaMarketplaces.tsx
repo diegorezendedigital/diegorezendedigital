@@ -1,10 +1,10 @@
 "use client";
 
 import MarcaMP from "@/components/MarcaMP";
-import { brl } from "@/lib/types";
+import { brl, pct } from "@/lib/types";
 import type { TotalMarketplace } from "@/lib/pedidos-filtros";
 
-// Faixa discreta com o faturamento e o lucro de cada marketplace.
+// Faixa discreta com o faturamento, o lucro e a margem (% do faturamento que virou lucro) de cada marketplace.
 // Clicar filtra a tela só por ele; clicar de novo (ou em "Ver todos") volta a mostrar tudo.
 export default function FaixaMarketplaces({ itens, selecionado, onEscolher }: { itens: TotalMarketplace[]; selecionado: string | null; onEscolher: (id: string) => void }) {
   return (
@@ -31,6 +31,12 @@ export default function FaixaMarketplaces({ itens, selecionado, onEscolher }: { 
                 Faturamento <b className="text-sm font-semibold text-slate-800">{brl(m.faturamento)}</b>
                 <span className="mx-1.5 text-slate-300">|</span>
                 Lucro <b className={`text-sm font-semibold ${vazio ? "text-slate-400" : m.lucro < 0 ? "text-red-700" : "text-emerald-700"}`}>{brl(m.lucro)}</b>
+                <span
+                  title="Margem: de cada R$ 100 vendidos, quanto virou lucro (lucro ÷ faturamento)"
+                  className={`ml-1.5 rounded-md px-1.5 py-0.5 text-[11px] font-semibold ${m.margem == null ? "bg-slate-100 text-slate-400" : m.margem < 0 ? "bg-red-50 text-red-700" : "bg-emerald-50 text-emerald-700"}`}
+                >
+                  {m.margem == null ? "—" : pct(m.margem)}
+                </span>
               </span>
             </span>
           </button>
