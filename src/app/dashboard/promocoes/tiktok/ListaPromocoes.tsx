@@ -478,6 +478,12 @@ export default function ListaPromocoes({
                                       <>
                                         {d.erro_itens && <p className="text-xs text-amber-700">Não consegui ler SKU, nome e margem: {d.erro_itens}</p>}
                                         {afil && <p className="text-xs text-slate-600">Margem já com a comissão de {COMISSAO_AFILIADO}% do afiliado e ROAS 0 (sem gasto com anúncio).</p>}
+                                        {!afil && a.tipo === "FLASHSALE" && (
+                                          <p className="text-xs text-amber-700">
+                                            Esta oferta está marcada como {a.origem === "live" ? "LIVE" : "da loja"}: a margem abaixo NÃO desconta a comissão de {COMISSAO_AFILIADO}% do afiliado.{" "}
+                                            <button type="button" className="font-medium underline" onClick={() => marcar(a.id, "afiliado")}>Marcar como Afiliado e descontar {COMISSAO_AFILIADO}%</button>
+                                          </p>
+                                        )}
                                         {!temMargem && !d.erro_itens && <p className="text-xs text-slate-500">Sem custo no armazém para estes SKUs: cadastre o custo (ou vincule por SKU em Anúncios) para ver a margem.</p>}
                                         <table className="w-full text-sm">
                                           <thead>
