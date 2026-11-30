@@ -666,7 +666,7 @@ export async function duplicarPromocaoTT(
       if (src.preco == null || !(src.preco > 0)) return fora("a promoção original não tinha preço legível");
       precoPromo = arredonda(src.preco);
       // Combinado com o usuário: R$ 0,01 a menos nos SKUs que a TikTok recusou por não serem menores que o menor preço de 30 dias
-      if (o.ajustar?.includes(s.sku_id)) precoPromo = arredonda(precoPromo - 0.01);
+      if (o.ajustar?.includes("*") || o.ajustar?.includes(s.sku_id)) precoPromo = arredonda(precoPromo - 0.01);
     }
     const margem = base ? margemNoPreco(base, precoPromo) : null;
     const desconto = s.preco > 0 ? Math.round((1 - precoPromo / s.preco) * 1000) / 10 : 0;
@@ -723,6 +723,9 @@ export async function repetirPromocaoTT(
       const c = await duplicarPromocaoTT(ac, storeId, shopId, atividadeId, { inicio, criar: true, dias: cobrindo ? undefined : dias, ajustar, estrito: true, fimAlvo: alvoFim, cobrirSeg: !alvoFim && totalSeg ? totalSeg : undefined });
       if (!c.criada) return { criadas, parou: "A TikTok não confirmou a criação." };
       if (!alvoFim && totalSeg) alvoFim = c.inicio + totalSeg;
+      if (c.criada.recusados?.length && ajustar.includes("*")) {
+        return { criadas, parou: `Edição de ${tituloBrasilia(c.inicio)} não criada: mesmo com R$ 0,01 a menos, a TikTok recusou ${c.criada.recusados.length} SKUs (o menor preço dos últimos 30 dias deles é ainda mais baixo). SKUs: ${c.criada.recusados.slice(0, 8).join(", ")}${c.criada.recusados.length > 8 ? "…" : ""}` };
+      }
       if (c.criada.recusados?.length) {
         const skus = Array.from(new Set([...ajustar, ...c.criada.recusados]));
         return { criadas, parou: `Edição de ${tituloBrasilia(c.inicio)} não criada: a TikTok recusou ${c.criada.recusados.length} SKUs porque o preço não é menor que o menor dos últimos 30 dias.`, ajuste: { skus, inicio: c.inicio, alvoFim, restantes: maximo - i, dias } };

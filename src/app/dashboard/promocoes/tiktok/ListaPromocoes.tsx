@@ -147,9 +147,9 @@ export default function ListaPromocoes({
       if (a.tipo === "FLASHSALE") {
         const ini = dataHora(c.inicio);
         const fim14 = dataHora(c.inicio + 14 * 86400 - 60);
-        if (!confirm(`Duplicar “${a.titulo}” com os MESMOS valores praticados (sem recalcular margem)?\n\n${c.entram} ${c.entram === 1 ? "SKU entra" : "SKUs entram"}.\nComeça 1 minuto depois do fim da oferta atual: ${ini}.\nFica no ar por 14 dias, até ${fim14}.\n\nSe a TikTok não aceitar 14 dias de uma vez, o app emenda edições seguidas até cobrir o período.`)) return;
+        if (!confirm(`Duplicar “${a.titulo}” com os MESMOS valores praticados (sem recalcular margem)?\n\n${c.entram} ${c.entram === 1 ? "SKU entra" : "SKUs entram"}.\nComeça 1 minuto depois do fim da oferta atual: ${ini}.\nFica no ar por 14 dias, até ${fim14}.\nTodos os SKUs entram com R$ 0,01 a menos que o valor praticado (a TikTok exige preço menor que o menor dos últimos 30 dias).\n\nSe a TikTok não aceitar 14 dias de uma vez, o app emenda edições seguidas até cobrir o período.`)) return;
         setOcupada("");
-        await rodarRepetir(a, 1, 14, [], undefined, undefined, 14);
+        await rodarRepetir(a, 1, 14, ["*"], undefined, undefined, 14);
         return;
       }
       if (!confirm(`Duplicar “${a.titulo}” como “${c.titulo}”?\n\n${resumoCopia(c)}\n\nO preço dos produtos muda de verdade na loja.`)) return;
