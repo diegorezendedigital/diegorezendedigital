@@ -9,7 +9,7 @@ import CriarTT, { type AbaTT } from "./CriarTT";
 import ListaPromocoes from "./ListaPromocoes";
 import NovaPromocao from "./NovaPromocao";
 import RoboTT from "./RoboTT";
-import { AVISO_PERMISSAO, faltaPermissao, msgErro, TIPOS, type Atividade, type Sku } from "./util";
+import { AVISO_PERMISSAO, CONFIG_MARGEM_PADRAO, faltaPermissao, msgErro, TIPOS, type Atividade, type ConfigMargem, type Sku } from "./util";
 
 type Loja = { shop_id: string; shop_name: string | null; store_name?: string | null };
 type Lista = { atividades: Atividade[]; contagem: { ativas: number; encerradas: number }; erros: Record<string, string>; amostra: Record<string, unknown> | null };
@@ -211,6 +211,24 @@ export default function PromocoesTikTokPage() {
       return novo;
     });
   };
+  // Configuração da margem por origem (comissão do afiliado e ROAS), salva neste navegador por loja
+  const [cfgMargem, setCfgMargem] = useState<ConfigMargem>(CONFIG_MARGEM_PADRAO);
+  useEffect(() => {
+    try {
+      const salvo = JSON.parse(localStorage.getItem(`promo-margem:${loja}`) || "null");
+      setCfgMargem(salvo ? { ...CONFIG_MARGEM_PADRAO, ...salvo } : CONFIG_MARGEM_PADRAO);
+    } catch {
+      setCfgMargem(CONFIG_MARGEM_PADRAO);
+    }
+  }, [loja]);
+  const mudarCfgMargem = (c: ConfigMargem) => {
+    setCfgMargem(c);
+    try {
+      localStorage.setItem(`promo-margem:${loja}`, JSON.stringify(c));
+    } catch {
+      /* ignora */
+    }
+  };
   // Famílias: as cópias feitas com Duplicar pertencem à oferta de origem. O vínculo fica salvo neste navegador; as cópias antigas são achadas pelo título (original + " · dd-mm hh\hmm")
   const [familias, setFamilias] = useState<Record<string, string>>({});
   useEffect(() => {
@@ -260,6 +278,9 @@ export default function PromocoesTikTokPage() {
       marcar={marcar}
       familias={familias}
       vincularFamilia={vincularFamilia}
+      origemAba={origem}
+      cfgMargem={cfgMargem}
+      mudarCfgMargem={mudarCfgMargem}
     />
   );
 

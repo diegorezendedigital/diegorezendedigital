@@ -3,7 +3,7 @@
 import { Fragment, useEffect, useState } from "react";
 import { apiFetch } from "@/lib/supabase/client";
 import { brl } from "@/lib/types";
-import { COMISSAO_AFILIADO, dataHora, msgErro, ORIGENS, restante, TIPOS, viva, type Atividade, type Detalhe } from "./util";
+import { dataHora, msgErro, ORIGENS, restante, TIPOS, viva, type Atividade, type ConfigMargem, type Detalhe, type OrigemMargem } from "./util";
 
 const STATUS: Record<string, [string, string]> = {
   ONGOING: ["Acontecendo", "bg-emerald-50 text-emerald-700"],
@@ -46,6 +46,9 @@ export default function ListaPromocoes({
   marcar,
   familias,
   vincularFamilia,
+  origemAba,
+  cfgMargem,
+  mudarCfgMargem,
   aviso: avisoPai,
 }: {
   loja: string;
@@ -55,6 +58,9 @@ export default function ListaPromocoes({
   nomes: Map<string, string>;
   destacarFim?: boolean; // mostra quem encerra nas próximas 24 h e o botão de duplicar em lote
   aoMudar: () => void; // recarrega a lista depois de criar/encerrar
+  origemAba: Atividade["origem"];
+  cfgMargem: ConfigMargem;
+  mudarCfgMargem: (c: ConfigMargem) => void;
   familias: Record<string, string>; // cópia -> oferta de origem (família)
   vincularFamilia: (filhos: string[], raiz: string) => void;
   marcar: (id: string, origem: Atividade["origem"] | "") => void; // marca a origem (loja, afiliado ou LIVE) de uma oferta relâmpago
@@ -107,14 +113,28 @@ export default function ListaPromocoes({
     setDetalhes({});
   }, [loja]);
 
+  const cfgDe = (o: Atividade["origem"]) => cfgMargem[(o === "afiliado" || o === "live" ? o : "relampago") as OrigemMargem];
+  // Muda a configuração (ou a origem da oferta aberta): a margem é recalculada na TikTok/servidor com os novos percentuais
+  const chaveCfg = `${origemAba}:${cfgDe(origemAba).comissao}:${cfgDe(origemAba).ads}`;
+  useEffect(() => {
+    setDetalhes({});
+    if (aberta) void carregarDetalhe(aberta);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chaveCfg]);
+
   async function verProdutos(id: string) {
     if (aberta === id) return setAberta(null);
     setAberta(id);
     const atual = detalhes[id];
     if (atual && atual !== "carregando" && !("erro" in atual)) return;
+    await carregarDetalhe(id);
+  }
+
+  async function carregarDetalhe(id: string) {
     setDetalhes((d) => ({ ...d, [id]: "carregando" }));
     try {
-      const r = await apiFetch<Detalhe>(`/api/tiktok/promocoes/${encodeURIComponent(id)}?shop_id=${loja}`);
+      const c = cfgDe(origemAba);
+      const r = await apiFetch<Detalhe>(`/api/tiktok/promocoes/${encodeURIComponent(id)}?shop_id=${loja}&afiliado=${c.comissao}&ads=${c.ads}`);
       setDetalhes((d) => ({ ...d, [id]: r }));
     } catch (e) {
       setDetalhes((d) => ({ ...d, [id]: { erro: msgErro(e) } }));
@@ -371,6 +391,22 @@ export default function ListaPromocoes({
           {registro.length > 0 && <button type="button" className="btn-ghost" onClick={() => { setRegistro([]); try { localStorage.removeItem("promo-registro"); } catch { /* ignora */ } }}>Limpar registro</button>}
         </div>
       )}
+      {(origemAba === "relampago" || origemAba === "afiliado" || origemAba === "live") && (
+        <div className="card flex flex-wrap items-end gap-4 p-3 text-sm">
+          <div>
+            <b>Margem · {origemAba === "afiliado" ? "Afiliado" : origemAba === "live" ? "LIVE" : "Loja"}</b>
+            <span className="block text-xs text-slate-500">Custos extras descontados da margem dos produtos desta aba (% do preço na promoção)</span>
+          </div>
+          <label className="text-xs text-slate-600">
+            Comissão do afiliado (%)
+            <input type="number" min={0} max={60} step={0.5} className="input mt-1 block !w-28" value={cfgDe(origemAba).comissao} onChange={(e) => mudarCfgMargem({ ...cfgMargem, [origemAba]: { ...cfgDe(origemAba), comissao: Math.min(60, Math.max(0, Number(e.target.value) || 0)) } })} />
+          </label>
+          <label className="text-xs text-slate-600">
+            Anúncio / ROAS (%)
+            <input type="number" min={0} max={60} step={0.5} className="input mt-1 block !w-28" value={cfgDe(origemAba).ads} onChange={(e) => mudarCfgMargem({ ...cfgMargem, [origemAba]: { ...cfgDe(origemAba), ads: Math.min(60, Math.max(0, Number(e.target.value) || 0)) } })} />
+          </label>
+        </div>
+      )}
       {destacarFim && (
         <div className="flex flex-wrap items-center gap-3 text-sm">
           <span className="text-slate-600">
@@ -472,18 +508,13 @@ export default function ListaPromocoes({
                                   <span className="text-slate-500">Nenhum produto nesta promoção.</span>
                                 ) : (
                                   (() => {
-                                    const afil = a.origem === "afiliado";
-                                    const temMargem = d.itens.some((i) => i.margem != null);
+                                                                        const temMargem = d.itens.some((i) => i.margem != null);
                                     return (
                                       <>
                                         {d.erro_itens && <p className="text-xs text-amber-700">Não consegui ler SKU, nome e margem: {d.erro_itens}</p>}
-                                        {afil && <p className="text-xs text-slate-600">Margem já com a comissão de {COMISSAO_AFILIADO}% do afiliado e ROAS 0 (sem gasto com anúncio).</p>}
-                                        {!afil && a.tipo === "FLASHSALE" && (
-                                          <p className="text-xs text-amber-700">
-                                            Esta oferta está marcada como {a.origem === "live" ? "LIVE" : "da loja"}: a margem abaixo NÃO desconta a comissão de {COMISSAO_AFILIADO}% do afiliado.{" "}
-                                            <button type="button" className="font-medium underline" onClick={() => marcar(a.id, "afiliado")}>Marcar como Afiliado e descontar {COMISSAO_AFILIADO}%</button>
-                                          </p>
-                                        )}
+                                        <p className="text-xs text-slate-600">
+                                          Margem com {cfgDe(a.origem).comissao}% de comissão do afiliado e {cfgDe(a.origem).ads}% de anúncio (ROAS), conforme a configuração de {a.origem === "afiliado" ? "Afiliado" : a.origem === "live" ? "LIVE" : "Loja"} no topo da lista.
+                                        </p>
                                         {!temMargem && !d.erro_itens && <p className="text-xs text-slate-500">Sem custo no armazém para estes SKUs: cadastre o custo (ou vincule por SKU em Anúncios) para ver a margem.</p>}
                                         <table className="w-full text-sm">
                                           <thead>
@@ -492,8 +523,8 @@ export default function ListaPromocoes({
                                           <tbody>
                                             {d.itens.slice(0, 200).map((i) => {
                                               const nome = i.nome || nomes.get(i.id) || nomes.get(i.produto_id) || "";
-                                              const margem = afil ? i.margem_afiliado : i.margem;
-                                              const lucro = afil ? i.lucro_afiliado : i.lucro;
+                                              const margem = i.margem;
+                                              const lucro = i.lucro;
                                               return (
                                                 <Fragment key={`${i.produto_id}-${i.id}`}>
                                                 <tr className="border-t border-slate-200">
@@ -515,7 +546,7 @@ export default function ListaPromocoes({
                                                   <td className={`td text-right ${lucro != null && lucro < 0 ? "text-red-700" : ""}`}>{lucro != null ? brl(lucro) : "—"}</td>
                                                   <td className={`td text-right font-medium ${margem != null && margem < 0 ? "text-red-700" : ""}`}>
                                                     {margem != null ? `${margem.toFixed(1).replace(".", ",")}%` : "sem custo"}
-                                                    {(afil ? i.calculo_afiliado : i.calculo) && (
+                                                    {i.calculo && (
                                                       <button type="button" className="ml-2 text-xs font-normal text-indigo-600 underline" onClick={() => setCalcAberto(calcAberto === `${a.id}-${i.id}` ? null : `${a.id}-${i.id}`)}>
                                                         {calcAberto === `${a.id}-${i.id}` ? "fechar" : "cálculo"}
                                                       </button>
@@ -523,7 +554,7 @@ export default function ListaPromocoes({
                                                   </td>
                                                 </tr>
                                                 {calcAberto === `${a.id}-${i.id}` && (() => {
-                                                  const c = afil ? i.calculo_afiliado : i.calculo;
+                                                  const c = i.calculo;
                                                   if (!c) return null;
                                                   const pc = (v: number) => `${((v / c.preco) * 100).toFixed(1).replace(".", ",")}%`;
                                                   return (
@@ -534,7 +565,8 @@ export default function ListaPromocoes({
                                                             <tr><td className="py-0.5">Preço na promoção</td><td className="py-0.5 text-right">{brl(c.preco)}</td><td className="py-0.5 text-right text-slate-400">100%</td></tr>
                                                             <tr><td className="py-0.5">− Custo do produto (armazém)</td><td className="py-0.5 text-right">{brl(c.custo)}</td><td className="py-0.5 text-right text-slate-400">{pc(c.custo)}</td></tr>
                                                             <tr><td className="py-0.5">− Taxa TikTok ({c.taxa_pct.toFixed(2).replace(".", ",")}% + {brl(c.taxa_fixa)} fixos)</td><td className="py-0.5 text-right">{brl(c.taxa_tiktok)}</td><td className="py-0.5 text-right text-slate-400">{pc(c.taxa_tiktok)}</td></tr>
-                                                            {c.afiliado_pct > 0 && <tr><td className="py-0.5">− Comissão do afiliado ({c.afiliado_pct}% do preço, ROAS 0)</td><td className="py-0.5 text-right">{brl(c.afiliado)}</td><td className="py-0.5 text-right text-slate-400">{pc(c.afiliado)}</td></tr>}
+                                                            {c.afiliado_pct > 0 && <tr><td className="py-0.5">− Comissão do afiliado ({c.afiliado_pct}% do preço)</td><td className="py-0.5 text-right">{brl(c.afiliado)}</td><td className="py-0.5 text-right text-slate-400">{pc(c.afiliado)}</td></tr>}
+                                                            {c.ads_pct > 0 && <tr><td className="py-0.5">− Anúncio / ROAS ({c.ads_pct}% do preço)</td><td className="py-0.5 text-right">{brl(c.ads)}</td><td className="py-0.5 text-right text-slate-400">{pc(c.ads)}</td></tr>}
                                                             <tr><td className="py-0.5">− Frete pago por você</td><td className="py-0.5 text-right">{brl(c.frete)}</td><td className="py-0.5 text-right text-slate-400">{pc(c.frete)}</td></tr>
                                                             <tr><td className="py-0.5">− Impostos ({c.regime})</td><td className="py-0.5 text-right">{brl(c.impostos)}</td><td className="py-0.5 text-right text-slate-400">{pc(c.impostos)}</td></tr>
                                                             <tr className="border-t border-slate-300 font-semibold"><td className="py-1">= Lucro por unidade</td><td className="py-1 text-right">{brl(c.lucro)}</td><td className="py-1 text-right">{c.margem.toFixed(1).replace(".", ",")}%</td></tr>

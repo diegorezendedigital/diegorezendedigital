@@ -18,13 +18,19 @@ export type Origem = "loja" | "relampago" | "afiliado" | "live";
 export type Atividade = { id: string; titulo: string; tipo: string; status: string; nivel: string; inicio: number; fim: number; criada: number; origem: Origem; extra?: Record<string, unknown> };
 export type Item = {
   id: string; produto_id: string; nivel: "produto" | "sku"; preco: number | null; desconto: string | null; limite: number | null; limite_por_cliente: number | null;
-  sku?: string; nome?: string; imagem?: string; custo?: number | null; lucro?: number | null; margem?: number | null; lucro_afiliado?: number | null; margem_afiliado?: number | null; calculo?: Calculo | null; calculo_afiliado?: Calculo | null;
+  sku?: string; nome?: string; imagem?: string; custo?: number | null; lucro?: number | null; margem?: number | null; calculo?: Calculo | null;
 };
-export type Calculo = { preco: number; custo: number; taxa_pct: number; taxa_fixa: number; taxa_tiktok: number; afiliado_pct: number; afiliado: number; frete: number; impostos: number; regime: string; lucro: number; margem: number };
+export type Calculo = { preco: number; custo: number; taxa_pct: number; taxa_fixa: number; taxa_tiktok: number; afiliado_pct: number; afiliado: number; ads_pct: number; ads: number; frete: number; impostos: number; regime: string; lucro: number; margem: number };
 export type Detalhe = Atividade & { itens: Item[]; amostra: Record<string, unknown> | null; bruto?: Record<string, unknown>; erro_itens?: string };
 
-// Comissão do afiliado considerada na margem das ofertas relâmpago de afiliado (ROAS 0: sem gasto com anúncio)
-export const COMISSAO_AFILIADO = 8;
+// Configuração da margem por origem da oferta relâmpago: comissão do afiliado e gasto com anúncio (ROAS), em % do preço
+export type OrigemMargem = "relampago" | "afiliado" | "live";
+export type ConfigMargem = Record<OrigemMargem, { comissao: number; ads: number }>;
+export const CONFIG_MARGEM_PADRAO: ConfigMargem = {
+  relampago: { comissao: 0, ads: 0 },
+  afiliado: { comissao: 8, ads: 0 },
+  live: { comissao: 0, ads: 0 },
+};
 
 export const ORIGENS: Record<Origem, string> = { loja: "Preço base da loja", relampago: "Oferta relâmpago da loja", afiliado: "Oferta do afiliado", live: "Oferta de LIVE" };
 

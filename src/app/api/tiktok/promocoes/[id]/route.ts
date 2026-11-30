@@ -14,7 +14,9 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
     const semAcesso = exigirAba(user, ["promo_tiktok"]);
     if (semAcesso) return semAcesso;
   }
-  const shopId = new URL(req.url).searchParams.get("shop_id") ?? "";
+  const q = new URL(req.url).searchParams;
+  const shopId = q.get("shop_id") ?? "";
+  const pct = (k: string) => Math.min(60, Math.max(0, Number(q.get(k)) || 0));
   if (!shopId) return NextResponse.json({ error: "Informe a loja" }, { status: 400 });
   const ac = await tokenTikTok(user.id, shopId);
   if (!ac) return NextResponse.json({ error: "Conecte sua loja da TikTok Shop primeiro (Integrações)" }, { status: 400 });
@@ -23,7 +25,7 @@ export async function GET(req: Request, { params }: { params: { id: string } }) 
     let itens = d.itens as unknown[];
     let erroItens = "";
     try {
-      itens = await enriquecerItensTT(ac, user.id, shopId, d.itens);
+      itens = await enriquecerItensTT(ac, user.id, shopId, d.itens, pct("afiliado"), pct("ads"));
     } catch (e) {
       erroItens = e instanceof Error ? e.message : String(e);
     }
