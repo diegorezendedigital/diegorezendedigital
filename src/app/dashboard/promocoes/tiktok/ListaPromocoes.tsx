@@ -346,9 +346,6 @@ export default function ListaPromocoes({
                           {a.tipo && TIPOS[a.tipo] && (
                             <button className="btn-ghost ml-1" disabled={ocupada === a.id || lote} onClick={() => duplicar(a)}>{ocupada === a.id ? "Aguarde…" : "Duplicar"}</button>
                           )}
-                          {a.tipo && TIPOS[a.tipo] && viva(a.status) && (
-                            <button className="btn-ghost ml-1" disabled={ocupada === a.id || lote} title="Agenda as próximas edições, cada uma começando quando a anterior termina" onClick={() => repetir(a)}>Repetir</button>
-                          )}
                           {viva(a.status) && (
                             <button className="btn-ghost ml-1 text-red-700" disabled={ocupada === a.id || lote} onClick={() => encerrar(a)}>Encerrar</button>
                           )}
