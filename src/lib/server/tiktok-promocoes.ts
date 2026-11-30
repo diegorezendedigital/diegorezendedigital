@@ -527,7 +527,7 @@ export async function encerrarPromocaoTT(ac: Acesso, id: string): Promise<void> 
 // Cria a promoção (por variação) e coloca os SKUs aprovados. Promoção que ficou sem nenhum produto é encerrada.
 export async function criarPromocaoTT(
   ac: Acesso,
-  o: { titulo: string; tipo: TipoPromo; inicio: number; fim: number; estrito?: boolean },
+  o: { titulo: string; tipo: TipoPromo; inicio: number; fim: number; estrito?: boolean; exato?: boolean },
   itens: ItemPlano[]
 ): Promise<{ activity_id: string; enviados: number; erros: string[]; recusados: string[]; fim_real: number }> {
   // Nome repetido (17029004): promoções encerradas também seguem ocupando o nome. Na colisão, acrescenta um código curto aleatório
@@ -557,6 +557,7 @@ export async function criarPromocaoTT(
       break;
     } catch (e) {
       const m = String((e as Error).message);
+      if (m.includes("17029001") && o.exato) throw new Error(`A TikTok recusou o período pedido (${Math.round(total / 86400)} dias, ${tituloBrasilia(o.inicio)} até ${tituloBrasilia(o.fim)}). Nada foi criado. Resposta da TikTok: ${m}`);
       if (m.includes("17029001") && di < duracoes.length - 1) {
         di++;
         n--; // mesmo nome, outra duração
@@ -638,7 +639,7 @@ export async function duplicarPromocaoTT(
   storeId: string,
   shopId: string,
   atividadeId: string,
-  o: { inicio?: number; criar: boolean; dias?: number; ajustar?: string[]; estrito?: boolean; cobrirSeg?: number; fimAlvo?: number }
+  o: { inicio?: number; criar: boolean; dias?: number; ajustar?: string[]; estrito?: boolean; cobrirSeg?: number; fimAlvo?: number; exato?: boolean }
 ): Promise<CopiaPromo> {
   const d = await detalheAtividadeTT(ac, atividadeId);
   if (!ehTipoPromo(d.tipo)) throw new Error(`Este tipo de promoção (${d.tipo || "desconhecido"}) ainda não dá para duplicar por aqui.`);
@@ -725,7 +726,7 @@ export async function duplicarPromocaoTT(
   };
   if (!o.criar) return base;
   if (!entram) throw new Error("Nenhum produto passou na margem mínima (ou todos já estão em outra promoção): nada foi criado.");
-  const c = await criarPromocaoTT(ac, { titulo, tipo, inicio, fim, estrito: o.estrito }, plano);
+  const c = await criarPromocaoTT(ac, { titulo, tipo, inicio, fim, estrito: o.estrito, exato: o.exato }, plano);
   return { ...base, fim: c.fim_real, criada: { id: c.activity_id, itens: c.enviados, erros: c.erros, recusados: c.recusados } };
 }
 
@@ -743,7 +744,8 @@ export async function repetirPromocaoTT(
   ajustar: string[] = [],
   inicioInicial?: number,
   alvoFimInicial?: number,
-  cobrirDias?: number
+  cobrirDias?: number,
+  exato?: boolean
 ): Promise<RepeticaoPromo> {
   const criadas: RepeticaoPromo["criadas"] = [];
   let inicio: number | undefined = inicioInicial;
@@ -754,7 +756,7 @@ export async function repetirPromocaoTT(
   const maximo = cobrindo ? 12 : Math.min(7, Math.max(1, vezes));
   for (let i = 0; i < maximo; i++) {
     try {
-      const c = await duplicarPromocaoTT(ac, storeId, shopId, atividadeId, { inicio, criar: true, dias: cobrindo ? undefined : dias, ajustar, estrito: true, fimAlvo: alvoFim, cobrirSeg: !alvoFim && totalSeg ? totalSeg : undefined });
+      const c = await duplicarPromocaoTT(ac, storeId, shopId, atividadeId, { inicio, criar: true, dias: cobrindo ? undefined : dias, ajustar, estrito: true, exato, fimAlvo: alvoFim, cobrirSeg: !alvoFim && totalSeg ? totalSeg : undefined });
       if (!c.criada) return { criadas, parou: "A TikTok não confirmou a criação." };
       if (!alvoFim && totalSeg) alvoFim = c.inicio + totalSeg;
       if (c.criada.recusados?.length && ajustar.includes("*")) {

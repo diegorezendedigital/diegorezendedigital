@@ -146,10 +146,10 @@ export default function ListaPromocoes({
       }
       if (a.tipo === "FLASHSALE") {
         const ini = dataHora(c.inicio);
-        const fim14 = dataHora(c.inicio + 14 * 86400 - 60);
-        if (!confirm(`Duplicar “${a.titulo}” com os MESMOS valores praticados (sem recalcular margem)?\n\n${c.entram} ${c.entram === 1 ? "SKU entra" : "SKUs entram"}.\nComeça 1 minuto depois do fim da oferta atual: ${ini}.\nFica no ar por 14 dias, até ${fim14}.\nTodos os SKUs entram com R$ 0,01 a menos que o valor praticado (a TikTok exige preço menor que o menor dos últimos 30 dias).\n\nSe a TikTok não aceitar 14 dias de uma vez, o app emenda edições seguidas até cobrir o período.`)) return;
+        const fim14 = dataHora(c.inicio + 12 * 86400 - 60);
+        if (!confirm(`Duplicar “${a.titulo}” com os MESMOS valores praticados (sem recalcular margem)?\n\n${c.entram} ${c.entram === 1 ? "SKU entra" : "SKUs entram"}.\nComeça 1 minuto depois do fim da oferta atual: ${ini}.\nFica no ar por 12 dias, de uma vez só, até ${fim14}.\nTodos os SKUs entram com R$ 0,01 a menos que o valor praticado (a TikTok exige preço menor que o menor dos últimos 30 dias).\n\nSe a TikTok não aceitar os 12 dias, nada é criado e o Registro mostra o motivo.`)) return;
         setOcupada("");
-        await rodarRepetir(a, 1, 14, ["*"], undefined, undefined, 14);
+        await rodarRepetir(a, 1, 12, ["*"], undefined, undefined, undefined, true);
         return;
       }
       if (!confirm(`Duplicar “${a.titulo}” como “${c.titulo}”?\n\n${resumoCopia(c)}\n\nO preço dos produtos muda de verdade na loja.`)) return;
@@ -195,11 +195,11 @@ export default function ListaPromocoes({
   }
 
   type RespRepetir = { criadas: { titulo: string; inicio: number; fim: number; itens: number; erros?: string[] }[]; parou: string; ajuste?: { skus: string[]; inicio: number; alvoFim?: number; restantes: number } };
-  async function rodarRepetir(a: Atividade, vezes: number, dias: number, ajustar: string[], inicio: number | undefined, alvoFim?: number, cobrirDias?: number) {
+  async function rodarRepetir(a: Atividade, vezes: number, dias: number, ajustar: string[], inicio: number | undefined, alvoFim?: number, cobrirDias?: number, exato?: boolean) {
     setOcupada(a.id);
     iniciarProg(`Duplicando “${a.titulo}”`);
     try {
-      const r = await apiFetch<RespRepetir>("/api/tiktok/promocoes", { method: "POST", body: JSON.stringify({ acao: "repetir", shop_id: loja, id: a.id, vezes, dias, confirmar: true, ...(ajustar.length ? { ajustar } : {}), ...(inicio ? { inicio } : {}), ...(alvoFim ? { alvo_fim: alvoFim } : {}), ...(cobrirDias ? { cobrir_dias: cobrirDias } : {}) }) });
+      const r = await apiFetch<RespRepetir>("/api/tiktok/promocoes", { method: "POST", body: JSON.stringify({ acao: "repetir", shop_id: loja, id: a.id, vezes, dias, confirmar: true, ...(ajustar.length ? { ajustar } : {}), ...(inicio ? { inicio } : {}), ...(alvoFim ? { alvo_fim: alvoFim } : {}), ...(cobrirDias ? { cobrir_dias: cobrirDias } : {}), ...(exato ? { exato: true } : {}) }) });
       const ultima = r.criadas[r.criadas.length - 1];
       const det = r.criadas.map((x) => `• ${dataHora(x.inicio)} → ${dataHora(x.fim)}: ${x.itens} SKUs${x.erros?.length ? ` (recusados: ${x.erros.join("; ")})` : ""}`).join("\n");
       aviso(`Repetir “${a.titulo}”: ${r.criadas.length} ${r.criadas.length === 1 ? "edição agendada" : "edições agendadas"}${cobrirDias || alvoFim ? "" : ` de ${vezes}`}${ultima ? `, até ${dataHora(ultima.fim)}` : ""}.${det ? `\n${det}` : ""}${r.parou ? `\nParou: ${r.parou}` : ""}`, !r.criadas.length || !!r.parou);
