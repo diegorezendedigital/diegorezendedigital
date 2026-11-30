@@ -211,6 +211,29 @@ export default function PromocoesTikTokPage() {
       return novo;
     });
   };
+  // Famílias: as cópias feitas com Duplicar pertencem à oferta de origem. O vínculo fica salvo neste navegador; as cópias antigas são achadas pelo título (original + " · dd-mm hh\hmm")
+  const [familias, setFamilias] = useState<Record<string, string>>({});
+  useEffect(() => {
+    try {
+      setFamilias(JSON.parse(localStorage.getItem(`promo-familia:${loja}`) || "{}"));
+    } catch {
+      setFamilias({});
+    }
+  }, [loja]);
+  const vincularFamilia = (filhos: string[], raiz: string) => {
+    setFamilias((f) => {
+      const novo = { ...f };
+      filhos.forEach((id) => {
+        if (id !== raiz) novo[id] = raiz;
+      });
+      try {
+        localStorage.setItem(`promo-familia:${loja}`, JSON.stringify(novo));
+      } catch {
+        /* ignora */
+      }
+      return novo;
+    });
+  };
   const errosLista = Object.entries(lista?.erros ?? {});
   const atividadesEf = (lista?.atividades ?? []).map((x) => (x.tipo === "FLASHSALE" && marcas[x.id] ? { ...x, origem: marcas[x.id] } : x));
   const doTipo = (o: Atividade["origem"]) => atividadesEf.filter((x) => x.origem === o);
@@ -235,6 +258,8 @@ export default function PromocoesTikTokPage() {
       aviso={avisar}
       aoMudar={carregar}
       marcar={marcar}
+      familias={familias}
+      vincularFamilia={vincularFamilia}
     />
   );
 

@@ -44,6 +44,8 @@ export default function ListaPromocoes({
   destacarFim,
   aoMudar,
   marcar,
+  familias,
+  vincularFamilia,
   aviso: avisoPai,
 }: {
   loja: string;
@@ -53,6 +55,8 @@ export default function ListaPromocoes({
   nomes: Map<string, string>;
   destacarFim?: boolean; // mostra quem encerra nas próximas 24 h e o botão de duplicar em lote
   aoMudar: () => void; // recarrega a lista depois de criar/encerrar
+  familias: Record<string, string>; // cópia -> oferta de origem (família)
+  vincularFamilia: (filhos: string[], raiz: string) => void;
   marcar: (id: string, origem: Atividade["origem"] | "") => void; // marca a origem (loja, afiliado ou LIVE) de uma oferta relâmpago
   aviso: (mensagem: string, erro?: boolean) => void;
 }) {
@@ -204,6 +208,7 @@ export default function ListaPromocoes({
     try {
       const r = await apiFetch<RespRepetir>("/api/tiktok/promocoes", { method: "POST", body: JSON.stringify({ acao: "repetir", shop_id: loja, id: a.id, vezes, dias, confirmar: true, ...(ajustar.length ? { ajustar } : {}), ...(inicio ? { inicio } : {}), ...(alvoFim ? { alvo_fim: alvoFim } : {}), ...(cobrirDias ? { cobrir_dias: cobrirDias } : {}), ...(exato ? { exato: true } : {}) }) });
       if (a.origem === "afiliado" || a.origem === "live") r.criadas.forEach((x) => x.id && marcar(x.id, a.origem));
+      vincularFamilia(r.criadas.map((x) => x.id ?? "").filter(Boolean), familias[a.id] ?? a.id);
       const ultima = r.criadas[r.criadas.length - 1];
       const det = r.criadas.map((x) => `• ${dataHora(x.inicio)} → ${dataHora(x.fim)}: ${x.itens} SKUs${x.erros?.length ? ` (recusados: ${x.erros.join("; ")})` : ""}`).join("\n");
       aviso(`Repetir “${a.titulo}”: ${r.criadas.length} ${r.criadas.length === 1 ? "edição agendada" : "edições agendadas"}${cobrirDias || alvoFim ? "" : ` de ${vezes}`}${ultima ? `, até ${dataHora(ultima.fim)}` : ""}.${det ? `\n${det}` : ""}${r.parou ? `\nParou: ${r.parou}` : ""}`, !r.criadas.length || !!r.parou);
@@ -306,6 +311,31 @@ export default function ListaPromocoes({
     </div>
   );
 
+  // Família: a oferta de origem e, logo abaixo, as cópias dela (vínculo salvo ao duplicar; as antigas são reconhecidas pelo título)
+  const SUFIXO_COPIA = / · \d\d-\d\d \d\dh\d\d.*$/;
+  const raizDe = (a: Atividade): string | null => {
+    if (familias[a.id]) return familias[a.id];
+    if (!SUFIXO_COPIA.test(a.titulo)) return null;
+    const base = a.titulo.replace(SUFIXO_COPIA, "").trim();
+    if (base.length < 10) return null;
+    const pai = atividades.filter((p) => p.id !== a.id && !SUFIXO_COPIA.test(p.titulo) && p.titulo.startsWith(base) && p.inicio < a.inicio).sort((x, y) => x.inicio - y.inicio)[0];
+    return pai?.id ?? null;
+  };
+  const ids = new Set(atividades.map((x) => x.id));
+  const filhosDe = new Map<string, Atividade[]>();
+  const soltas: Atividade[] = [];
+  atividades.forEach((a) => {
+    const r = raizDe(a);
+    if (r && r !== a.id && ids.has(r)) filhosDe.set(r, [...(filhosDe.get(r) ?? []), a]);
+    else soltas.push(a);
+  });
+  const ordenadas: { a: Atividade; copia: boolean; filhos: Atividade[]; deFora: boolean }[] = [];
+  soltas.forEach((a) => {
+    const fs = (filhosDe.get(a.id) ?? []).sort((x, y) => x.inicio - y.inicio);
+    ordenadas.push({ a, copia: false, filhos: fs, deFora: !!familias[a.id] && !ids.has(familias[a.id]) });
+    fs.forEach((f) => ordenadas.push({ a: f, copia: true, filhos: [], deFora: false }));
+  });
+
   return (
     <div className="space-y-3">
       {modalRepetir}
@@ -366,15 +396,23 @@ export default function ListaPromocoes({
             </thead>
             <tbody>
               {atividades.length ? (
-                atividades.map((a) => {
+                ordenadas.map(({ a, copia, filhos, deFora }) => {
                   const d = detalhes[a.id];
                   const falta = /^ONGOING/i.test(a.status) ? restante(a.fim, agora) : "";
                   const logo = destacarFim && a.fim > agora && a.fim - agora <= ENCERRA_EM && /^ONGOING/i.test(a.status);
                   return (
                     <Fragment key={a.id}>
-                      <tr className={`border-t border-slate-100 ${logo ? "bg-amber-50/60" : ""}`}>
-                        <td className="td font-medium">
+                      <tr className={`border-t border-slate-100 ${logo ? "bg-amber-50/60" : copia ? "bg-indigo-50/30" : ""}`}>
+                        <td className={`td font-medium ${copia ? "pl-8" : ""}`}>
+                          {copia && <span className="mr-1 text-slate-400">↳</span>}
                           {a.titulo || a.id}
+                          {filhos.length > 0 && (
+                            <span className="mt-0.5 block text-xs font-normal text-indigo-700">
+                              Família: esta oferta + {filhos.length} {filhos.length === 1 ? "cópia" : "cópias"} · {dataHora(a.inicio)} até {dataHora(Math.max(a.fim, ...filhos.map((f) => f.fim)))}
+                            </span>
+                          )}
+                          {copia && <span className="block text-xs font-normal text-indigo-700">Cópia da oferta acima</span>}
+                          {deFora && <span className="block text-xs font-normal text-indigo-700">Cópia de uma oferta de origem que não está nesta lista (veja em Encerradas)</span>}
                           <span className="block text-xs font-normal text-slate-500">{ORIGENS[a.origem]}</span>
                           {a.tipo === "FLASHSALE" && (
                             <label className="mt-1 block text-xs font-normal text-slate-500">
