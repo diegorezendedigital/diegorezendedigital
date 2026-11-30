@@ -605,6 +605,34 @@ export type CopiaPromo = {
   criada?: { id: string; itens: number; erros: string[]; recusados?: string[] };
 };
 
+// Menor preço por unidade em que cada SKU vendeu nos últimos 30 dias (pedidos importados, já com o desconto do vendedor).
+// A TikTok só aceita oferta relâmpago com preço menor que o menor dos últimos 30 dias.
+export async function menorPreco30TT(storeId: string, skuIds: string[]): Promise<Map<string, number>> {
+  const admin = supabaseAdmin();
+  const menor = new Map<string, number>();
+  const desde = new Date(Date.now() - 30 * 86400_000).toISOString();
+  const porListing = new Map<string, string>();
+  for (let i = 0; i < skuIds.length; i += 100) {
+    const { data } = await admin.from("listings").select("id, external_id").eq("store_id", storeId).eq("marketplace_id", MARKETPLACE_TT).in("external_id", skuIds.slice(i, i + 100));
+    (data ?? []).forEach((l) => porListing.set(l.id as string, l.external_id as string));
+  }
+  const listings = Array.from(porListing.keys());
+  for (let i = 0; i < listings.length; i += 100) {
+    for (let de = 0; de < 20000; de += 1000) {
+      const { data } = await admin.from("sales").select("listing_id, sale_price, quantity").in("listing_id", listings.slice(i, i + 100)).gte("sold_at", desde).order("id").range(de, de + 999);
+      for (const v of (data ?? []) as { listing_id: string; sale_price: number; quantity: number }[]) {
+        const unit = Number(v.sale_price) / Math.max(Number(v.quantity) || 1, 1);
+        const sku = porListing.get(v.listing_id);
+        if (!sku || !(unit > 0)) continue;
+        const m = menor.get(sku);
+        if (m === undefined || unit < m) menor.set(sku, unit);
+      }
+      if (!data || data.length < 1000) break;
+    }
+  }
+  return menor;
+}
+
 export async function duplicarPromocaoTT(
   ac: Acesso,
   storeId: string,
@@ -647,6 +675,9 @@ export async function duplicarPromocaoTT(
     aviso = `Não deu para conferir se os produtos já estão em outra promoção (${textoErro(e)}). A TikTok vai recusar o que estiver.`;
   }
 
+  // "*" = repetir R$ 0,01 abaixo do menor preço dos últimos 30 dias de cada SKU (e nunca acima do valor praticado na oferta original)
+  const menor30 = o.ajustar?.includes("*") ? await menorPreco30TT(storeId, lidos.skus.map((x) => x.sku_id)).catch(() => new Map<string, number>()) : new Map<string, number>();
+
   const plano = lidos.skus.map((s): ItemPlano => {
     const { base, produto } = baseDoSku(s, ctx);
     const minimo = margemMinimaDoSku(produto);
@@ -666,7 +697,10 @@ export async function duplicarPromocaoTT(
       if (src.preco == null || !(src.preco > 0)) return fora("a promoção original não tinha preço legível");
       precoPromo = arredonda(src.preco);
       // Combinado com o usuário: R$ 0,01 a menos nos SKUs que a TikTok recusou por não serem menores que o menor preço de 30 dias
-      if (o.ajustar?.includes("*") || o.ajustar?.includes(s.sku_id)) precoPromo = arredonda(precoPromo - 0.01);
+      if (o.ajustar?.includes("*")) {
+        const m30 = menor30.get(s.sku_id);
+        precoPromo = arredonda(Math.min(precoPromo, m30 ?? precoPromo) - 0.01);
+      } else if (o.ajustar?.includes(s.sku_id)) precoPromo = arredonda(precoPromo - 0.01);
     }
     const margem = base ? margemNoPreco(base, precoPromo) : null;
     const desconto = s.preco > 0 ? Math.round((1 - precoPromo / s.preco) * 1000) / 10 : 0;

@@ -82,6 +82,9 @@ export default function AnunciosPage() {
   const [mps, setMps] = useState<Marketplace[]>([]);
   const [contas, setContas] = useState<ContaML[]>([]);
   const [lojasShopee, setLojasShopee] = useState<{ shop_id: string; shop_name: string | null; store_name?: string | null }[]>([]);
+  const [lojasTT, setLojasTT] = useState<{ shop_id: string; shop_name: string | null; store_name?: string | null }[]>([]);
+  // Importar anúncios: escolhe o marketplace e as lojas/contas
+  const [modalImp, setModalImp] = useState<{ mp: "mercado_livre" | "tiktok_shop" | "shopee"; sel: string[] } | null>(null);
   const [filtro, setFiltro] = useState<Filtro>("todos");
   const [mpAtivo, setMpAtivo] = useState("mercado_livre");
   const [mapa, setMapa] = useState<"todos" | "nao" | "sim">("todos");
@@ -148,6 +151,11 @@ export default function AnunciosPage() {
       setLojasShopee((await apiFetch<{ accounts: { shop_id: string; shop_name: string | null; store_name?: string | null }[] }>("/api/shopee/accounts")).accounts ?? []);
     } catch {
       /* sem lojas da Shopee */
+    }
+    try {
+      setLojasTT((await apiFetch<{ accounts: { shop_id: string; shop_name: string | null; store_name?: string | null }[] }>("/api/tiktok/accounts")).accounts ?? []);
+    } catch {
+      /* sem lojas da TikTok Shop */
     }
   }, []);
 
@@ -275,7 +283,61 @@ export default function AnunciosPage() {
     }
   }
 
-  async function importarShopee() {
+  async function importarTikTok(escolhidas: string[]) {
+    setErro("");
+    setAviso("");
+    if (lojasTT.length === 0) {
+      setErro("Conecte uma loja da TikTok Shop em Integrações primeiro.");
+      return;
+    }
+    setImportando(true);
+    let criados = 0;
+    let atualizados = 0;
+    try {
+      for (const loja of lojasTT.filter((x) => escolhidas.includes(x.shop_id))) {
+        const nome = loja.store_name || loja.shop_name || loja.shop_id;
+        let lidos = 0;
+        let cursor = "";
+        for (;;) {
+          const r: { created: number; updated: number; processed: number; total: number; cursor: string; has_more: boolean } = await apiFetch("/api/tiktok/anuncios", { method: "POST", body: JSON.stringify({ shop_id: loja.shop_id, cursor }) });
+          criados += r.created;
+          atualizados += r.updated;
+          lidos += r.processed;
+          cursor = r.cursor;
+          setProgresso(`${nome} (TikTok Shop): ${lidos} anúncios lidos…`);
+          if (!r.has_more) break;
+        }
+      }
+      setAviso(`${criados} anúncios novos e ${atualizados} atualizados da TikTok Shop. Anúncios com SKU igual ao de um produto do armazém já vieram ligados a ele.`);
+      await carregar();
+    } catch (e) {
+      setErro(mensagemErro(e));
+    } finally {
+      setImportando(false);
+      setProgresso("");
+    }
+  }
+
+  const opcoesImp = (mp: "mercado_livre" | "tiktok_shop" | "shopee") =>
+    mp === "mercado_livre"
+      ? contas.map((c) => ({ id: c.ml_user_id, nome: c.nickname ?? c.ml_user_id }))
+      : mp === "shopee"
+      ? lojasShopee.map((l) => ({ id: l.shop_id, nome: l.store_name || l.shop_name || l.shop_id }))
+      : lojasTT.map((l) => ({ id: l.shop_id, nome: l.store_name || l.shop_name || l.shop_id }));
+  const abrirImportar = () => {
+    const mp = (["mercado_livre", "tiktok_shop", "shopee"] as const).find((x) => x === mpAtivo) ?? "mercado_livre";
+    setModalImp({ mp, sel: opcoesImp(mp).map((o) => o.id) });
+  };
+  async function confirmarImportar() {
+    if (!modalImp || modalImp.sel.length === 0) return;
+    const { mp, sel } = modalImp;
+    setModalImp(null);
+    if (mp === "mercado_livre") await importar(sel);
+    else if (mp === "shopee") await importarShopee(sel);
+    else await importarTikTok(sel);
+  }
+
+  async function importarShopee(escolhidas?: string[]) {
     setErro("");
     setAviso("");
     if (lojasShopee.length === 0) {
@@ -286,7 +348,7 @@ export default function AnunciosPage() {
     let criados = 0;
     let atualizados = 0;
     try {
-      for (const loja of lojasShopee) {
+      for (const loja of lojasShopee.filter((x) => !escolhidas || escolhidas.includes(x.shop_id))) {
         const nome = loja.store_name || loja.shop_name || loja.shop_id;
         let lidos = 0;
         for (const status of ["NORMAL", "UNLIST"]) {
@@ -318,7 +380,7 @@ export default function AnunciosPage() {
     }
   }
 
-  async function importar() {
+  async function importar(escolhidas?: string[]) {
     setErro("");
     setAviso("");
     if (contas.length === 0) {
@@ -330,7 +392,7 @@ export default function AnunciosPage() {
     let atualizados = 0;
     try {
       // Todos os anúncios (ativos, pausados e em revisão) de cada conta, 300 por chamada.
-      for (const conta of contas) {
+      for (const conta of contas.filter((x) => !escolhidas || escolhidas.includes(x.ml_user_id))) {
         let lidos = 0;
         for (const status of ["active", "paused", "under_review"]) {
           let scroll: string | null = null;
@@ -420,6 +482,41 @@ export default function AnunciosPage() {
 
   return (
     <div className="space-y-5">
+      {modalImp && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => setModalImp(null)}>
+          <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
+            <h3 className="text-base font-semibold">Importar anúncios</h3>
+            <p className="mt-1 text-sm text-slate-600">Escolha o marketplace e as lojas. A importação só lê os anúncios, não altera nada no marketplace.</p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {([["mercado_livre", "Mercado Livre"], ["tiktok_shop", "TikTok Shop"], ["shopee", "Shopee"]] as const).map(([id, nome]) => (
+                <button key={id} type="button" className={modalImp.mp === id ? "btn" : "btn-ghost"} onClick={() => setModalImp({ mp: id, sel: opcoesImp(id).map((o) => o.id) })}>{nome}</button>
+              ))}
+            </div>
+            <div className="mt-3 space-y-1 text-sm">
+              {opcoesImp(modalImp.mp).length === 0 ? (
+                <p className="text-slate-500">Nenhuma loja conectada neste marketplace. Conecte em Integrações.</p>
+              ) : (
+                <>
+                  <label className="flex items-center gap-2 font-medium">
+                    <input type="checkbox" checked={modalImp.sel.length === opcoesImp(modalImp.mp).length} onChange={(e) => setModalImp({ ...modalImp, sel: e.target.checked ? opcoesImp(modalImp.mp).map((o) => o.id) : [] })} />
+                    Todas as lojas
+                  </label>
+                  {opcoesImp(modalImp.mp).map((o) => (
+                    <label key={o.id} className="flex items-center gap-2">
+                      <input type="checkbox" checked={modalImp.sel.includes(o.id)} onChange={(e) => setModalImp({ ...modalImp, sel: e.target.checked ? [...modalImp.sel, o.id] : modalImp.sel.filter((x) => x !== o.id) })} />
+                      {o.nome}
+                    </label>
+                  ))}
+                </>
+              )}
+            </div>
+            <div className="mt-5 flex justify-end gap-2">
+              <button type="button" className="btn-ghost" onClick={() => setModalImp(null)}>Cancelar</button>
+              <button type="button" className="btn" disabled={modalImp.sel.length === 0} onClick={confirmarImportar}>Importar ({modalImp.sel.length})</button>
+            </div>
+          </div>
+        </div>
+      )}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="page-title">Anúncios Marketplace</h1>
@@ -440,8 +537,8 @@ export default function AnunciosPage() {
           <button className="btn-ghost" onClick={rodarAutomaticos} disabled={trabalhando || importando}>
             Rodar preço automático ({totalAuto})
           </button>
-          <button className="btn" onClick={mpAtivo === "shopee" ? importarShopee : importar} disabled={importando}>
-            {importando ? "Importando…" : mpAtivo === "shopee" ? "Importar da Shopee" : "Importar do Mercado Livre"}
+          <button className="btn" onClick={abrirImportar} disabled={importando}>
+            {importando ? "Importando…" : "Importar anúncios do Marketplace"}
           </button>
         </div>
       </div>
