@@ -159,6 +159,8 @@ export type ItemEnriquecidoTT = ItemAtividadeTT & {
   margem: number | null; // % sobre o preço
   lucro_afiliado: number | null; // mesmo cálculo com a comissão do afiliado (8%)
   margem_afiliado: number | null;
+  calculo: CalculoMargem | null;
+  calculo_afiliado: CalculoMargem | null;
 };
 
 // Cada item da oferta com SKU, nome, foto e a margem de lucro no preço da promoção (custo do armazém, taxas da TikTok e imposto da empresa)
@@ -174,13 +176,13 @@ export async function enriquecerItensTT(ac: Acesso, storeId: string, shopId: str
   return itens.map((i) => {
     const s = porId.get(i.id) ?? porId.get(i.produto_id);
     const nome = s ? [s.titulo, s.variacao].filter(Boolean).join(" · ") : "";
-    const vazio = { sku: s?.seller_sku ?? "", nome, imagem: s?.imagem ?? "", custo: null, lucro: null, margem: null, lucro_afiliado: null, margem_afiliado: null };
+    const vazio = { sku: s?.seller_sku ?? "", nome, imagem: s?.imagem ?? "", custo: null, lucro: null, margem: null, lucro_afiliado: null, margem_afiliado: null, calculo: null, calculo_afiliado: null };
     if (!s || i.preco == null || i.preco <= 0) return { ...i, ...vazio };
     const { base } = baseDoSku(s, ctx);
     if (!base) return { ...i, ...vazio };
     const normal = lucroNoPreco(base, i.preco);
     const afil = lucroNoPreco(base, i.preco, COMISSAO_AFILIADO_PCT);
-    return { ...i, ...vazio, custo: base.custo, lucro: normal.lucro, margem: normal.margem, lucro_afiliado: afil.lucro, margem_afiliado: afil.margem };
+    return { ...i, ...vazio, custo: base.custo, lucro: normal.lucro, margem: normal.margem, lucro_afiliado: afil.lucro, margem_afiliado: afil.margem, calculo: normal.calculo, calculo_afiliado: afil.calculo };
   });
 }
 
@@ -326,10 +328,32 @@ export const margemNoPreco = (base: EntradaPreco, preco: number): number => calc
 
 // Comissão do afiliado numa oferta relâmpago com criador (fixa em 8% do preço) e ROAS 0 (sem gasto com anúncio, então não há custo extra de publicidade)
 export const COMISSAO_AFILIADO_PCT = 8;
-export function lucroNoPreco(base: EntradaPreco, preco: number, afiliadoPct = 0): { lucro: number; margem: number } {
+export type CalculoMargem = {
+  preco: number;
+  custo: number;
+  taxa_pct: number; // % da TikTok (faixa de preço + frete grátis)
+  taxa_fixa: number; // R$ fixos da TikTok
+  taxa_tiktok: number; // R$ total da TikTok
+  afiliado_pct: number;
+  afiliado: number; // R$ de comissão do afiliado
+  frete: number;
+  impostos: number; // R$ (imposto sobre a venda, líquido de créditos e IR quando Lucro Real)
+  regime: string;
+  lucro: number;
+  margem: number;
+};
+export function lucroNoPreco(base: EntradaPreco, preco: number, afiliadoPct = 0): { lucro: number; margem: number; calculo: CalculoMargem } {
   const e = entradaNoPreco(base, preco);
   const r = calcularLucro(preco, { ...e, feePct: e.feePct + afiliadoPct });
-  return { lucro: r.lucro, margem: r.margem };
+  const afiliado = (preco * afiliadoPct) / 100;
+  const taxa_tiktok = r.taxaMarketplace - afiliado;
+  const emp = base.empresa;
+  const regime = !emp ? "sem empresa (sem imposto)" : emp.regime === "simples" ? `Simples Nacional ${Number(emp.simples_aliquota) || 0}%` : "Lucro Real (ICMS/PIS/COFINS − créditos, mais IRPJ/CSLL)";
+  return {
+    lucro: r.lucro,
+    margem: r.margem,
+    calculo: { preco, custo: base.custo, taxa_pct: e.feePct, taxa_fixa: e.feeFixo, taxa_tiktok, afiliado_pct: afiliadoPct, afiliado, frete: base.frete, impostos: r.impostos, regime, lucro: r.lucro, margem: r.margem },
+  };
 }
 
 // Menor preço que ainda entrega a margem desejada, conferindo faixa por faixa de taxa da TikTok.

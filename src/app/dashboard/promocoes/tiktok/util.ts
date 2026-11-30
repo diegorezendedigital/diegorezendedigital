@@ -18,8 +18,9 @@ export type Origem = "loja" | "relampago" | "afiliado" | "live";
 export type Atividade = { id: string; titulo: string; tipo: string; status: string; nivel: string; inicio: number; fim: number; criada: number; origem: Origem; extra?: Record<string, unknown> };
 export type Item = {
   id: string; produto_id: string; nivel: "produto" | "sku"; preco: number | null; desconto: string | null; limite: number | null; limite_por_cliente: number | null;
-  sku?: string; nome?: string; imagem?: string; custo?: number | null; lucro?: number | null; margem?: number | null; lucro_afiliado?: number | null; margem_afiliado?: number | null;
+  sku?: string; nome?: string; imagem?: string; custo?: number | null; lucro?: number | null; margem?: number | null; lucro_afiliado?: number | null; margem_afiliado?: number | null; calculo?: Calculo | null; calculo_afiliado?: Calculo | null;
 };
+export type Calculo = { preco: number; custo: number; taxa_pct: number; taxa_fixa: number; taxa_tiktok: number; afiliado_pct: number; afiliado: number; frete: number; impostos: number; regime: string; lucro: number; margem: number };
 export type Detalhe = Atividade & { itens: Item[]; amostra: Record<string, unknown> | null; bruto?: Record<string, unknown>; erro_itens?: string };
 
 // Comissão do afiliado considerada na margem das ofertas relâmpago de afiliado (ROAS 0: sem gasto com anúncio)

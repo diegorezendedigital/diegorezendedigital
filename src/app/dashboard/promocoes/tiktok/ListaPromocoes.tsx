@@ -60,6 +60,7 @@ export default function ListaPromocoes({
   const [detalhes, setDetalhes] = useState<Record<string, Detalhe | { erro: string } | "carregando">>({});
   const [ocupada, setOcupada] = useState("");
   const [lote, setLote] = useState(false);
+  const [calcAberto, setCalcAberto] = useState<string | null>(null);
 
   // Registro das ações (fica salvo neste navegador) para conferir se deu certo ou não
   type Registro = { t: number; ok: boolean; msg: string };
@@ -450,7 +451,8 @@ export default function ListaPromocoes({
                                               const margem = afil ? i.margem_afiliado : i.margem;
                                               const lucro = afil ? i.lucro_afiliado : i.lucro;
                                               return (
-                                                <tr key={`${i.produto_id}-${i.id}`} className="border-t border-slate-200">
+                                                <Fragment key={`${i.produto_id}-${i.id}`}>
+                                                <tr className="border-t border-slate-200">
                                                   <td className="td whitespace-normal">
                                                     <div className="flex items-center gap-2">
                                                       {i.imagem ? (
@@ -467,8 +469,39 @@ export default function ListaPromocoes({
                                                   <td className="td text-right">{i.limite ?? "sem limite"}</td>
                                                   <td className="td text-right">{i.limite_por_cliente ?? "sem limite"}</td>
                                                   <td className={`td text-right ${lucro != null && lucro < 0 ? "text-red-700" : ""}`}>{lucro != null ? brl(lucro) : "—"}</td>
-                                                  <td className={`td text-right font-medium ${margem != null && margem < 0 ? "text-red-700" : ""}`}>{margem != null ? `${margem.toFixed(1).replace(".", ",")}%` : "sem custo"}</td>
+                                                  <td className={`td text-right font-medium ${margem != null && margem < 0 ? "text-red-700" : ""}`}>
+                                                    {margem != null ? `${margem.toFixed(1).replace(".", ",")}%` : "sem custo"}
+                                                    {(afil ? i.calculo_afiliado : i.calculo) && (
+                                                      <button type="button" className="ml-2 text-xs font-normal text-indigo-600 underline" onClick={() => setCalcAberto(calcAberto === `${a.id}-${i.id}` ? null : `${a.id}-${i.id}`)}>
+                                                        {calcAberto === `${a.id}-${i.id}` ? "fechar" : "cálculo"}
+                                                      </button>
+                                                    )}
+                                                  </td>
                                                 </tr>
+                                                {calcAberto === `${a.id}-${i.id}` && (() => {
+                                                  const c = afil ? i.calculo_afiliado : i.calculo;
+                                                  if (!c) return null;
+                                                  const pc = (v: number) => `${((v / c.preco) * 100).toFixed(1).replace(".", ",")}%`;
+                                                  return (
+                                                    <tr className="bg-white">
+                                                      <td className="td" colSpan={7}>
+                                                        <table className="ml-auto w-full max-w-xl text-xs">
+                                                          <tbody>
+                                                            <tr><td className="py-0.5">Preço na promoção</td><td className="py-0.5 text-right">{brl(c.preco)}</td><td className="py-0.5 text-right text-slate-400">100%</td></tr>
+                                                            <tr><td className="py-0.5">− Custo do produto (armazém)</td><td className="py-0.5 text-right">{brl(c.custo)}</td><td className="py-0.5 text-right text-slate-400">{pc(c.custo)}</td></tr>
+                                                            <tr><td className="py-0.5">− Taxa TikTok ({c.taxa_pct.toFixed(2).replace(".", ",")}% + {brl(c.taxa_fixa)} fixos)</td><td className="py-0.5 text-right">{brl(c.taxa_tiktok)}</td><td className="py-0.5 text-right text-slate-400">{pc(c.taxa_tiktok)}</td></tr>
+                                                            {c.afiliado_pct > 0 && <tr><td className="py-0.5">− Comissão do afiliado ({c.afiliado_pct}% do preço, ROAS 0)</td><td className="py-0.5 text-right">{brl(c.afiliado)}</td><td className="py-0.5 text-right text-slate-400">{pc(c.afiliado)}</td></tr>}
+                                                            <tr><td className="py-0.5">− Frete pago por você</td><td className="py-0.5 text-right">{brl(c.frete)}</td><td className="py-0.5 text-right text-slate-400">{pc(c.frete)}</td></tr>
+                                                            <tr><td className="py-0.5">− Impostos ({c.regime})</td><td className="py-0.5 text-right">{brl(c.impostos)}</td><td className="py-0.5 text-right text-slate-400">{pc(c.impostos)}</td></tr>
+                                                            <tr className="border-t border-slate-300 font-semibold"><td className="py-1">= Lucro por unidade</td><td className="py-1 text-right">{brl(c.lucro)}</td><td className="py-1 text-right">{c.margem.toFixed(1).replace(".", ",")}%</td></tr>
+                                                            <tr><td colSpan={3} className="pt-1 text-slate-500">Margem = lucro ÷ preço na promoção.</td></tr>
+                                                          </tbody>
+                                                        </table>
+                                                      </td>
+                                                    </tr>
+                                                  );
+                                                })()}
+                                                </Fragment>
                                               );
                                             })}
                                           </tbody>
