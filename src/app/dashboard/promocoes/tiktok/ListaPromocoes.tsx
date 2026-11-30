@@ -63,6 +63,20 @@ export default function ListaPromocoes({
   type Registro = { t: number; ok: boolean; msg: string };
   const [registro, setRegistro] = useState<Registro[]>([]);
   const [verRegistro, setVerRegistro] = useState(false);
+
+  // Barra de progresso: a TikTok não informa o andamento, então a barra é uma estimativa por tempo (sobe e desacelera) e fecha em 100% ao terminar
+  const [prog, setProg] = useState<{ titulo: string; t0: number; fim: boolean } | null>(null);
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    if (!prog || prog.fim) return;
+    const id = setInterval(() => setTick((n) => n + 1), 400);
+    return () => clearInterval(id);
+  }, [prog]);
+  const iniciarProg = (titulo: string) => setProg({ titulo, t0: Date.now(), fim: false });
+  const terminarProg = () => {
+    setProg((p) => (p ? { ...p, fim: true } : p));
+    setTimeout(() => setProg(null), 1200);
+  };
   useEffect(() => {
     try {
       setRegistro(JSON.parse(localStorage.getItem("promo-registro") || "[]"));
@@ -139,7 +153,9 @@ export default function ListaPromocoes({
         return;
       }
       if (!confirm(`Duplicar “${a.titulo}” como “${c.titulo}”?\n\n${resumoCopia(c)}\n\nO preço dos produtos muda de verdade na loja.`)) return;
+      iniciarProg(`Duplicando “${a.titulo}”`);
       const r = await chamar(a.id, true, c.inicio);
+      terminarProg();
       const falhas = r.criada?.erros.length ? ` A TikTok recusou: ${r.criada.erros.join("; ")}` : "";
       aviso(`“${r.titulo}” criada com ${r.criada?.itens ?? 0} ${(r.criada?.itens ?? 0) === 1 ? "SKU" : "SKUs"}, de ${dataHora(r.inicio)} até ${dataHora(r.fim)}.${falhas}`);
       aoMudar();
@@ -181,12 +197,14 @@ export default function ListaPromocoes({
   type RespRepetir = { criadas: { titulo: string; inicio: number; fim: number; itens: number; erros?: string[] }[]; parou: string; ajuste?: { skus: string[]; inicio: number; alvoFim?: number; restantes: number } };
   async function rodarRepetir(a: Atividade, vezes: number, dias: number, ajustar: string[], inicio: number | undefined, alvoFim?: number, cobrirDias?: number) {
     setOcupada(a.id);
+    iniciarProg(`Duplicando “${a.titulo}”`);
     try {
       const r = await apiFetch<RespRepetir>("/api/tiktok/promocoes", { method: "POST", body: JSON.stringify({ acao: "repetir", shop_id: loja, id: a.id, vezes, dias, confirmar: true, ...(ajustar.length ? { ajustar } : {}), ...(inicio ? { inicio } : {}), ...(alvoFim ? { alvo_fim: alvoFim } : {}), ...(cobrirDias ? { cobrir_dias: cobrirDias } : {}) }) });
       const ultima = r.criadas[r.criadas.length - 1];
       const det = r.criadas.map((x) => `• ${dataHora(x.inicio)} → ${dataHora(x.fim)}: ${x.itens} SKUs${x.erros?.length ? ` (recusados: ${x.erros.join("; ")})` : ""}`).join("\n");
       aviso(`Repetir “${a.titulo}”: ${r.criadas.length} ${r.criadas.length === 1 ? "edição agendada" : "edições agendadas"}${cobrirDias || alvoFim ? "" : ` de ${vezes}`}${ultima ? `, até ${dataHora(ultima.fim)}` : ""}.${det ? `\n${det}` : ""}${r.parou ? `\nParou: ${r.parou}` : ""}`, !r.criadas.length || !!r.parou);
       aoMudar();
+      terminarProg();
       if (r.ajuste) {
         const n = r.ajuste.skus.length;
         if (confirm(`A TikTok só aceita oferta relâmpago com preço menor que o menor preço dos últimos 30 dias.\n\n${n} ${n === 1 ? "SKU precisa" : "SKUs precisam"} de R$ 0,01 a menos (a margem mínima continua valendo).\n\nA edição NÃO foi criada pela metade. Diminuir R$ 0,01 nesses SKUs e criar ${r.ajuste.restantes} ${r.ajuste.restantes === 1 ? "edição" : "edições"} com todos os itens?`)) {
@@ -198,6 +216,7 @@ export default function ListaPromocoes({
     } catch (e) {
       aviso(msgErro(e), true);
     } finally {
+      terminarProg();
       setOcupada("");
     }
   }
@@ -286,6 +305,23 @@ export default function ListaPromocoes({
   return (
     <div className="space-y-3">
       {modalRepetir}
+      {prog && (() => {
+        const seg = (Date.now() - prog.t0) / 1000;
+        const pct = prog.fim ? 100 : Math.min(92, Math.round(92 * (1 - Math.exp(-seg / 25))));
+        const etapa = prog.fim ? "Concluído" : seg < 5 ? "Lendo a oferta e os produtos" : seg < 15 ? "Criando a promoção na TikTok" : seg < 40 ? "Adicionando os produtos" : "Conferindo com a TikTok (pode levar até 1 minuto)";
+        return (
+          <div className="card p-3 text-sm" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+            <div className="flex items-center justify-between gap-3">
+              <b>{prog.titulo}</b>
+              <span className="text-slate-500">{etapa} · {Math.floor(seg)} s</span>
+            </div>
+            <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-slate-100">
+              <div className="h-full rounded-full bg-violet-600 transition-all duration-500" style={{ width: `${pct}%` }} />
+            </div>
+            <div className="mt-1 text-right text-xs text-slate-500">{pct}% (estimativa)</div>
+          </div>
+        );
+      })()}
       <div className="flex justify-end gap-2">
         <button type="button" className="btn-ghost" onClick={() => setVerRegistro((v) => !v)}>{verRegistro ? "Fechar registro" : `Registro (${registro.length})`}</button>
         <button type="button" className="btn-ghost" onClick={aoMudar}>Atualizar lista</button>
