@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiFetch, supabase } from "@/lib/supabase/client";
 import { Company, ContaML, Listing, Marketplace, Product, brl, campo, mensagemErro, num, pct } from "@/lib/types";
 import { analisarAnuncio } from "@/lib/anuncio";
@@ -84,7 +84,27 @@ export default function AnunciosPage() {
   const [lojasShopee, setLojasShopee] = useState<{ shop_id: string; shop_name: string | null; store_name?: string | null }[]>([]);
   const [lojasTT, setLojasTT] = useState<{ shop_id: string; shop_name: string | null; store_name?: string | null }[]>([]);
   // Importar anúncios: escolhe o marketplace e as lojas/contas
-  const [modalImp, setModalImp] = useState<{ mp: "mercado_livre" | "tiktok_shop" | "shopee"; sel: string[] } | null>(null);
+  const [modalImp, setModalImp] = useState<{ acao: "importar" | "vincular"; mp: "mercado_livre" | "tiktok_shop" | "shopee"; sel: string[] } | null>(null);
+  // Barra de progresso única para toda operação longa desta tela
+  const [barra, setBarra] = useState<{ texto: string; pct: number } | null>(null);
+  const tickRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const realRef = useRef(false);
+  const iniciarBarra = (texto: string) => {
+    realRef.current = false;
+    if (tickRef.current) clearInterval(tickRef.current);
+    setBarra({ texto, pct: 2 });
+    tickRef.current = setInterval(() => setBarra((b) => (b && !realRef.current ? { ...b, pct: b.pct + (92 - b.pct) * 0.05 } : b)), 500);
+  };
+  const atualizarBarra = (texto: string, pct: number) => {
+    realRef.current = true;
+    setBarra({ texto, pct: Math.max(2, Math.min(99, pct)) });
+  };
+  const fecharBarra = () => {
+    if (tickRef.current) clearInterval(tickRef.current);
+    tickRef.current = null;
+    setBarra((b) => (b ? { ...b, pct: 100 } : b));
+    setTimeout(() => setBarra(null), 800);
+  };
   const [filtro, setFiltro] = useState<Filtro>("todos");
   const [mpAtivo, setMpAtivo] = useState("mercado_livre");
   const [mapa, setMapa] = useState<"todos" | "nao" | "sim">("todos");
@@ -220,29 +240,47 @@ export default function AnunciosPage() {
   const nomeMpAtivo = mps.find((m) => m.id === mpAtivo)?.name ?? "marketplace";
 
   /* ---------- Importação do Mercado Livre ---------- */
-  async function vincularPorSku() {
+  async function vincularPorSku(mp: "mercado_livre" | "tiktok_shop" | "shopee", lojas: string[]) {
     setErro("");
     setAviso("");
     setTrabalhando(true);
+    const nomeMp = { mercado_livre: "Mercado Livre", tiktok_shop: "TikTok Shop", shopee: "Shopee" }[mp];
+    const nomes = opcoesImp(mp).filter((o) => lojas.includes(o.id));
+    iniciarBarra(`Vinculando por SKU (${nomeMp})…`);
+    const t = { vinculados: 0, jaLigados: 0, semProduto: 0, semSku: 0, duplicados: 0, semAcesso: 0, parcial: false, faltando: [] as string[] };
     try {
-      const r = await apiFetch<{ analisados: number; jaLigados: number; vinculados: number; semSku: number; semProduto: number; duplicados: number; parcial: boolean; semAcesso: number; skusSemProduto: string[] }>("/api/ml/vincular-sku", {
-        method: "POST",
-        body: JSON.stringify({}),
-      });
+      for (let i = 0; i < nomes.length; i++) {
+        const o = nomes[i];
+        atualizarBarra(`${nomeMp} · ${o.nome} (${i + 1} de ${nomes.length})…`, (i / nomes.length) * 100 + 3);
+        const r = await apiFetch<{ analisados: number; jaLigados: number; vinculados: number; semSku: number; semProduto: number; duplicados: number; parcial: boolean; semAcesso: number; skusSemProduto: string[] }>("/api/ml/vincular-sku", {
+          method: "POST",
+          body: JSON.stringify({ marketplace: mp, lojas: [o.id] }),
+        });
+        t.vinculados += r.vinculados;
+        t.jaLigados += r.jaLigados;
+        t.semProduto += r.semProduto;
+        t.semSku += r.semSku;
+        t.duplicados += r.duplicados;
+        t.semAcesso += r.semAcesso;
+        t.parcial = t.parcial || r.parcial;
+        t.faltando.push(...r.skusSemProduto);
+        atualizarBarra(`${nomeMp} · ${o.nome} concluída`, ((i + 1) / nomes.length) * 100);
+      }
       setAviso(
-        `${r.vinculados} anúncios ligados ao produto de mesmo SKU. ${r.jaLigados} já estavam ligados` +
-          (r.semProduto > 0 ? `, ${r.semProduto} têm SKU sem produto igual no armazém (ex.: ${r.skusSemProduto.slice(0, 5).join(", ")})` : "") +
-          (r.semSku > 0 ? `, ${r.semSku} estão sem SKU no Mercado Livre` : "") +
-          (r.duplicados > 0 ? `, ${r.duplicados} com SKU repetido em mais de um produto (não ligados)` : "") +
-          (r.semAcesso > 0 ? `, ${r.semAcesso} de uma conta sem acesso (reconecte em Integrações)` : "") +
+        `${nomeMp}: ${t.vinculados} anúncios ligados ao produto de mesmo SKU. ${t.jaLigados} já estavam ligados` +
+          (t.semProduto > 0 ? `, ${t.semProduto} têm SKU sem produto igual no armazém (ex.: ${t.faltando.slice(0, 5).join(", ")})` : "") +
+          (t.semSku > 0 ? `, ${t.semSku} estão sem SKU no marketplace` : "") +
+          (t.duplicados > 0 ? `, ${t.duplicados} com SKU repetido em mais de um produto (não ligados)` : "") +
+          (t.semAcesso > 0 ? `, ${t.semAcesso} de uma conta sem acesso (reconecte em Integrações)` : "") +
           "." +
-          (r.parcial ? " A rodada foi parcial; clique de novo para continuar." : "")
+          (t.parcial ? " A rodada foi parcial; clique de novo para continuar." : "")
       );
       await carregar();
     } catch (e) {
       setErro(mensagemErro(e));
     } finally {
       setTrabalhando(false);
+      fecharBarra();
     }
   }
 
@@ -250,6 +288,7 @@ export default function AnunciosPage() {
     setErro("");
     setAviso("");
     setTrabalhando(true);
+    iniciarBarra("Puxando frete do Mercado Livre…");
     try {
       const r = await apiFetch<{ atualizados: number; semDados: number; gratisParaComprador: number; total: number }>("/api/ml/frete", {
         method: "POST",
@@ -264,6 +303,7 @@ export default function AnunciosPage() {
       setErro(mensagemErro(e));
     } finally {
       setTrabalhando(false);
+      fecharBarra();
     }
   }
 
@@ -291,6 +331,7 @@ export default function AnunciosPage() {
       return;
     }
     setImportando(true);
+    iniciarBarra("Importando anúncios do TikTok Shop…");
     let criados = 0;
     let atualizados = 0;
     try {
@@ -305,6 +346,7 @@ export default function AnunciosPage() {
           lidos += r.processed;
           cursor = r.cursor;
           setProgresso(`${nome} (TikTok Shop): ${lidos} anúncios lidos…`);
+          atualizarBarra(`${nome} (TikTok Shop): ${lidos} de ${r.total || lidos} anúncios lidos`, r.total ? (lidos / r.total) * 100 : 50);
           if (!r.has_more) break;
         }
       }
@@ -314,6 +356,7 @@ export default function AnunciosPage() {
       setErro(mensagemErro(e));
     } finally {
       setImportando(false);
+      fecharBarra();
       setProgresso("");
     }
   }
@@ -324,15 +367,17 @@ export default function AnunciosPage() {
       : mp === "shopee"
       ? lojasShopee.map((l) => ({ id: l.shop_id, nome: l.store_name || l.shop_name || l.shop_id }))
       : lojasTT.map((l) => ({ id: l.shop_id, nome: l.store_name || l.shop_name || l.shop_id }));
-  const abrirImportar = () => {
+  const abrirModal = (acao: "importar" | "vincular") => {
     const mp = (["mercado_livre", "tiktok_shop", "shopee"] as const).find((x) => x === mpAtivo) ?? "mercado_livre";
-    setModalImp({ mp, sel: opcoesImp(mp).map((o) => o.id) });
+    setModalImp({ acao, mp, sel: opcoesImp(mp).map((o) => o.id) });
   };
+  const abrirImportar = () => abrirModal("importar");
   async function confirmarImportar() {
     if (!modalImp || modalImp.sel.length === 0) return;
-    const { mp, sel } = modalImp;
+    const { mp, sel, acao } = modalImp;
     setModalImp(null);
-    if (mp === "mercado_livre") await importar(sel);
+    if (acao === "vincular") await vincularPorSku(mp, sel);
+    else if (mp === "mercado_livre") await importar(sel);
     else if (mp === "shopee") await importarShopee(sel);
     else await importarTikTok(sel);
   }
@@ -345,6 +390,7 @@ export default function AnunciosPage() {
       return;
     }
     setImportando(true);
+    iniciarBarra("Importando anúncios do Shopee…");
     let criados = 0;
     let atualizados = 0;
     try {
@@ -366,6 +412,7 @@ export default function AnunciosPage() {
             lidos += r.processed;
             offset = r.next_offset;
             setProgresso(`${nome} (Shopee): ${lidos} anúncios lidos…`);
+            atualizarBarra(`${nome} (Shopee): ${lidos} anúncios lidos`, status === "NORMAL" && r.total ? (lidos / r.total) * 100 : 95);
             if (!r.has_more) break;
           }
         }
@@ -376,6 +423,7 @@ export default function AnunciosPage() {
       setErro(mensagemErro(e));
     } finally {
       setImportando(false);
+      fecharBarra();
       setProgresso("");
     }
   }
@@ -388,6 +436,7 @@ export default function AnunciosPage() {
       return;
     }
     setImportando(true);
+    iniciarBarra("Importando anúncios do Mercado Livre…");
     let criados = 0;
     let atualizados = 0;
     try {
@@ -412,6 +461,7 @@ export default function AnunciosPage() {
             lidos += r.processed;
             scroll = r.scroll_id;
             setProgresso(`${conta.nickname ?? conta.ml_user_id} (${status}): ${lidos} anúncios lidos…`);
+            atualizarBarra(`${conta.nickname ?? conta.ml_user_id} (${status}): ${lidos} anúncios lidos`, status === "active" && r.total ? (lidos / r.total) * 100 : 95);
             if (!r.has_more) break;
           }
         }
@@ -422,6 +472,7 @@ export default function AnunciosPage() {
       setErro(mensagemErro(e));
     } finally {
       setImportando(false);
+      fecharBarra();
       setProgresso("");
     }
   }
@@ -445,9 +496,11 @@ export default function AnunciosPage() {
     setAviso("");
     setTrabalhando(true);
     setResultados([]);
+    iniciarBarra("Reajustando preços…");
     try {
       const todos: Resultado[] = [];
       for (let i = 0; i < ids.length; i += 10) {
+        atualizarBarra(`Reajustando preços… ${Math.min(i, ids.length)} de ${ids.length}`, (i / ids.length) * 100);
         const r = await apiFetch<{ results: Resultado[] }>("/api/ml/reprice", {
           method: "POST",
           body: JSON.stringify({ listing_ids: ids.slice(i, i + 10), apply: aplicar }),
@@ -460,6 +513,7 @@ export default function AnunciosPage() {
       setErro(mensagemErro(e));
     } finally {
       setTrabalhando(false);
+      fecharBarra();
     }
   }
 
@@ -485,11 +539,11 @@ export default function AnunciosPage() {
       {modalImp && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => setModalImp(null)}>
           <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
-            <h3 className="text-base font-semibold">Importar anúncios</h3>
-            <p className="mt-1 text-sm text-slate-600">Escolha o marketplace e as lojas. A importação só lê os anúncios, não altera nada no marketplace.</p>
+            <h3 className="text-base font-semibold">{modalImp.acao === "vincular" ? "Vincular por SKU" : "Importar anúncios"}</h3>
+            <p className="mt-1 text-sm text-slate-600">{modalImp.acao === "vincular" ? "Escolha o marketplace e as lojas. Liga cada anúncio sem produto ao produto do armazém com o mesmo SKU; não altera nada no marketplace." : "Escolha o marketplace e as lojas. A importação só lê os anúncios, não altera nada no marketplace."}</p>
             <div className="mt-3 flex flex-wrap gap-2">
               {([["mercado_livre", "Mercado Livre"], ["tiktok_shop", "TikTok Shop"], ["shopee", "Shopee"]] as const).map(([id, nome]) => (
-                <button key={id} type="button" className={modalImp.mp === id ? "btn" : "btn-ghost"} onClick={() => setModalImp({ mp: id, sel: opcoesImp(id).map((o) => o.id) })}>{nome}</button>
+                <button key={id} type="button" className={modalImp.mp === id ? "btn" : "btn-ghost"} onClick={() => setModalImp({ ...modalImp, mp: id, sel: opcoesImp(id).map((o) => o.id) })}>{nome}</button>
               ))}
             </div>
             <div className="mt-3 space-y-1 text-sm">
@@ -512,8 +566,19 @@ export default function AnunciosPage() {
             </div>
             <div className="mt-5 flex justify-end gap-2">
               <button type="button" className="btn-ghost" onClick={() => setModalImp(null)}>Cancelar</button>
-              <button type="button" className="btn" disabled={modalImp.sel.length === 0} onClick={confirmarImportar}>Importar ({modalImp.sel.length})</button>
+              <button type="button" className="btn" disabled={modalImp.sel.length === 0} onClick={confirmarImportar}>{modalImp.acao === "vincular" ? "Vincular" : "Importar"} ({modalImp.sel.length})</button>
             </div>
+          </div>
+        </div>
+      )}
+      {barra && (
+        <div className="rounded-xl border border-slate-200 bg-white p-3">
+          <div className="mb-1 flex items-center justify-between text-xs text-slate-600">
+            <span>{barra.texto}</span>
+            <span className="font-mono">{Math.round(barra.pct)}%{realRef.current ? "" : " (estimativa)"}</span>
+          </div>
+          <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100">
+            <div className="h-full rounded-full bg-emerald-500 transition-all duration-500" style={{ width: `${barra.pct}%` }} />
           </div>
         </div>
       )}
@@ -525,8 +590,7 @@ export default function AnunciosPage() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {progresso && <span className="font-mono text-xs text-slate-500">{progresso}</span>}
-          <button className="btn-ghost" onClick={vincularPorSku} disabled={trabalhando || importando} title="Liga cada anúncio sem produto ao produto do armazém que tem exatamente o mesmo SKU">
+          <button className="btn-ghost" onClick={() => abrirModal("vincular")} disabled={trabalhando || importando} title="Liga cada anúncio sem produto ao produto do armazém que tem exatamente o mesmo SKU">
             Vincular por SKU
           </button>
           {mpAtivo === "mercado_livre" && (

@@ -17,6 +17,14 @@ export async function POST(req: Request) {
   if (!user) return NextResponse.json({ error: "Não autenticado" }, { status: 401 });
   { const semAcesso = exigirAba(user, ["anuncios", "armazem"]); if (semAcesso) return semAcesso; }
   const inicio = Date.now();
+  let corpoReq: { marketplace?: string; lojas?: string[] } = {};
+  try {
+    corpoReq = await req.json();
+  } catch {
+    corpoReq = {};
+  }
+  const mpId = ["mercado_livre", "tiktok_shop", "shopee"].includes(corpoReq.marketplace ?? "") ? (corpoReq.marketplace as string) : "mercado_livre";
+  const lojasSel = Array.isArray(corpoReq.lojas) ? corpoReq.lojas.map(String) : null;
   try {
     const admin = supabaseAdmin();
     const storeId = user.id;
@@ -27,7 +35,7 @@ export async function POST(req: Request) {
         .from("listings")
         .select("id, external_id, sku, product_id, ml_user_id")
         .eq("store_id", storeId)
-        .eq("marketplace_id", "mercado_livre")
+        .eq("marketplace_id", mpId)
         .order("created_at")
         .range(i, i + 999);
       if (error) throw new Error(error.message);
@@ -35,8 +43,14 @@ export async function POST(req: Request) {
       if ((data ?? []).length < 1000) break;
     }
 
-    // 1) SKU dos anúncios que ainda não têm (só os que precisam: sem produto ligado)
-    const precisam = anuncios.filter((a) => !a.product_id && !(a.sku ?? "").trim());
+    if (lojasSel) {
+      const fica = anuncios.filter((a) => lojasSel.includes(a.ml_user_id ?? ""));
+      anuncios.length = 0;
+      anuncios.push(...fica);
+    }
+
+    // 1) SKU dos anúncios que ainda não têm (só os que precisam: sem produto ligado). Só o Mercado Livre busca o SKU lá; TikTok e Shopee já trazem o SKU na importação.
+    const precisam = mpId !== "mercado_livre" ? [] : anuncios.filter((a) => !a.product_id && !(a.sku ?? "").trim());
     const porConta = new Map<string, Anuncio[]>();
     precisam.forEach((a) => porConta.set(a.ml_user_id ?? "", [...(porConta.get(a.ml_user_id ?? "") ?? []), a]));
     let semAcesso = 0;
