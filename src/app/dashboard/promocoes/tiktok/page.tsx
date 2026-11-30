@@ -189,8 +189,31 @@ export default function PromocoesTikTokPage() {
     [skus]
   );
 
+  // A TikTok não diz se a oferta relâmpago é de afiliado ou de LIVE: a origem que o usuário marca fica salva neste navegador e vale sobre a detectada
+  const [marcas, setMarcas] = useState<Record<string, Atividade["origem"]>>({});
+  useEffect(() => {
+    try {
+      setMarcas(JSON.parse(localStorage.getItem(`promo-origem:${loja}`) || "{}"));
+    } catch {
+      setMarcas({});
+    }
+  }, [loja]);
+  const marcar = (id: string, origem: Atividade["origem"] | "") => {
+    setMarcas((m) => {
+      const novo = { ...m };
+      if (origem) novo[id] = origem;
+      else delete novo[id];
+      try {
+        localStorage.setItem(`promo-origem:${loja}`, JSON.stringify(novo));
+      } catch {
+        /* ignora */
+      }
+      return novo;
+    });
+  };
   const errosLista = Object.entries(lista?.erros ?? {});
-  const doTipo = (o: Atividade["origem"]) => (lista?.atividades ?? []).filter((x) => x.origem === o);
+  const atividadesEf = (lista?.atividades ?? []).map((x) => (x.tipo === "FLASHSALE" && marcas[x.id] ? { ...x, origem: marcas[x.id] } : x));
+  const doTipo = (o: Atividade["origem"]) => atividadesEf.filter((x) => x.origem === o);
   const contagens: Partial<Record<AbaTT, number>> = { loja: doTipo("loja").length, relampago: doTipo("relampago").length, afiliados: doTipo("afiliado").length, live: doTipo("live").length };
   const ordemFim = (l: Atividade[]) => (periodo === "ativas" ? [...l].sort((x, y) => x.fim - y.fim) : l);
   const ehPromocoes = aba === "loja" || aba === "relampago" || aba === "afiliados" || aba === "live";
@@ -211,6 +234,7 @@ export default function PromocoesTikTokPage() {
       destacarFim={destacarFim && periodo === "ativas"}
       aviso={avisar}
       aoMudar={carregar}
+      marcar={marcar}
     />
   );
 
@@ -309,7 +333,7 @@ export default function PromocoesTikTokPage() {
           {aba === "afiliados" && (
             <>
               <p className="max-w-3xl text-sm text-slate-600">Ofertas relâmpago dos afiliados (criadores). Veja quais estão encerrando e duplique a oferta com a trava de margem. Nada roda sozinho: você aperta o botão.</p>
-              {listaDaAba("afiliado", periodo === "ativas" ? "A TikTok ainda não marcou nenhuma oferta como de afiliado nos dados das promoções. Use o botão abaixo para ler as colaborações com criadores." : "Nenhuma oferta de afiliado encerrada.", true)}
+              {listaDaAba("afiliado", periodo === "ativas" ? "A TikTok não informa qual oferta relâmpago é de afiliado. Em Ofertas relâmpago, use “Origem” na linha da oferta e escolha Afiliado: ela passa para esta aba, e a margem dos produtos já desconta a comissão de 8%." : "Nenhuma oferta de afiliado encerrada.", true)}
               <AfiliadosTT key={loja} loja={loja} />
             </>
           )}
@@ -317,7 +341,7 @@ export default function PromocoesTikTokPage() {
           {aba === "live" && (
             <>
               <p className="max-w-3xl text-sm text-slate-600">Ofertas relâmpago de LIVE da loja.</p>
-              {listaDaAba("live", "A TikTok ainda não marcou nenhuma oferta como de LIVE nos dados das promoções. Se a sua oferta de LIVE aparece em Ofertas relâmpago, me avise para eu separar.")}
+              {listaDaAba("live", "A TikTok não informa qual oferta relâmpago é de LIVE. Em Ofertas relâmpago, use “Origem” na linha da oferta e escolha LIVE: ela passa para esta aba (e as cópias feitas com Duplicar herdam a marca).")}
             </>
           )}
 

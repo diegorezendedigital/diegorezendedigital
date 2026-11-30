@@ -3,7 +3,7 @@
 import { Fragment, useEffect, useState } from "react";
 import { apiFetch } from "@/lib/supabase/client";
 import { brl } from "@/lib/types";
-import { dataHora, msgErro, ORIGENS, restante, TIPOS, viva, type Atividade, type Detalhe } from "./util";
+import { COMISSAO_AFILIADO, dataHora, msgErro, ORIGENS, restante, TIPOS, viva, type Atividade, type Detalhe } from "./util";
 
 const STATUS: Record<string, [string, string]> = {
   ONGOING: ["Acontecendo", "bg-emerald-50 text-emerald-700"],
@@ -43,6 +43,7 @@ export default function ListaPromocoes({
   nomes,
   destacarFim,
   aoMudar,
+  marcar,
   aviso: avisoPai,
 }: {
   loja: string;
@@ -52,6 +53,7 @@ export default function ListaPromocoes({
   nomes: Map<string, string>;
   destacarFim?: boolean; // mostra quem encerra nas próximas 24 h e o botão de duplicar em lote
   aoMudar: () => void; // recarrega a lista depois de criar/encerrar
+  marcar: (id: string, origem: Atividade["origem"] | "") => void; // marca a origem (loja, afiliado ou LIVE) de uma oferta relâmpago
   aviso: (mensagem: string, erro?: boolean) => void;
 }) {
   const [aberta, setAberta] = useState<string | null>(null);
@@ -194,12 +196,13 @@ export default function ListaPromocoes({
     await rodarRepetir(a, vezes, dias, [], undefined, undefined, vezes * dias);
   }
 
-  type RespRepetir = { criadas: { titulo: string; inicio: number; fim: number; itens: number; erros?: string[] }[]; parou: string; ajuste?: { skus: string[]; inicio: number; alvoFim?: number; restantes: number } };
+  type RespRepetir = { criadas: { id?: string; titulo: string; inicio: number; fim: number; itens: number; erros?: string[] }[]; parou: string; ajuste?: { skus: string[]; inicio: number; alvoFim?: number; restantes: number } };
   async function rodarRepetir(a: Atividade, vezes: number, dias: number, ajustar: string[], inicio: number | undefined, alvoFim?: number, cobrirDias?: number, exato?: boolean) {
     setOcupada(a.id);
     iniciarProg(`Duplicando “${a.titulo}”`);
     try {
       const r = await apiFetch<RespRepetir>("/api/tiktok/promocoes", { method: "POST", body: JSON.stringify({ acao: "repetir", shop_id: loja, id: a.id, vezes, dias, confirmar: true, ...(ajustar.length ? { ajustar } : {}), ...(inicio ? { inicio } : {}), ...(alvoFim ? { alvo_fim: alvoFim } : {}), ...(cobrirDias ? { cobrir_dias: cobrirDias } : {}), ...(exato ? { exato: true } : {}) }) });
+      if (a.origem === "afiliado" || a.origem === "live") r.criadas.forEach((x) => x.id && marcar(x.id, a.origem));
       const ultima = r.criadas[r.criadas.length - 1];
       const det = r.criadas.map((x) => `• ${dataHora(x.inicio)} → ${dataHora(x.fim)}: ${x.itens} SKUs${x.erros?.length ? ` (recusados: ${x.erros.join("; ")})` : ""}`).join("\n");
       aviso(`Repetir “${a.titulo}”: ${r.criadas.length} ${r.criadas.length === 1 ? "edição agendada" : "edições agendadas"}${cobrirDias || alvoFim ? "" : ` de ${vezes}`}${ultima ? `, até ${dataHora(ultima.fim)}` : ""}.${det ? `\n${det}` : ""}${r.parou ? `\nParou: ${r.parou}` : ""}`, !r.criadas.length || !!r.parou);
@@ -372,6 +375,16 @@ export default function ListaPromocoes({
                         <td className="td font-medium">
                           {a.titulo || a.id}
                           <span className="block text-xs font-normal text-slate-500">{ORIGENS[a.origem]}</span>
+                          {a.tipo === "FLASHSALE" && (
+                            <label className="mt-1 block text-xs font-normal text-slate-500">
+                              Origem:{" "}
+                              <select className="rounded border border-slate-200 bg-white px-1 py-0.5 text-xs" value={a.origem} onChange={(e) => marcar(a.id, e.target.value as Atividade["origem"])}>
+                                <option value="relampago">Loja</option>
+                                <option value="afiliado">Afiliado</option>
+                                <option value="live">LIVE</option>
+                              </select>
+                            </label>
+                          )}
                         </td>
                         <td className="td">{TIPOS[a.tipo] ?? a.tipo}{a.nivel === "VARIATION" ? " · por variação" : ""}</td>
                         <td className="td">{dataHora(a.inicio)}</td>
@@ -419,24 +432,50 @@ export default function ListaPromocoes({
                                 {d.itens.length === 0 ? (
                                   <span className="text-slate-500">Nenhum produto nesta promoção.</span>
                                 ) : (
-                                  <table className="w-full text-sm">
-                                    <thead>
-                                      <tr><th className="th">Produto</th><th className="th text-right">Preço na promoção</th><th className="th text-right">Desconto</th><th className="th text-right">Unidades</th><th className="th text-right">Limite por cliente</th></tr>
-                                    </thead>
-                                    <tbody>
-                                      {d.itens.slice(0, 200).map((i) => (
-                                        <tr key={`${i.produto_id}-${i.id}`} className="border-t border-slate-200">
-                                          <td className="td whitespace-normal">
-                                            {nomes.get(i.id) ?? nomes.get(i.produto_id) ?? <span className="font-mono text-xs text-slate-500">{i.nivel === "sku" ? `SKU ${i.id}` : `Produto ${i.id}`}</span>}
-                                          </td>
-                                          <td className="td text-right">{i.preco != null ? brl(i.preco) : "—"}</td>
-                                          <td className="td text-right">{i.desconto != null ? `${i.desconto}%` : "—"}</td>
-                                          <td className="td text-right">{i.limite ?? "sem limite"}</td>
-                                          <td className="td text-right">{i.limite_por_cliente ?? "sem limite"}</td>
-                                        </tr>
-                                      ))}
-                                    </tbody>
-                                  </table>
+                                  (() => {
+                                    const afil = a.origem === "afiliado";
+                                    const temMargem = d.itens.some((i) => i.margem != null);
+                                    return (
+                                      <>
+                                        {d.erro_itens && <p className="text-xs text-amber-700">Não consegui ler SKU, nome e margem: {d.erro_itens}</p>}
+                                        {afil && <p className="text-xs text-slate-600">Margem já com a comissão de {COMISSAO_AFILIADO}% do afiliado e ROAS 0 (sem gasto com anúncio).</p>}
+                                        {!temMargem && !d.erro_itens && <p className="text-xs text-slate-500">Sem custo no armazém para estes SKUs: cadastre o custo (ou vincule por SKU em Anúncios) para ver a margem.</p>}
+                                        <table className="w-full text-sm">
+                                          <thead>
+                                            <tr><th className="th">Produto</th><th className="th">SKU</th><th className="th text-right">Preço na promoção</th><th className="th text-right">Unidades</th><th className="th text-right">Limite por cliente</th><th className="th text-right">Lucro (R$)</th><th className="th text-right">Margem</th></tr>
+                                          </thead>
+                                          <tbody>
+                                            {d.itens.slice(0, 200).map((i) => {
+                                              const nome = i.nome || nomes.get(i.id) || nomes.get(i.produto_id) || "";
+                                              const margem = afil ? i.margem_afiliado : i.margem;
+                                              const lucro = afil ? i.lucro_afiliado : i.lucro;
+                                              return (
+                                                <tr key={`${i.produto_id}-${i.id}`} className="border-t border-slate-200">
+                                                  <td className="td whitespace-normal">
+                                                    <div className="flex items-center gap-2">
+                                                      {i.imagem ? (
+                                                        // eslint-disable-next-line @next/next/no-img-element
+                                                        <img src={i.imagem} alt="" referrerPolicy="no-referrer" className="h-10 w-10 shrink-0 rounded object-cover" />
+                                                      ) : (
+                                                        <span className="h-10 w-10 shrink-0 rounded bg-slate-100" />
+                                                      )}
+                                                      <span>{nome || <span className="font-mono text-xs text-slate-500">{i.nivel === "sku" ? `SKU ${i.id}` : `Produto ${i.id}`}</span>}</span>
+                                                    </div>
+                                                  </td>
+                                                  <td className="td font-mono text-xs">{i.sku || <span className="text-slate-400">{i.id}</span>}</td>
+                                                  <td className="td text-right">{i.preco != null ? brl(i.preco) : i.desconto != null ? `${i.desconto}%` : "—"}</td>
+                                                  <td className="td text-right">{i.limite ?? "sem limite"}</td>
+                                                  <td className="td text-right">{i.limite_por_cliente ?? "sem limite"}</td>
+                                                  <td className={`td text-right ${lucro != null && lucro < 0 ? "text-red-700" : ""}`}>{lucro != null ? brl(lucro) : "—"}</td>
+                                                  <td className={`td text-right font-medium ${margem != null && margem < 0 ? "text-red-700" : ""}`}>{margem != null ? `${margem.toFixed(1).replace(".", ",")}%` : "sem custo"}</td>
+                                                </tr>
+                                              );
+                                            })}
+                                          </tbody>
+                                        </table>
+                                      </>
+                                    );
+                                  })()
                                 )}
                                 {d.itens.length > 200 && <p className="text-xs text-slate-500">Mostrando 200 de {d.itens.length} itens.</p>}
                                 {d.bruto && (

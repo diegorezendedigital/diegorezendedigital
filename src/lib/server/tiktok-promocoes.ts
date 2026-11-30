@@ -50,9 +50,11 @@ export type OrigemPromo = "loja" | "relampago" | "afiliado" | "live";
 const CAMPOS_CONHECIDOS = new Set(["id", "activity_id", "title", "activity_type", "status", "product_level", "begin_time", "end_time", "create_time", "products"]);
 
 // A TikTok não tem um campo próprio documentado para isso; olha os campos extras da promoção atrás de criador/afiliado/LIVE.
-export function origemDe(tipo: string, extra: Bruto): OrigemPromo {
+export function origemDe(tipo: string, extra: Bruto, titulo = ""): OrigemPromo {
   if (tipo !== "FLASHSALE") return "loja";
   const dica = JSON.stringify(extra).toLowerCase();
+  if (/\blive\b|ao vivo/i.test(titulo)) return "live";
+  if (/afiliad|criador|creator|affiliate/i.test(titulo)) return "afiliado";
   if (/creator|affiliate|collab|kol/.test(dica)) return "afiliado";
   if (/\blive\b|livestream|live_|_live/.test(dica)) return "live";
   return "relampago";
@@ -71,7 +73,7 @@ function paraAtividade(a: Bruto): AtividadeTT {
     inicio: n(a.begin_time),
     fim: n(a.end_time),
     criada: n(a.create_time),
-    origem: origemDe(tipo, extra),
+    origem: origemDe(tipo, extra, String(a.title ?? "")),
     extra,
   };
 }
@@ -148,6 +150,40 @@ export async function detalheAtividadeTT(ac: Acesso, id: string): Promise<Detalh
   return { ...base, itens, amostra: ((d.products as Bruto[] | undefined) ?? [])[0] ?? null, bruto };
 }
 
+export type ItemEnriquecidoTT = ItemAtividadeTT & {
+  sku: string; // SKU do vendedor
+  nome: string; // título do anúncio + variação
+  imagem: string;
+  custo: number | null;
+  lucro: number | null; // R$ por unidade no preço da promoção
+  margem: number | null; // % sobre o preço
+  lucro_afiliado: number | null; // mesmo cálculo com a comissão do afiliado (8%)
+  margem_afiliado: number | null;
+};
+
+// Cada item da oferta com SKU, nome, foto e a margem de lucro no preço da promoção (custo do armazém, taxas da TikTok e imposto da empresa)
+export async function enriquecerItensTT(ac: Acesso, storeId: string, shopId: string, itens: ItemAtividadeTT[]): Promise<ItemEnriquecidoTT[]> {
+  const produtoIds = Array.from(new Set(itens.map((i) => (i.nivel === "sku" ? i.produto_id : i.id)).filter(Boolean))).slice(0, 60);
+  const { skus } = await skusDosProdutos(ac, produtoIds);
+  const porId = new Map<string, SkuLoja>();
+  skus.forEach((x) => {
+    porId.set(x.sku_id, x);
+    if (!porId.has(x.produto_id)) porId.set(x.produto_id, x);
+  });
+  const ctx = await carregarContexto(storeId, shopId, skus);
+  return itens.map((i) => {
+    const s = porId.get(i.id) ?? porId.get(i.produto_id);
+    const nome = s ? [s.titulo, s.variacao].filter(Boolean).join(" · ") : "";
+    const vazio = { sku: s?.seller_sku ?? "", nome, imagem: s?.imagem ?? "", custo: null, lucro: null, margem: null, lucro_afiliado: null, margem_afiliado: null };
+    if (!s || i.preco == null || i.preco <= 0) return { ...i, ...vazio };
+    const { base } = baseDoSku(s, ctx);
+    if (!base) return { ...i, ...vazio };
+    const normal = lucroNoPreco(base, i.preco);
+    const afil = lucroNoPreco(base, i.preco, COMISSAO_AFILIADO_PCT);
+    return { ...i, ...vazio, custo: base.custo, lucro: normal.lucro, margem: normal.margem, lucro_afiliado: afil.lucro, margem_afiliado: afil.margem };
+  });
+}
+
 // ---------- Produtos (SKUs) da loja ----------
 
 export type SkuLoja = {
@@ -158,6 +194,20 @@ export type SkuLoja = {
   seller_sku: string;
   preco: number;
   estoque: number;
+  imagem?: string; // foto do SKU (ou a principal do produto)
+};
+
+const primeiraUrl = (v: unknown): string => {
+  const o = (v ?? {}) as Bruto;
+  const u = ((o.urls as string[] | undefined) ?? (o.thumb_urls as string[] | undefined) ?? [])[0];
+  return typeof u === "string" ? u : "";
+};
+const imagemDe = (p: Bruto, s: Bruto): string => {
+  for (const a of (s.sales_attributes as Bruto[] | undefined) ?? []) {
+    const u = primeiraUrl(a.sku_img);
+    if (u) return u;
+  }
+  return primeiraUrl(((p.main_images as Bruto[] | undefined) ?? [])[0]);
 };
 
 const variacaoDe = (s: Bruto) =>
@@ -182,6 +232,7 @@ function skusDoProduto(p: Bruto): SkuLoja[] {
     seller_sku: String(s.seller_sku ?? "").trim(),
     preco: precoDe(s),
     estoque: estoqueDe(s),
+    imagem: imagemDe(p, s),
   }));
 }
 
@@ -272,6 +323,14 @@ function entradaNoPreco(base: EntradaPreco, preco: number): EntradaPreco {
 }
 
 export const margemNoPreco = (base: EntradaPreco, preco: number): number => calcularLucro(preco, entradaNoPreco(base, preco)).margem;
+
+// Comissão do afiliado numa oferta relâmpago com criador (fixa em 8% do preço) e ROAS 0 (sem gasto com anúncio, então não há custo extra de publicidade)
+export const COMISSAO_AFILIADO_PCT = 8;
+export function lucroNoPreco(base: EntradaPreco, preco: number, afiliadoPct = 0): { lucro: number; margem: number } {
+  const e = entradaNoPreco(base, preco);
+  const r = calcularLucro(preco, { ...e, feePct: e.feePct + afiliadoPct });
+  return { lucro: r.lucro, margem: r.margem };
+}
 
 // Menor preço que ainda entrega a margem desejada, conferindo faixa por faixa de taxa da TikTok.
 export function precoMinimoParaMargem(base: EntradaPreco, margem: number): number | null {
