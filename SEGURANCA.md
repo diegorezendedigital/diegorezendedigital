@@ -19,7 +19,7 @@
 | Média | Sem cabeçalhos de segurança (clickjacking, sniffing, HSTS). | **Corrigido** em `next.config.js`: X-Frame-Options, nosniff, Referrer-Policy, HSTS, Permissions-Policy e CSP mínima (frame-ancestors, base-uri, object-src, form-action). |
 | Média | Senha master aceitava 6 caracteres e o freio de 1,5 s não vale para tentativas em paralelo. | **Parcial**: mínimo agora é 8. Falta bloqueio por número de erros (precisa de coluna nova no banco). |
 | Baixa | Links de e-mail de convite usavam o cabeçalho `Origin`/`Host` sem validar. | **Corrigido**: só o site oficial ou `*.vercel.app`. |
-| Baixa | Dependência `xlsx 0.18.5` (falhas conhecidas) instalada e sem uso. | **Removida**. |
+| Baixa | Dependência `xlsx 0.18.5` tem falhas conhecidas (prototype pollution / ReDoS) ao ler planilhas de origem não confiável. É usada em `src/lib/planilha.ts` (importação de planilhas), então **não pode ser removida**. | **Pendente**: trocar por uma versão corrigida (SheetJS, fora do npm) ou por outra biblioteca; enquanto isso, só importar planilhas próprias. |
 
 ## Ainda pendente (precisa de você)
 1. **Supabase**: a conexão que uso mostra o projeto como `INACTIVE`, então não consegui ler o Security Advisor ao vivo. Abra Supabase → Advisors → Security e confirme que não há alertas. Ative "Leaked password protection" e a exigência de e-mail confirmado em Authentication.
