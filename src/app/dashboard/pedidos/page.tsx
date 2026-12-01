@@ -72,7 +72,7 @@ const NOME_COLUNA: Record<ColOrdem, string> = {
 };
 const sentido = (o: Ordem) =>
   o.col === "data" ? (o.dir === "desc" ? "mais recentes primeiro" : "mais antigos primeiro") : COLUNAS_TEXTO.has(o.col) ? (o.dir === "asc" ? "A → Z" : "Z → A") : o.dir === "desc" ? "maior para o menor" : "menor para o maior";
-const ORIGENS_VENDA: Record<string, string> = { live: "LIVE", video: "Vídeo", vitrine: "Vitrine", anuncio: "Anúncio", afiliado: "Afiliado" };
+const ORIGENS_VENDA: Record<string, string> = { live: "LIVE", video: "Vídeo", vitrine: "Vitrine", anuncio: "Anúncio", afiliado: "Afiliado", amostra: "Amostra" };
 // Filtro de origem: "afiliado" pega tudo que teve comissão de afiliado ou criador identificado
 const passaOrigem = (l: { origem: string; afiliado: number; criador: string }, f: string) =>
   f === "todas" || (f === "loja" ? l.afiliado <= 0 && !l.criador && !l.origem : f === "afiliado" ? l.afiliado > 0 || !!l.criador : l.origem === f);
@@ -254,7 +254,7 @@ export default function PedidosPage() {
   const [filtroCusto, setFiltroCusto] = useState<"todos" | "com" | "sem" | "negativos">("todos");
   const soSemCusto = filtroCusto === "sem";
   const soNegativos = filtroCusto === "negativos";
-  const [filtroOrigem, setFiltroOrigem] = useState<"todas" | "loja" | "afiliado" | "live" | "video" | "anuncio">("todas");
+  const [filtroOrigem, setFiltroOrigem] = useState<"todas" | "loja" | "afiliado" | "live" | "video" | "anuncio" | "amostra">("todas");
   const setSoSemCusto = (v: boolean) => setFiltroCusto(v ? "sem" : "todos");
   const setSoNegativos = (v: boolean) => setFiltroCusto(v ? "negativos" : "todos");
   // Link da tela inicial: /dashboard/pedidos?negativos=1&de=AAAA-MM-DD&ate=AAAA-MM-DD
@@ -927,6 +927,7 @@ export default function PedidosPage() {
             <option value="live">LIVE</option>
             <option value="video">Vídeo</option>
             <option value="anuncio">Anúncio</option>
+            <option value="amostra">Amostra (TikTok, R$ 0)</option>
           </select>
         </div>
         <div className="min-w-[240px] flex-1">

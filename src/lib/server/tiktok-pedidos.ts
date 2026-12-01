@@ -61,13 +61,14 @@ export type LinhaItem = { chave: string; produtoId: string; nome: string; sku: s
 // é pago pela TikTok e não reduz a receita do vendedor). Brindes e itens cancelados ficam de fora.
 export function agruparItens(p: PedidoTT): LinhaItem[] {
   const mapa = new Map<string, LinhaItem>();
+  const amostra = !!p.is_sample_order; // amostra enviada pelo vendedor: sem receita (R$ 0), só o custo da peça
   for (const it of p.line_items ?? []) {
-    if (it.is_gift) continue;
+    if (it.is_gift && !amostra) continue;
     if (String(it.display_status ?? "").toUpperCase() === "CANCELLED") continue;
     const sku = String(it.sku_id ?? "").trim();
     if (!sku) continue;
     const original = n(it.original_price);
-    const unit = original > 0 ? Math.max(original - n(it.seller_discount), 0) : n(it.sale_price);
+    const unit = amostra ? 0 : original > 0 ? Math.max(original - n(it.seller_discount), 0) : n(it.sale_price);
     const variacao = String(it.sku_name ?? "").trim();
     const nome = [String(it.product_name ?? "").trim(), variacao && semAcento(variacao) !== "default" ? variacao : ""].filter(Boolean).join(" - ") || sku;
     const atual = mapa.get(sku);
@@ -79,8 +80,9 @@ export function agruparItens(p: PedidoTT): LinhaItem[] {
   return Array.from(mapa.values());
 }
 
-// Pedido pago e não cancelado, que não seja amostra, com pelo menos um item vendido
-export const contaComoVenda = (p: PedidoTT) => status(p) !== "UNPAID" && status(p) !== "CANCELLED" && !p.is_sample_order && agruparItens(p).length > 0;
+// Pedido pago e não cancelado com pelo menos um item. Amostra (pedido de R$ 0 enviado a criadores) entra como venda de valor zero, para o custo da peça aparecer como prejuízo.
+export const ehAmostra = (p: PedidoTT) => !!p.is_sample_order;
+export const contaComoVenda = (p: PedidoTT) => status(p) !== "CANCELLED" && (ehAmostra(p) || status(p) !== "UNPAID") && agruparItens(p).length > 0;
 
 const UF_POR_NOME: Record<string, string> = {
   acre: "AC", alagoas: "AL", amapa: "AP", amazonas: "AM", bahia: "BA", ceara: "CE", "distrito federal": "DF", "espirito santo": "ES", goias: "GO",
@@ -380,6 +382,7 @@ export async function importarPedidosTT(admin: Admin, storeId: string, shopId: s
     const uf = ufDoEndereco(p.recipient_address);
     const freteComprador = n(p.payment?.shipping_fee);
     const orig = origemDoPedido(p);
+    const amostra = ehAmostra(p);
     return linhas.map((it, idx) => {
       const q = it.qtd;
       const preco = it.preco;
@@ -401,10 +404,10 @@ export async function importarPedidosTT(admin: Admin, storeId: string, shopId: s
       const faixa = faixaDoPreco(canal, unit);
       const fixaTabela = (faixa.fixa === "metade" ? unit / 2 : faixa.fixa) * q;
       // Taxas do pedido: do extrato quando existe; senão, pela tabela (comissão da faixa + programa de frete grátis + tarifa por item)
-      const taxa = f ? (f.taxas * preco) / totalPedido : (preco * (faixa.comissao + (canal.extraPct ?? 0))) / 100 + fixaTabela;
+      const taxa = amostra ? 0 : f ? (f.taxas * preco) / totalPedido : (preco * (faixa.comissao + (canal.extraPct ?? 0))) / 100 + fixaTabela;
       const taxaFixa = Math.min(taxa, fixaTabela);
       const freteVenda = idx === 0 && f ? f.frete : 0;
-      const imposto = empresa ? Math.max(0, calcularLucro(preco, { custo, credito, feePct: 0, feeFixo: taxa, frete: freteVenda, empresa }).impostos) : 0;
+      const imposto = empresa && !amostra ? Math.max(0, calcularLucro(preco, { custo, credito, feePct: 0, feeFixo: taxa, frete: freteVenda, empresa }).impostos) : 0;
       return {
         store_id: storeId,
         product_id: prod?.id ?? null,
@@ -417,9 +420,9 @@ export async function importarPedidosTT(admin: Admin, storeId: string, shopId: s
         ...(temColunaFixa ? { fees_fixed: arredonda(taxaFixa) } : {}),
         ...(temAfiliado
           ? {
-              affiliate_fee: f?.afiliado ? arredonda(Math.min(taxa, (f.afiliado * preco) / totalPedido)) : 0,
+              affiliate_fee: f?.afiliado && !amostra ? arredonda(Math.min(taxa, (f.afiliado * preco) / totalPedido)) : 0,
               affiliate_percent: f?.afiliado && preco > 0 ? arredonda((Math.min(taxa, (f.afiliado * preco) / totalPedido) / preco) * 100) : null,
-              sale_origin: orig.origem || (f?.afiliado ? "afiliado" : null),
+              sale_origin: amostra ? "amostra" : orig.origem || (f?.afiliado ? "afiliado" : null),
               affiliate_handle: orig.criador || null,
             }
           : {}),
@@ -486,10 +489,10 @@ export async function importarPedidosTT(admin: Admin, storeId: string, shopId: s
   }
 
   // Mudança de status: pedido cancelado (ou com todos os itens cancelados) deixa de ser venda, e item cancelado de um pedido
-  // que continua sai das vendas dele. Pedido não pago e amostra não mexem em nada.
+  // que continua sai das vendas dele. Pedido não pago não mexe em nada.
   const mantem = new Set(vendas.map((v) => v.external_id));
   const conferir = pedidos
-    .filter((p) => status(p) !== "UNPAID" && !p.is_sample_order && (status(p) === "CANCELLED" || (Array.isArray(p.line_items) && p.line_items.length > 0)))
+    .filter((p) => (ehAmostra(p) || status(p) !== "UNPAID") && (status(p) === "CANCELLED" || (Array.isArray(p.line_items) && p.line_items.length > 0)))
     .map((p) => p.id);
   let removidas = 0;
   if (conferir.length) {
