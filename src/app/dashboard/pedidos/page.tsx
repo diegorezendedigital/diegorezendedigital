@@ -338,6 +338,22 @@ export default function PedidosPage() {
   }
   const [reprocessando, setReprocessando] = useState(false);
   const [modalLojas, setModalLojas] = useState<null | "pedidos" | "custos" | "sem_custo">(null);
+  // Sondagem: procura a nota fiscal (chave/valor) nos pedidos de amostra da TikTok
+  const [sondaNota, setSondaNota] = useState<{ rodando: boolean; texto: string }>({ rodando: false, texto: "" });
+  async function sondarNotaAmostra() {
+    setSondaNota({ rodando: true, texto: "" });
+    try {
+      const { accounts } = await apiFetch<{ accounts: { shop_id: string; shop_name: string | null }[] }>("/api/tiktok/accounts");
+      const partes: string[] = [];
+      for (const c of accounts ?? []) {
+        const r = await apiFetch<unknown>("/api/tiktok/pedidos/amostra-sonda", { method: "POST", body: JSON.stringify({ shop_id: c.shop_id, days: 30 }) });
+        partes.push(`### ${c.shop_name ?? c.shop_id}\n${JSON.stringify(r, null, 2)}`);
+      }
+      setSondaNota({ rodando: false, texto: partes.join("\n\n") || "Nenhuma loja da TikTok conectada." });
+    } catch (e) {
+      setSondaNota({ rodando: false, texto: `Erro: ${mensagemErro(e)}` });
+    }
+  }
   const [reprocessandoCustos, setReprocessandoCustos] = useState(false);
   const [progresso, setProgresso] = useState("");
   const [fracaoProg, setFracaoProg] = useState<number | null>(null);
@@ -764,6 +780,9 @@ export default function PedidosPage() {
             {rodandoAuto ? <span className="text-brand">· atualizando…</span> : ultimaAuto ? <span>· última às {ultimaAuto.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</span> : null}
           </label>
           <div className="flex flex-wrap items-end justify-end gap-2">
+            <button className="btn-ghost" onClick={sondarNotaAmostra} disabled={sondaNota.rodando} title="Teste: procura a nota fiscal (chave e valor) nos pedidos de amostra da TikTok dos últimos 30 dias">
+              {sondaNota.rodando ? "Procurando…" : "Testar nota das amostras"}
+            </button>
             <button className="btn-ghost" onClick={() => setModalLojas("sem_custo")} disabled={reprocessando || reprocessandoCustos} title="Só nas vendas do período que estão sem custo: aplica o custo atual de cada produto no armazém">
               {reprocessandoCustos && progresso.startsWith("Analisando") ? "Buscando custos…" : "Reprocessar sem custo"}
             </button>
@@ -774,6 +793,12 @@ export default function PedidosPage() {
               {reprocessando ? "Reprocessando…" : "Reprocessar pedidos"}
             </button>
           </div>
+          {sondaNota.texto && (
+            <details open className="w-full max-w-3xl rounded border border-slate-200 bg-white p-2 text-xs text-slate-700">
+              <summary className="cursor-pointer font-medium">Resultado do teste da nota das amostras</summary>
+              <pre className="mt-2 max-h-96 overflow-auto whitespace-pre-wrap break-all">{sondaNota.texto}</pre>
+            </details>
+          )}
           {progresso && (
             <div className="w-80 max-w-full">
               {fracaoProg != null && (
