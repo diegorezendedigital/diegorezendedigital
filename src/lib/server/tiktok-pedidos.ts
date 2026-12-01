@@ -54,7 +54,7 @@ const semAcento = (s: unknown) => String(s ?? "").normalize("NFD").replace(/[̀-
 
 // ---------- Pedido -> linhas de venda ----------
 
-export type LinhaItem = { chave: string; produtoId: string; nome: string; sku: string; qtd: number; preco: number };
+export type LinhaItem = { chave: string; produtoId: string; nome: string; sku: string; qtd: number; preco: number; fiscal: number };
 
 // A TikTok manda um item de linha por UNIDADE. Agrupa por SKU: quantidade = número de unidades;
 // preço = o que o vendedor recebe pelas unidades (preço original menos o desconto do vendedor; o desconto da plataforma
@@ -69,13 +69,15 @@ export function agruparItens(p: PedidoTT): LinhaItem[] {
     if (!sku) continue;
     const original = n(it.original_price);
     const unit = amostra ? 0 : original > 0 ? Math.max(original - n(it.seller_discount), 0) : n(it.sale_price);
+    const fiscal = original > 0 ? original : n(it.sale_price); // valor de tabela da peça: é o que a nota fiscal da amostra leva
     const variacao = String(it.sku_name ?? "").trim();
     const nome = [String(it.product_name ?? "").trim(), variacao && semAcento(variacao) !== "default" ? variacao : ""].filter(Boolean).join(" - ") || sku;
     const atual = mapa.get(sku);
     if (atual) {
       atual.qtd += 1;
       atual.preco += unit;
-    } else mapa.set(sku, { chave: sku, produtoId: String(it.product_id ?? ""), nome, sku: String(it.seller_sku ?? "").trim(), qtd: 1, preco: unit });
+      atual.fiscal += fiscal;
+    } else mapa.set(sku, { chave: sku, produtoId: String(it.product_id ?? ""), nome, sku: String(it.seller_sku ?? "").trim(), qtd: 1, preco: unit, fiscal });
   }
   return Array.from(mapa.values());
 }
@@ -407,7 +409,9 @@ export async function importarPedidosTT(admin: Admin, storeId: string, shopId: s
       const taxa = amostra ? 0 : f ? (f.taxas * preco) / totalPedido : (preco * (faixa.comissao + (canal.extraPct ?? 0))) / 100 + fixaTabela;
       const taxaFixa = Math.min(taxa, fixaTabela);
       const freteVenda = idx === 0 && f ? f.frete : 0;
-      const imposto = empresa && !amostra ? Math.max(0, calcularLucro(preco, { custo, credito, feePct: 0, feeFixo: taxa, frete: freteVenda, empresa }).impostos) : 0;
+      // Amostra sai com nota fiscal de venda pelo valor de tabela da peça: o imposto (Simples/DAS) incide sobre esse valor, mesmo com a venda em R$ 0
+      const baseImposto = amostra ? it.fiscal : preco;
+      const imposto = empresa ? Math.max(0, calcularLucro(baseImposto, { custo, credito, feePct: 0, feeFixo: taxa, frete: freteVenda, empresa }).impostos) : 0;
       return {
         store_id: storeId,
         product_id: prod?.id ?? null,
