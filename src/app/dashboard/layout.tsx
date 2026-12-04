@@ -66,6 +66,17 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const [aberto, setAberto] = useState<string | null>(null);
   const barra = useRef<HTMLElement | null>(null);
 
+  // Altura da barra fixa do topo, para os cabeçalhos de tabela congelarem logo abaixo dela
+  useEffect(() => {
+    const el = barra.current;
+    if (!el) return;
+    const ajusta = () => document.documentElement.style.setProperty("--barra-h", `${el.offsetHeight}px`);
+    ajusta();
+    const ro = new ResizeObserver(ajusta);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [carregando, falhou, permissoes]);
+
   useEffect(() => {
     let ativo = true;
 
