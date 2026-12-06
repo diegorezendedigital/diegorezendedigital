@@ -374,12 +374,12 @@ export default function InicioPage() {
   return (
     <div className="space-y-5">
       {/* Cabeçalho */}
-      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#2a1a8c] via-[#5B3DF5] to-[#8b5cf6] p-6 text-white shadow-card">
+      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#2a1a8c] via-[#5B3DF5] to-[#8b5cf6] p-4 text-white sm:p-6 shadow-card">
         <div className="pointer-events-none absolute -right-16 -top-20 h-64 w-64 rounded-full bg-white/10 blur-2xl" />
         <div className="relative flex flex-wrap items-end justify-between gap-4">
           <div>
             <p className="text-sm text-white/70">{new Date().toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long", timeZone: TZ })}</p>
-            <h1 className="font-display text-3xl font-bold">{nome ? `Olá, ${nome}` : "Início"}</h1>
+            <h1 className="font-display text-2xl font-bold sm:text-3xl">{nome ? `Olá, ${nome}` : "Início"}</h1>
             <p className="mt-1 text-sm text-white/80">
               {carregando ? "Carregando seus números…" : (
                 <>Você vendeu <b>{brl(a.faturamento)}</b> em <b>{a.pedidos}</b> {a.pedidos === 1 ? "pedido" : "pedidos"} {periodo === "hoje" ? "hoje" : periodo === "ontem" ? "ontem" : periodo === "7d" ? "nos últimos 7 dias" : "neste mês"}, com <b>{brl(a.lucro)}</b> de lucro.</>
@@ -429,7 +429,7 @@ export default function InicioPage() {
       )}
 
       {/* Indicadores */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
+      <div className="grid grid-cols-2 gap-2 sm:gap-4 lg:grid-cols-4 xl:grid-cols-7">
         {cards.map((c) => (
           <div key={c.k} className="card relative overflow-hidden !p-4">
             <div className="flex items-center justify-between">
@@ -438,8 +438,8 @@ export default function InicioPage() {
             </div>
             <p className="mt-3 text-xs font-medium text-slate-500">{c.t}</p>
             <p className={`font-display text-2xl font-bold ${"destaque" in c && c.destaque ? c.destaque : "text-slate-900"}`}>{carregando ? "…" : c.v}</p>
-            <div className="mt-2"><Sparkline valores={c.s} cor={c.cor} /></div>
-            <p className="text-[10px] text-slate-400">últimos 7 dias</p>
+            <div className="mt-2 hidden sm:block"><Sparkline valores={c.s} cor={c.cor} /></div>
+            <p className="hidden text-[10px] text-slate-400 sm:block">últimos 7 dias</p>
           </div>
         ))}
       </div>
@@ -452,7 +452,7 @@ export default function InicioPage() {
       )}
 
       {/* Evolução + para onde vai o dinheiro */}
-      <div className="grid gap-4 xl:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
         <div className="card xl:col-span-2">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -484,7 +484,7 @@ export default function InicioPage() {
       </div>
 
       {/* Marketplaces + mais vendidos */}
-      <div className="grid gap-4 xl:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
         <div className="card">
           <h2 className="font-semibold text-slate-900">Por marketplace</h2>
           <p className="mb-4 text-xs text-slate-500">Participação no faturamento do período</p>
@@ -507,7 +507,7 @@ export default function InicioPage() {
                     <p className="text-sm font-semibold text-slate-900">{brl(m.faturamento)}</p>
                     <p className="text-xs text-slate-500">{part.toFixed(1).replace(".", ",")}% do total</p>
                   </div>
-                  <div className="w-24 text-right">
+                  <div className="w-20 shrink-0 text-right sm:w-24">
                     <p className={`text-sm font-semibold ${m.lucro < 0 ? "text-red-600" : "text-emerald-700"}`}>{brl(m.lucro)}</p>
                     <p className="text-xs text-slate-500">margem {m.faturamento ? pct(m.margem) : "—"}</p>
                   </div>
@@ -541,7 +541,7 @@ export default function InicioPage() {
                       <div className="h-1.5 rounded-full" style={{ width: `${(t.faturamento / maxTop) * 100}%`, background: COR.faturamento }} />
                     </div>
                   </div>
-                  <div className="w-28 text-right">
+                  <div className="w-24 shrink-0 text-right sm:w-28">
                     <p className="text-sm font-semibold text-slate-900">{brl(t.faturamento)}</p>
                     <p className="text-[11px] text-slate-500">{t.unidades} un · <span className={t.lucro < 0 ? "text-red-600" : "text-emerald-700"}>{t.faturamento ? pct(t.margem) : "—"}</span></p>
                   </div>
@@ -555,7 +555,7 @@ export default function InicioPage() {
       {/* Reputação */}
       <div>
         <h2 className="mb-3 font-semibold text-slate-900">Reputação das contas</h2>
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
           {ml === null && <div className="card text-sm text-slate-500">Carregando Mercado Livre…</div>}
           {ml?.map((c) => {
             const nivel = c.level_id ? Number(c.level_id.split("_")[0]) : 0;

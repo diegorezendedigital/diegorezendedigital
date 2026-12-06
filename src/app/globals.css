@@ -79,6 +79,11 @@ html {
   textarea {
     font-size: 16px;
   }
+  /* Nada pode alargar a tela: itens de grade e cartões podem encolher */
+  .card,
+  .grid > * {
+    min-width: 0;
+  }
   /* Tabelas viram cartões empilhados (rótulos vêm do cabeçalho, via MobileTables) */
   table.stack,
   table.stack tbody,
