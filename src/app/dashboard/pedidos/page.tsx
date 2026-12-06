@@ -1064,7 +1064,86 @@ export default function PedidosPage() {
               </button>
             </p>
           )}
-          <div className="card overflow-x-auto p-0 2xl:overflow-x-clip">
+          <div className="space-y-2 md:hidden">
+            {!linhas ? (
+              <p className="text-sm text-slate-500">Carregando…</p>
+            ) : visiveis.length === 0 ? (
+              <p className="text-sm text-slate-500">Nenhum pedido neste período.</p>
+            ) : (
+              <>
+                <div className="card flex items-center justify-between !p-3 text-sm">
+                  <span className="text-slate-500">{grupos.length} pedidos · {brl(totalPreco)}</span>
+                  <span className={`font-bold ${cor(totalSobra)}`}>{brl(totalSobra)}</span>
+                </div>
+                {ordenados.map((l) => {
+                  const it0 = l.itens[0];
+                  const qtdT = l.itens.reduce((t, i) => t + i.qtd, 0);
+                  const semCusto = l.custo <= 0;
+                  return (
+                    <details key={l.id} className="card !p-3">
+                      <summary className="flex cursor-pointer list-none items-center gap-2">
+                        <MarcaMP mp={l.mp} />
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate text-[13px] font-medium leading-tight">
+                            {qtdT > 1 && <b className="text-amber-600">{qtdT}x </b>}
+                            {it0?.produto}
+                            {l.itens.length > 1 ? ` +${l.itens.length - 1}` : ""}
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            {new Date(l.data).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}
+                            {l.origem ? ` · ${ORIGENS_VENDA[l.origem] ?? l.origem}` : ""}
+                          </div>
+                        </div>
+                        <div className="shrink-0 text-right leading-tight">
+                          <div className={`text-sm font-bold tabular-nums ${cor(l.sobra)}`}>{brl(l.sobra)}</div>
+                          <div className={`text-[11px] tabular-nums ${cor(l.margem)}`}>{semCusto ? "sem custo" : pct(l.margem)}</div>
+                        </div>
+                      </summary>
+                      <div className="mt-2 space-y-1 border-t border-slate-100 pt-2 text-xs">
+                        {[
+                          ["Pedido", l.pedido],
+                          ["SKU", l.itens.length > 1 ? `${l.itens.length} variações` : l.sku || "—"],
+                          ["Venda", brl(l.preco)],
+                          ["Comissão", brl(Math.max(0, l.comissao - l.afiliado))],
+                          ...(l.afiliado > 0 ? [["Afiliado", brl(l.afiliado)]] : []),
+                          ["Frete", brl(l.frete)],
+                          ["Impostos", brl(l.impostos)],
+                          ["Custo", l.custo > 0 ? brl(l.custo) : "—"],
+                          ["ROI", l.roi == null ? "—" : pct(l.roi)],
+                        ].map(([k, v]) => (
+                          <div key={k} className="flex justify-between">
+                            <span className="text-slate-500">{k}</span>
+                            <span className="font-mono tabular-nums">{v}</span>
+                          </div>
+                        ))}
+                        {l.itens.map((i) =>
+                          editId === i.id ? (
+                            <div key={i.id} className="space-y-1.5 rounded bg-slate-50 p-2">
+                              <input autoFocus className="input" inputMode="decimal" placeholder="Custo de 1 peça" value={custoManual} onChange={(e) => setCustoManual(e.target.value)} />
+                              <input type="password" className="input" placeholder="Senha master" autoComplete="off" value={senha} onChange={(e) => setSenha(e.target.value)} />
+                              <div className="flex gap-2">
+                                <button className="btn flex-1 !py-1.5 text-xs" onClick={() => salvarCusto(i)} disabled={salvando}>{salvando ? "Salvando…" : "Salvar"}</button>
+                                <button className="btn-ghost !py-1.5 text-xs" onClick={() => setEditId(null)}>Cancelar</button>
+                              </div>
+                            </div>
+                          ) : (
+                            <button
+                              key={i.id}
+                              className="block w-full text-right text-[11px] text-amber-700 underline"
+                              onClick={() => { setEditId(i.id); setCustoManual(i.custo > 0 ? String(Math.round((i.custo / Math.max(1, i.qtd)) * 100) / 100).replace(".", ",") : ""); setSenha(""); }}
+                            >
+                              {i.custo > 0 ? "editar custo" : "informar custo"}{l.itens.length > 1 ? ` · ${i.sku || i.produto.slice(0, 18)}` : ""}
+                            </button>
+                          ),
+                        )}
+                      </div>
+                    </details>
+                  );
+                })}
+              </>
+            )}
+          </div>
+          <div className="card hidden overflow-x-auto p-0 md:block 2xl:overflow-x-clip">
             {!linhas ? (
               <p className="p-5 text-sm text-slate-500">Carregando…</p>
             ) : visiveis.length === 0 ? (
