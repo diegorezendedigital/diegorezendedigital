@@ -79,4 +79,59 @@ html {
   textarea {
     font-size: 16px;
   }
+  /* Tabelas viram cartões empilhados (rótulos vêm do cabeçalho, via MobileTables) */
+  table.stack,
+  table.stack tbody,
+  table.stack tfoot,
+  table.stack tr,
+  table.stack td {
+    display: block;
+    width: 100%;
+    min-width: 0 !important;
+    max-width: none !important;
+  }
+  table.stack thead {
+    display: none;
+  }
+  table.stack tr {
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    margin: 0 0 8px;
+    padding: 6px 10px;
+    background: #fff;
+  }
+  table.stack td {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 12px;
+    padding: 3px 0 !important;
+    border: 0 !important;
+    text-align: right;
+    font-size: 13px;
+  }
+  table.stack td::before {
+    content: attr(data-label);
+    flex-shrink: 0;
+    text-align: left;
+    color: #64748b;
+    font-size: 12px;
+  }
+  table.stack td:not([data-label])::before {
+    display: none;
+  }
+  table.stack td:not([data-label]) {
+    display: block;
+    text-align: left;
+  }
+  table.stack td:empty {
+    display: none;
+  }
+  .card:has(> table.stack),
+  .card:has(> div > table.stack) {
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+    padding: 0 !important;
+  }
 }

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { apiFetch, supabase } from "@/lib/supabase/client";
 import { lojaAtual } from "@/lib/loja";
+import MobileTables from "./MobileTables";
 import { abaDoCaminho, pode, podeIntegrar, primeiraAba } from "@/lib/abas";
 
 type Item = { label: string; href: string };
@@ -334,7 +335,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           </aside>
         </div>
       )}
-      <main className={`mx-auto p-3 sm:p-5 ${(pathname === "/dashboard" || pathname.startsWith("/dashboard/dre") || pathname.startsWith("/dashboard/pedidos") || pathname.startsWith("/dashboard/devolucoes") || pathname.startsWith("/dashboard/produtos/armazem") || pathname.startsWith("/dashboard/produtos/anuncios") || pathname.startsWith("/dashboard/promocoes") || pathname.startsWith("/dashboard/notas-fiscais")) ? "max-w-none px-6" : "max-w-7xl"} pb-12`}>{children}</main>
+      <main className={`mx-auto p-3 sm:p-5 ${(pathname === "/dashboard" || pathname.startsWith("/dashboard/dre") || pathname.startsWith("/dashboard/pedidos") || pathname.startsWith("/dashboard/devolucoes") || pathname.startsWith("/dashboard/produtos/armazem") || pathname.startsWith("/dashboard/produtos/anuncios") || pathname.startsWith("/dashboard/promocoes") || pathname.startsWith("/dashboard/notas-fiscais")) ? "max-w-none sm:px-6" : "max-w-7xl"} pb-12`}>
+        <MobileTables />
+        {children}
+      </main>
       <div className="pointer-events-none fixed bottom-2 left-2 z-40 hidden rounded sm:block bg-white/90 px-2 py-1 font-mono text-[11px] leading-tight text-slate-600 shadow-sm ring-1 ring-slate-200">
         v{process.env.NEXT_PUBLIC_APP_VERSION} · atualizado em{" "}
         {process.env.NEXT_PUBLIC_BUILD_TIME
