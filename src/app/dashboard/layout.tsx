@@ -64,7 +64,14 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const [convidado, setConvidado] = useState(false);
   const [permissoes, setPermissoes] = useState<string[] | null>(null);
   const [aberto, setAberto] = useState<string | null>(null);
+  const [menuCel, setMenuCel] = useState(false); // menu lateral do celular
+  const [grupoCel, setGrupoCel] = useState<string | null>(null);
   const barra = useRef<HTMLElement | null>(null);
+
+  // Celular: fecha o menu ao trocar de página
+  useEffect(() => {
+    setMenuCel(false);
+  }, [pathname]);
 
   // Altura da barra fixa do topo, para os cabeçalhos de tabela congelarem logo abaixo dela
   useEffect(() => {
@@ -191,19 +198,22 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     <div className="min-h-screen">
       <header ref={barra} className="sticky top-0 z-30 px-3 pt-3">
         <div className="mx-auto flex min-h-[3.5rem] max-w-none items-center gap-x-4 rounded-3xl bg-white px-5 py-1.5 shadow-card">
+          <button type="button" className="-ml-2 mr-1 rounded-full p-2 text-slate-700 hover:bg-slate-100 lg:hidden" aria-label="Abrir menu" onClick={() => setMenuCel(true)}>
+            <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><path d="M3 6h16M3 11h16M3 16h16" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
+          </button>
           <Link href="/dashboard" className="flex shrink-0 items-center gap-2 font-display text-lg font-bold tracking-tight">
             <svg width="28" height="28" viewBox="0 0 30 30" aria-hidden="true">
               <circle cx="15" cy="15" r="15" fill="#5B3DF5" />
               <path d="M7.5 19.5 L12.5 12 L16 16 L22.5 8.5" fill="none" stroke="#fff" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
               <circle cx="22.5" cy="8.5" r="2" fill="#FFD66B" />
             </svg>
-            <span className="flex flex-col leading-tight">
+            <span className="hidden flex-col leading-tight sm:flex">
               <span>Diego Rezende Digital</span>
               <span className="text-[11px] font-medium text-slate-500">Assessoria Marketplace</span>
             </span>
           </Link>
 
-          <nav className="flex min-w-0 flex-1 items-center gap-0.5 py-0">
+          <nav className="hidden min-w-0 flex-1 items-center gap-0.5 py-0 lg:flex">
             {todos.map((m) => {
               const on = ativo(m);
               const base = `flex items-center gap-1 whitespace-nowrap rounded-full px-3 py-2 text-sm ${
@@ -266,14 +276,66 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
                 <span className={`rounded-full px-1.5 py-0.5 font-sans text-[10px] font-semibold ${convidado ? "bg-slate-100 text-slate-600" : "bg-brand-light text-brand"}`}>{convidado ? "convidado" : "master"}</span>
               </span>
             )}
-            <button onClick={sair} className="text-sm text-slate-600 hover:text-slate-900">
+            <button onClick={sair} className="hidden text-sm text-slate-600 hover:text-slate-900 lg:block">
               Sair
             </button>
           </div>
         </div>
       </header>
-      <main className={`mx-auto p-5 ${(pathname === "/dashboard" || pathname.startsWith("/dashboard/dre") || pathname.startsWith("/dashboard/pedidos") || pathname.startsWith("/dashboard/devolucoes") || pathname.startsWith("/dashboard/produtos/armazem") || pathname.startsWith("/dashboard/produtos/anuncios") || pathname.startsWith("/dashboard/promocoes") || pathname.startsWith("/dashboard/notas-fiscais")) ? "max-w-none px-6" : "max-w-7xl"} pb-12`}>{children}</main>
-      <div className="pointer-events-none fixed bottom-2 left-2 z-50 rounded bg-white/90 px-2 py-1 font-mono text-[11px] leading-tight text-slate-600 shadow-sm ring-1 ring-slate-200">
+      {menuCel && (
+        <div className="fixed inset-0 z-50 lg:hidden">
+          <button type="button" aria-label="Fechar menu" className="absolute inset-0 bg-slate-900/40" onClick={() => setMenuCel(false)} />
+          <aside className="absolute inset-y-0 left-0 flex w-[85%] max-w-sm flex-col overflow-y-auto bg-white p-4 shadow-card">
+            <div className="mb-3 flex items-center justify-between">
+              <span className="font-display text-base font-bold">Diego Rezende Digital</span>
+              <button type="button" aria-label="Fechar menu" className="rounded-full p-2 text-slate-600 hover:bg-slate-100" onClick={() => setMenuCel(false)}>
+                <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 3l12 12M15 3L3 15" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
+              </button>
+            </div>
+            <nav className="flex flex-1 flex-col gap-0.5">
+              {todos.map((m) => {
+                const on = ativo(m);
+                const cls = `flex w-full items-center justify-between rounded-xl px-3 py-3 text-left text-[15px] ${on ? "bg-brand-light font-semibold text-brand" : "font-medium text-slate-700 hover:bg-slate-100"}`;
+                if (!m.filhos) {
+                  return (
+                    <Link key={m.label} href={m.href as string} className={cls}>
+                      {m.label}
+                    </Link>
+                  );
+                }
+                const aberto2 = grupoCel === m.label || (grupoCel === null && on);
+                return (
+                  <div key={m.label}>
+                    <button type="button" className={cls} aria-expanded={aberto2} onClick={() => setGrupoCel(aberto2 ? "" : m.label)}>
+                      {m.label}
+                      <svg width="12" height="12" viewBox="0 0 10 10" aria-hidden="true" className={aberto2 ? "rotate-180" : ""}>
+                        <path d="M1 3.5 5 7.5 9 3.5" fill="none" stroke="currentColor" strokeWidth="1.5" />
+                      </svg>
+                    </button>
+                    {aberto2 && (
+                      <div className="mb-1 ml-3 border-l border-slate-200 pl-2">
+                        {m.filhos.map((f) => (
+                          <Link key={f.href} href={f.href} className={`block rounded-lg px-3 py-2.5 text-sm ${pathname === f.href ? "font-semibold text-brand" : "text-slate-600 hover:bg-slate-100"}`}>
+                            {f.label}
+                          </Link>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </nav>
+            <div className="mt-4 flex items-center justify-between border-t border-slate-200 pt-3 text-sm">
+              <span className="truncate font-mono text-xs text-slate-500">{nomeLoja}</span>
+              <button onClick={sair} className="rounded-full bg-slate-100 px-4 py-2 font-medium text-slate-700">
+                Sair
+              </button>
+            </div>
+          </aside>
+        </div>
+      )}
+      <main className={`mx-auto p-3 sm:p-5 ${(pathname === "/dashboard" || pathname.startsWith("/dashboard/dre") || pathname.startsWith("/dashboard/pedidos") || pathname.startsWith("/dashboard/devolucoes") || pathname.startsWith("/dashboard/produtos/armazem") || pathname.startsWith("/dashboard/produtos/anuncios") || pathname.startsWith("/dashboard/promocoes") || pathname.startsWith("/dashboard/notas-fiscais")) ? "max-w-none px-6" : "max-w-7xl"} pb-12`}>{children}</main>
+      <div className="pointer-events-none fixed bottom-2 left-2 z-40 hidden rounded sm:block bg-white/90 px-2 py-1 font-mono text-[11px] leading-tight text-slate-600 shadow-sm ring-1 ring-slate-200">
         v{process.env.NEXT_PUBLIC_APP_VERSION} · atualizado em{" "}
         {process.env.NEXT_PUBLIC_BUILD_TIME
           ? new Date(process.env.NEXT_PUBLIC_BUILD_TIME).toLocaleString("pt-BR", {

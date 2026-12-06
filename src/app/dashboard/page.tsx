@@ -121,7 +121,7 @@ function Evolucao({ pontos, rotuloPico }: { pontos: { rotulo: string; dica: stri
   const mostrarRotulo = (i: number) => pontos.length <= 12 || i % Math.ceil(pontos.length / 12) === 0;
   return (
     <div>
-      <div className="mb-4 grid grid-cols-3 gap-3">
+      <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
         <div className="rounded-2xl bg-slate-50 px-3 py-2">
           <p className="text-[11px] font-medium uppercase tracking-wide text-slate-500">Pico de venda</p>
           <p className="text-sm font-semibold text-slate-900">{pico && pico.r.faturamento > 0 ? `${pico.dica} · ${brl(pico.r.faturamento)}` : "—"}</p>

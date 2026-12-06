@@ -17,7 +17,7 @@
 @layer components {
   /* Painel claro, cantos grandes e sombra suave (sem bordas) */
   .card {
-    @apply rounded-3xl bg-white p-5 shadow-card;
+    @apply rounded-3xl bg-white p-4 shadow-card sm:p-5;
   }
   .btn {
     @apply inline-flex items-center justify-center rounded-full bg-brand px-5 py-2 text-sm font-semibold text-white transition-colors hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-50;
@@ -51,7 +51,7 @@
     @apply sticky top-0 z-10;
   }
   .page-title {
-    @apply font-display text-3xl font-semibold tracking-tight text-slate-900;
+    @apply font-display text-2xl font-semibold tracking-tight text-slate-900 sm:text-3xl;
   }
   .badge {
     @apply inline-flex items-center whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold;
@@ -66,4 +66,17 @@ html {
 .receipt-tick {
   background-image: repeating-linear-gradient(90deg, #E4DEFA, #E4DEFA 6px, transparent 6px, transparent 12px);
   height: 1px;
+}
+
+/* Celular: tabelas largas rolam para o lado dentro do painel, sem estourar a tela; campos sem zoom do iPhone */
+@media (max-width: 767px) {
+  .card:has(> table),
+  .card:has(> div > table) {
+    overflow-x: auto;
+  }
+  input,
+  select,
+  textarea {
+    font-size: 16px;
+  }
 }
