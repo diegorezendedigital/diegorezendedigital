@@ -1083,14 +1083,20 @@ export default function PedidosPage() {
                     <details key={l.id} className="card !p-3">
                       <summary className="flex cursor-pointer list-none items-center gap-2">
                         <MarcaMP mp={l.mp} />
-                        <div className="min-w-0 flex-1">
-                          <div className="truncate text-[13px] font-medium leading-tight">
+                        <div className="min-w-0 flex-1 leading-tight">
+                          <div className="flex items-center gap-1.5 text-[12px]">
+                            <span className="truncate font-mono font-semibold">{l.pedido}</span>
+                            {nomeLoja(l.contaId) && <span className="shrink-0 rounded bg-brand-light px-1 py-0.5 text-[10px] font-semibold text-brand">{nomeLoja(l.contaId)}</span>}
+                          </div>
+                          <div className="mt-0.5 truncate text-[11px] text-slate-700">
                             {qtdT > 1 && <b className="text-amber-600">{qtdT}x </b>}
                             {it0?.produto}
                             {l.itens.length > 1 ? ` +${l.itens.length - 1}` : ""}
                           </div>
-                          <div className="text-[11px] text-slate-500">
+                          <div className="mt-0.5 truncate text-[10px] text-slate-500">
                             {new Date(l.data).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}
+                            {" · "}
+                            <span className="font-mono">{l.itens.length > 1 ? `${l.itens.length} SKUs` : l.sku || "sem SKU"}</span>
                             {l.origem ? ` · ${ORIGENS_VENDA[l.origem] ?? l.origem}` : ""}
                           </div>
                         </div>
@@ -1101,8 +1107,6 @@ export default function PedidosPage() {
                       </summary>
                       <div className="mt-2 space-y-1 border-t border-slate-100 pt-2 text-xs">
                         {[
-                          ["Pedido", l.pedido],
-                          ["SKU", l.itens.length > 1 ? `${l.itens.length} variações` : l.sku || "—"],
                           ["Venda", brl(l.preco)],
                           ["Comissão", brl(Math.max(0, l.comissao - l.afiliado))],
                           ...(l.afiliado > 0 ? [["Afiliado", brl(l.afiliado)]] : []),
