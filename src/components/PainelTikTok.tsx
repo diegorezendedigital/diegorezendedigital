@@ -39,6 +39,75 @@ const SQL = `create table if not exists public.tiktok_connections (
 alter table public.tiktok_connections enable row level security;
 notify pgrst, 'reload schema';`;
 
+type FuncaoAPI = { chave: string; nome: string; usado: string; estado: "ok" | "sem_permissao" | "erro"; detalhe?: string };
+type PermissoesLoja = { shop_id: string; erro?: string; funcoes?: FuncaoAPI[] };
+
+function FuncoesAPI({ lojas }: { lojas: { shop_id: string; shop_name?: string | null; store_name?: string | null }[] }) {
+  const [dados, setDados] = useState<PermissoesLoja[] | null>(null);
+  const [carregando, setCarregando] = useState(false);
+  const [falha, setFalha] = useState("");
+  const chave = lojas.map((l) => l.shop_id).join(",");
+  const carregar = useCallback(async () => {
+    setCarregando(true);
+    setFalha("");
+    try {
+      const r = await apiFetch<{ lojas: PermissoesLoja[] }>("/api/tiktok/permissoes");
+      setDados(r.lojas);
+    } catch (e) {
+      setFalha(e instanceof Error ? e.message : String(e));
+    } finally {
+      setCarregando(false);
+    }
+  }, []);
+  useEffect(() => {
+    if (chave) void carregar();
+  }, [chave, carregar]);
+  if (!lojas.length) return null;
+  const nome = (id: string) => {
+    const l = lojas.find((x) => x.shop_id === id);
+    return l?.store_name || l?.shop_name || id;
+  };
+  const cor = { ok: "bg-emerald-50 text-emerald-700", sem_permissao: "bg-red-50 text-red-700", erro: "bg-amber-50 text-amber-800" } as const;
+  const rotulo = { ok: "Ativa", sem_permissao: "Sem permissão", erro: "Com erro" } as const;
+  return (
+    <div className="card space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 className="font-semibold text-slate-900">Funções da API liberadas</h3>
+          <p className="text-xs text-slate-500">Teste de leitura em cada função da TikTok Shop. Nada é alterado na loja.</p>
+        </div>
+        <button className="btn-ghost !px-3 !py-1.5 text-xs" onClick={carregar} disabled={carregando}>
+          {carregando ? "Testando…" : "Testar de novo"}
+        </button>
+      </div>
+      {falha && <p className="text-sm text-red-700">{falha}</p>}
+      {!dados && carregando && <p className="text-sm text-slate-500">Testando as funções…</p>}
+      {(dados ?? []).map((l) => (
+        <div key={l.shop_id} className="space-y-2">
+          {lojas.length > 1 && <p className="text-sm font-medium text-slate-800">{nome(l.shop_id)}</p>}
+          {l.erro ? (
+            <p className="text-sm text-red-700">{l.erro}</p>
+          ) : (
+            <ul className="divide-y divide-slate-100">
+              {(l.funcoes ?? []).map((f) => (
+                <li key={f.chave} className="flex items-start justify-between gap-3 py-2">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-slate-900">{f.nome}</p>
+                    <p className="text-xs text-slate-500">{f.usado}</p>
+                    {f.estado !== "ok" && f.detalhe && <p className="mt-0.5 break-words text-[11px] text-slate-500">{f.detalhe}</p>}
+                    {f.estado === "sem_permissao" && <p className="mt-0.5 text-[11px] text-red-700">Peça a permissão no Partner Center e depois use Reconectar.</p>}
+                  </div>
+                  <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${cor[f.estado]}`}>{rotulo[f.estado]}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export default function PainelTikTok({ empresas, aoContar }: { empresas: Company[]; aoContar?: (n: number) => void }) {
   const [lojas, setLojas] = useState<LojaTikTok[]>([]);
   const [erro, setErro] = useState("");
@@ -220,6 +289,7 @@ export default function PainelTikTok({ empresas, aoContar }: { empresas: Company
           </tbody>
         </table>
       </div>
+      <FuncoesAPI lojas={lojas} />
     </section>
   );
 }
