@@ -17,6 +17,16 @@ type ContaML = {
   ml_user_id: string; nickname: string | null; level_id?: string | null; power_seller_status?: string | null; ml_error?: string;
   metrics?: { claims?: { rate?: number }; delayed_handling_time?: { rate?: number }; cancellations?: { rate?: number } } | null;
 };
+type LojaTikTok = {
+  shop_id: string;
+  nome: string;
+  vendedor?: string | null;
+  regiao?: string | null;
+  autorizacao_ate?: string | null;
+  erro?: string;
+  produtos?: { ativos: number | null; reprovados: number | null; congelados: number | null; desativados_tiktok: number | null; em_analise: number | null };
+  tentativas?: { rota: string; ok: boolean; resposta?: unknown; erro?: string }[];
+};
 type LojaShopee = { shop_id: string; nome: string; nota?: number | null; penalidade?: number | null; falhas?: number; erro?: string };
 type ContaShopee = { shop_id: string; shop_name: string | null; store_name: string | null; refresh_expires_at: string | null };
 type Periodo = "hoje" | "ontem" | "7d" | "mes";
@@ -225,6 +235,7 @@ export default function InicioPage() {
   const [periodo, setPeriodo] = useState<Periodo>("hoje");
   const [ml, setMl] = useState<ContaML[] | null>(null);
   const [shopee, setShopee] = useState<LojaShopee[] | null>(null);
+  const [tiktok, setTiktok] = useState<LojaTikTok[] | null>(null);
   const [contasShopee, setContasShopee] = useState<ContaShopee[]>([]);
   const [nome, setNome] = useState("");
   const [nomeLoja, setNomeLoja] = useState("");
@@ -261,6 +272,7 @@ export default function InicioPage() {
       }
     })();
     apiFetch<{ accounts: ContaML[] }>("/api/ml/status").then((r) => setMl(r.accounts)).catch(() => setMl([]));
+    apiFetch<{ lojas: LojaTikTok[] }>("/api/tiktok/saude").then((r) => setTiktok(r.lojas)).catch(() => setTiktok([]));
     apiFetch<{ lojas: LojaShopee[] }>("/api/shopee/saude").then((r) => setShopee(r.lojas)).catch(() => setShopee([]));
     apiFetch<{ accounts: ContaShopee[] }>("/api/shopee/accounts").then((r) => setContasShopee(r.accounts ?? [])).catch(() => {});
   }, []);
@@ -618,13 +630,62 @@ export default function InicioPage() {
               )}
             </div>
           ))}
-          <div className="card space-y-2 !p-4 opacity-70">
-            <div className="flex items-center gap-2">
-              <MarcaMP mp="tiktok_shop" tamanho={24} />
-              <p className="text-sm font-semibold text-slate-900">TikTok Shop</p>
+          {tiktok === null && <div className="card text-sm text-slate-500">Carregando TikTok Shop…</div>}
+          {(tiktok ?? []).length === 0 && tiktok !== null && (
+            <div className="card space-y-2 !p-4">
+              <div className="flex items-center gap-2">
+                <MarcaMP mp="tiktok_shop" tamanho={24} />
+                <p className="text-sm font-semibold text-slate-900">TikTok Shop</p>
+              </div>
+              <p className="text-xs text-slate-500">Nenhuma loja conectada. Conecte em Integrações.</p>
             </div>
-            <p className="text-xs text-slate-500">Em breve: entra quando o app for aprovado e a loja conectada.</p>
-          </div>
+          )}
+          {(tiktok ?? []).map((t) => {
+            const p = t.produtos;
+            const alerta = p ? (p.reprovados ?? 0) + (p.congelados ?? 0) + (p.desativados_tiktok ?? 0) : 0;
+            const itens: [string, number | null | undefined, boolean][] = p
+              ? [["Ativos", p.ativos, false], ["Em análise", p.em_analise, false], ["Reprovados", p.reprovados, true], ["Congelados", p.congelados, true], ["Desativ. TikTok", p.desativados_tiktok, true]]
+              : [];
+            return (
+              <div key={t.shop_id} className="card space-y-3 !p-4">
+                <div className="flex items-center gap-2">
+                  <MarcaMP mp="tiktok_shop" tamanho={24} />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-semibold text-slate-900">{t.nome}</p>
+                    <p className="text-[11px] text-slate-500">TikTok Shop{t.regiao ? ` · ${t.regiao}` : ""}</p>
+                  </div>
+                  {!t.erro && (
+                    <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${alerta > 0 ? "bg-red-50 text-red-700" : "bg-emerald-50 text-emerald-700"}`}>
+                      {alerta > 0 ? `${alerta} com problema` : "Sem penalidade"}
+                    </span>
+                  )}
+                </div>
+                {t.erro ? (
+                  <p className="text-xs text-red-600">{t.erro}</p>
+                ) : (
+                  <>
+                    <div className="grid grid-cols-3 gap-2">
+                      {itens.map(([nome, v, ruim]) => (
+                        <div key={nome} className="rounded-xl bg-slate-50 px-2 py-1.5 text-center">
+                          <p className={`text-sm font-bold ${ruim && (v ?? 0) > 0 ? "text-red-600" : "text-slate-900"}`}>{v ?? "—"}</p>
+                          <p className="text-[10px] text-slate-500">{nome}</p>
+                        </div>
+                      ))}
+                    </div>
+                    <p className="text-[11px] text-slate-500">
+                      Nota e pontos de penalidade oficiais ficam no Seller Center (Saúde da conta). Aqui mostramos os produtos reprovados, congelados ou desativados pela TikTok.
+                    </p>
+                    {t.tentativas && (
+                      <details className="text-[11px] text-slate-500">
+                        <summary className="cursor-pointer">Dados de desempenho da API</summary>
+                        <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-all rounded bg-slate-50 p-2 text-[10px]">{JSON.stringify(t.tentativas, null, 1)}</pre>
+                      </details>
+                    )}
+                  </>
+                )}
+              </div>
+            );
+          })}
         </div>
       </div>
 
