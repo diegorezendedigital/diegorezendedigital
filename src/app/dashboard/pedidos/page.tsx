@@ -600,24 +600,44 @@ export default function PedidosPage() {
   useEffect(() => {
     try { setAutoLigado(localStorage.getItem("pedidos_auto") !== "0"); } catch { /* sem armazenamento */ }
   }, []);
+  // Rodada automática: busca os pedidos novos nos marketplaces, completa o custo dos que ficaram sem custo e recarrega a lista.
+  // Roda sozinha assim que a tela abre (últimos 3 dias) e depois a cada 3 minutos enquanto a aba estiver visível.
+  const rodadaAuto = useCallback(async (dias: number) => {
+    if (ocupadoRef.current) return;
+    setRodandoAuto(true);
+    ocupadoRef.current = true;
+    try {
+      await sincronizarVendas(dias, () => {});
+      const iso = (t: number) => new Date(t - 3 * 3600000).toISOString().slice(0, 10);
+      const ate = iso(Date.now());
+      const de = iso(Date.now() - (dias - 1) * 86400000);
+      try {
+        for (let i = 0; i < 3; i++) {
+          const r = await apiFetch<{ parcial: boolean }>("/api/vendas/reprocessar-custos", { method: "POST", body: JSON.stringify({ de, ate, lojas: [], modo: "sem_custo_atual" }) });
+          if (!r.parcial) break;
+        }
+      } catch {
+        /* sem custo a completar agora: segue */
+      }
+      setUltimaAuto(new Date());
+      await carregarRef.current();
+    } catch {
+      /* falha silenciosa: tenta de novo na próxima rodada */
+    } finally {
+      ocupadoRef.current = false;
+      setRodandoAuto(false);
+    }
+  }, []);
+  useEffect(() => {
+    void rodadaAuto(3);
+  }, [rodadaAuto]);
   useEffect(() => {
     if (!autoLigado) return;
-    async function rodada() {
-      if (ocupadoRef.current || document.visibilityState !== "visible") return;
-      setRodandoAuto(true);
-      try {
-        await sincronizarVendas(1, () => {});
-        setUltimaAuto(new Date());
-        await carregarRef.current();
-      } catch {
-        /* falha silenciosa: tenta de novo na próxima rodada */
-      } finally {
-        setRodandoAuto(false);
-      }
-    }
-    const t = setInterval(rodada, 5 * 60 * 1000);
+    const t = setInterval(() => {
+      if (document.visibilityState === "visible") void rodadaAuto(1);
+    }, 3 * 60 * 1000);
     return () => clearInterval(t);
-  }, [autoLigado]);
+  }, [autoLigado, rodadaAuto]);
 
   const baseFiltrada = useMemo(() => {
     const q = busca.trim().toLowerCase();
@@ -774,9 +794,9 @@ export default function PedidosPage() {
           </p>
         </div>
         <div className="flex flex-col items-end gap-1">
-          <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-500" title="Enquanto esta tela estiver aberta, os pedidos de hoje são buscados nos marketplaces a cada 5 minutos">
+          <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-500" title="Ao abrir e a cada 3 minutos, esta tela busca os pedidos novos nos marketplaces e completa o custo dos que estão sem custo">
             <input type="checkbox" checked={autoLigado} onChange={(e) => { setAutoLigado(e.target.checked); try { localStorage.setItem("pedidos_auto", e.target.checked ? "1" : "0"); } catch { /* sem armazenamento */ } }} />
-            Atualizar a cada 5 min
+            Atualizar a cada 3 min
             {rodandoAuto ? <span className="text-brand">· atualizando…</span> : ultimaAuto ? <span>· última às {ultimaAuto.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</span> : null}
           </label>
           <div className="flex flex-wrap items-end justify-end gap-2">
