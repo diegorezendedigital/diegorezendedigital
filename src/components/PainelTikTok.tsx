@@ -39,7 +39,7 @@ const SQL = `create table if not exists public.tiktok_connections (
 alter table public.tiktok_connections enable row level security;
 notify pgrst, 'reload schema';`;
 
-type FuncaoAPI = { chave: string; nome: string; usado: string; estado: "ok" | "sem_permissao" | "erro"; detalhe?: string };
+type FuncaoAPI = { chave: string; nome: string; usado: string; estado: "ok" | "sem_permissao" | "indisponivel" | "erro"; detalhe?: string };
 type EscopoAPI = { chave: string; nome: string; concedido: boolean | null };
 type PermissoesLoja = { shop_id: string; erro?: string; funcoes?: FuncaoAPI[]; escopos?: EscopoAPI[] };
 
@@ -68,8 +68,8 @@ function FuncoesAPI({ lojas }: { lojas: { shop_id: string; shop_name?: string | 
     const l = lojas.find((x) => x.shop_id === id);
     return l?.store_name || l?.shop_name || id;
   };
-  const cor = { ok: "bg-emerald-50 text-emerald-700", sem_permissao: "bg-red-50 text-red-700", erro: "bg-amber-50 text-amber-800" } as const;
-  const rotulo = { ok: "Ativa", sem_permissao: "Sem permissão", erro: "Com erro" } as const;
+  const cor = { ok: "bg-emerald-50 text-emerald-700", sem_permissao: "bg-red-50 text-red-700", indisponivel: "bg-slate-100 text-slate-600", erro: "bg-amber-50 text-amber-800" } as const;
+  const rotulo = { ok: "Ativa", sem_permissao: "Sem permissão", indisponivel: "Indisponível para lojas do Brasil", erro: "Com erro" } as const;
   return (
     <div className="card space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -95,7 +95,7 @@ function FuncoesAPI({ lojas }: { lojas: { shop_id: string; shop_name?: string | 
                   <div className="min-w-0">
                     <p className="text-sm font-medium text-slate-900">{f.nome}</p>
                     <p className="text-xs text-slate-500">{f.usado}</p>
-                    {f.estado !== "ok" && f.detalhe && <p className="mt-0.5 break-words text-[11px] text-slate-500">{f.detalhe}</p>}
+                    {f.estado !== "ok" && f.estado !== "indisponivel" && f.detalhe && <p className="mt-0.5 break-words text-[11px] text-slate-500">{f.detalhe}</p>}
                     {f.estado === "sem_permissao" && <p className="mt-0.5 text-[11px] text-red-700">Peça a permissão no Partner Center e depois use Reconectar.</p>}
                   </div>
                   <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${cor[f.estado]}`}>{rotulo[f.estado]}</span>

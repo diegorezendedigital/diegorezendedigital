@@ -24,6 +24,8 @@ type LojaTikTok = {
   regiao?: string | null;
   autorizacao_ate?: string | null;
   nota?: number | null;
+  saude?: { estado: "ok" | "indisponivel" | "sem_permissao" | "erro"; detalhe?: string };
+  nota_produtos?: { estado: "ok" | "indisponivel" | "sem_permissao" | "erro"; detalhe?: string; total?: number; itens?: { id: string; nome: string; nota: number | null }[] };
   erro?: string;
   produtos?: { ativos: number | null; reprovados: number | null; congelados: number | null; desativados_tiktok: number | null; em_analise: number | null };
   tentativas?: { rota: string; ok: boolean; resposta?: unknown; erro?: string }[];
@@ -673,10 +675,41 @@ export default function InicioPage() {
                         </div>
                       ))}
                     </div>
-                    {t.nota != null && (
+                    {t.nota != null ? (
                       <p className="text-sm text-slate-900">
                         Nota de desempenho (SPS): <b>{t.nota}</b>
                       </p>
+                    ) : t.saude?.estado === "indisponivel" ? (
+                      <p className="text-xs text-slate-500">Nota da loja (SPS): indisponível para lojas do Brasil.</p>
+                    ) : t.saude?.estado === "sem_permissao" ? (
+                      <p className="text-xs text-red-600">Nota da loja: sem permissão. Reconecte a loja em Integrações.</p>
+                    ) : t.saude?.estado === "erro" ? (
+                      <p className="text-xs text-amber-700">Nota da loja: a TikTok não respondeu ({t.saude.detalhe?.slice(0, 80)}).</p>
+                    ) : null}
+                    {t.nota_produtos && (
+                      <div className="rounded-xl bg-slate-50 p-2">
+                        <p className="text-xs font-semibold text-slate-700">Nota dos produtos</p>
+                        {t.nota_produtos.estado === "ok" ? (
+                          (t.nota_produtos.itens ?? []).length ? (
+                            <ul className="mt-1 space-y-0.5">
+                              {(t.nota_produtos.itens ?? []).map((i) => (
+                                <li key={i.id || i.nome} className="flex justify-between gap-2 text-[11px] text-slate-600">
+                                  <span className="min-w-0 truncate">{i.nome || i.id}</span>
+                                  <b className="shrink-0 text-slate-900">{i.nota ?? "—"}</b>
+                                </li>
+                              ))}
+                            </ul>
+                          ) : (
+                            <p className="text-[11px] text-slate-500">A TikTok não trouxe notas de produtos agora.</p>
+                          )
+                        ) : t.nota_produtos.estado === "indisponivel" ? (
+                          <p className="text-[11px] text-slate-500">Indisponível para lojas do Brasil.</p>
+                        ) : t.nota_produtos.estado === "sem_permissao" ? (
+                          <p className="text-[11px] text-red-600">Sem permissão. Reconecte a loja em Integrações.</p>
+                        ) : (
+                          <p className="text-[11px] text-amber-700">A TikTok não respondeu ({t.nota_produtos.detalhe?.slice(0, 80)}).</p>
+                        )}
+                      </div>
                     )}
                     <p className="text-[11px] text-slate-500">
                       Nota e pontos de penalidade oficiais ficam no Seller Center (Saúde da conta). Aqui mostramos os produtos reprovados, congelados ou desativados pela TikTok.

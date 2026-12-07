@@ -56,22 +56,15 @@ const TESTES: Teste[] = [
   },
   {
     chave: "saude",
-    nome: "Saúde da conta",
-    usado: "Nota de desempenho e métricas da loja (Account Health)",
-    rodar: async (t, c) => {
-      const rotas = ["/analytics/202606/shop/sps/overview", "/analytics/202606/sps/overview", "/analytics/202606/shop_sps/overview", "/account_health/202606/overview"];
-      let ultimo = "";
-      for (const r of rotas) {
-        try {
-          return await ttsRequest("GET", r, t, { query: {}, shopCipher: c });
-        } catch (e) {
-          const m = e instanceof Error ? e.message : String(e);
-          if (/105005|scope|access denied/i.test(m)) throw e; // sem permissão: não adianta tentar outros caminhos
-          ultimo = m;
-        }
-      }
-      throw new Error(`A TikTok não respondeu nos endereços testados (${ultimo})`);
-    },
+    nome: "Saúde da conta (nota SPS)",
+    usado: "Nota de desempenho da loja e métricas (Account Health)",
+    rodar: (t, c) => ttsRequest("GET", "/analytics/202611/shop_performances/overview", t, { query: {}, shopCipher: c }),
+  },
+  {
+    chave: "nota_produtos",
+    nome: "Nota dos produtos",
+    usado: "Nota de qualidade de cada produto (o dado de saúde que a API entrega para lojas do Brasil)",
+    rodar: (t, c) => ttsRequest("GET", "/analytics/202611/product_scores", t, { query: { page_size: 1 }, shopCipher: c }),
   },
 ];
 
@@ -109,7 +102,7 @@ const ESCOPOS: [string, string][] = [
 
 export type EscopoLoja = { chave: string; nome: string; concedido: boolean | null };
 
-export type ResultadoPermissao = { chave: string; nome: string; usado: string; estado: "ok" | "sem_permissao" | "erro"; detalhe?: string };
+export type ResultadoPermissao = { chave: string; nome: string; usado: string; estado: "ok" | "sem_permissao" | "indisponivel" | "erro"; detalhe?: string };
 
 export async function GET(req: Request) {
   const user = await userFromRequest(req);
@@ -153,7 +146,8 @@ export async function GET(req: Request) {
         } catch (e) {
           const m = e instanceof Error ? e.message : String(e);
           const semPermissao = /105005|scope|permission|not authorized|no access|unauthor/i.test(m);
-          return { ...base, estado: semPermissao ? "sem_permissao" : "erro", detalhe: m.replace(/^TikTok Shop:\s*/, "").slice(0, 200) };
+          const indisponivel = !semPermissao && /market|region|country|not support|unsupported|not available|not eligible/i.test(m);
+          return { ...base, estado: semPermissao ? "sem_permissao" : indisponivel ? "indisponivel" : "erro", detalhe: m.replace(/^TikTok Shop:\s*/, "").slice(0, 200) };
         }
       })
     );
