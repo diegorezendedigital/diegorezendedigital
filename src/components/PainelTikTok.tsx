@@ -40,7 +40,8 @@ alter table public.tiktok_connections enable row level security;
 notify pgrst, 'reload schema';`;
 
 type FuncaoAPI = { chave: string; nome: string; usado: string; estado: "ok" | "sem_permissao" | "erro"; detalhe?: string };
-type PermissoesLoja = { shop_id: string; erro?: string; funcoes?: FuncaoAPI[] };
+type EscopoAPI = { chave: string; nome: string; concedido: boolean | null };
+type PermissoesLoja = { shop_id: string; erro?: string; funcoes?: FuncaoAPI[]; escopos?: EscopoAPI[] };
 
 function FuncoesAPI({ lojas }: { lojas: { shop_id: string; shop_name?: string | null; store_name?: string | null }[] }) {
   const [dados, setDados] = useState<PermissoesLoja[] | null>(null);
@@ -101,6 +102,29 @@ function FuncoesAPI({ lojas }: { lojas: { shop_id: string; shop_name?: string | 
                 </li>
               ))}
             </ul>
+          )}
+          {l.escopos && (
+            <details className="rounded-xl bg-slate-50 p-3 text-xs">
+              <summary className="cursor-pointer font-medium text-slate-700">
+                Permissões (escopos) do app: {l.escopos.filter((e) => e.concedido).length} concedidas ao token desta loja
+              </summary>
+              <ul className="mt-2 space-y-1">
+                {l.escopos.map((e) => (
+                  <li key={e.chave} className="flex items-center justify-between gap-2">
+                    <span className="min-w-0">
+                      <code className="break-all text-[11px] text-slate-800">{e.chave}</code>
+                      <span className="ml-1 text-slate-500">· {e.nome}</span>
+                    </span>
+                    <span className={`shrink-0 font-semibold ${e.concedido ? "text-emerald-700" : e.concedido === false ? "text-red-600" : "text-slate-400"}`}>
+                      {e.concedido ? "✓ concedida" : e.concedido === false ? "✗ não concedida" : "?"}
+                    </span>
+                  </li>
+                ))}
+                <li className="flex items-center justify-between gap-2 border-t border-slate-200 pt-1">
+                  <span><code className="text-[11px] text-slate-800">affiliate…</code><span className="ml-1 text-slate-500">· Afiliados (não existe na lista do app)</span></span>
+                </li>
+              </ul>
+            </details>
           )}
         </div>
       ))}

@@ -27,6 +27,7 @@ export type TokensTikTok = {
   open_id?: string;
   seller_name?: string;
   seller_base_region?: string;
+  granted_scopes?: string[];
 };
 
 async function chamarAuth(params: Record<string, string>): Promise<TokensTikTok> {

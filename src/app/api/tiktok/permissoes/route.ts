@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin, userFromRequest } from "@/lib/server/supabase-admin";
-import { tokenTikTok, ttsRequest } from "@/lib/server/tiktok";
+import { renovarToken, tokenTikTok, ttsRequest } from "@/lib/server/tiktok";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -75,15 +75,70 @@ const TESTES: Teste[] = [
   },
 ];
 
+// Permissões (escopos) do app no Partner Center, pela chave. "concedido" vem do token de cada loja (granted_scopes).
+const ESCOPOS: [string, string][] = [
+  ["seller.account_health.read", "Account Health (nota e métricas da loja)"],
+  ["data.bestselling.public.read", "Bestsellers"],
+  ["seller.finance.info", "Finance Information"],
+  ["seller.fulfillment.basic", "Fulfillment Basic"],
+  ["seller.global_product.category.info", "Global Category Information"],
+  ["seller.global_product.delete", "Global Product Delete"],
+  ["seller.global_product.info", "Global Product Information"],
+  ["seller.global_product.write", "Global Product Modify"],
+  ["seller.shop.info", "Global Shop Information"],
+  ["creator.data.live.read.public", "Live Data"],
+  ["seller.logistics", "Logistics Basic"],
+  ["seller.redeem_info.write", "Manage Seller Redeem Info Callback"],
+  ["seller.order.info", "Order Information"],
+  ["seller.fulfillment.package.write", "Package Split And Combine"],
+  ["seller.product.basic", "Product Basic"],
+  ["seller.product.delete", "Product Delete & Recover"],
+  ["seller.global_product.image_trans_task", "Product Image Translation"],
+  ["seller.product.write", "Product Modify"],
+  ["serller.product.optimize", "Product Optimization"],
+  ["seller.promotion.info", "Promotion Information"],
+  ["seller.promotion.write", "Promotion Modify"],
+  ["seller.return_refund.basic", "Return & Refund Basic"],
+  ["seller.growth.read", "Seller Growth Info"],
+  ["seller.growth.write", "Seller Growth Management"],
+  ["seller.authorization.info", "Shop Authorized Information"],
+  ["seller.shoppable.carousel", "Shoppable Carousel"],
+  ["data.shop_analytics.public.read", "TikTok Shop Analytics"],
+  ["seller.delivery.status.write", "Update Delivery Status"],
+];
+
+export type EscopoLoja = { chave: string; nome: string; concedido: boolean | null };
+
 export type ResultadoPermissao = { chave: string; nome: string; usado: string; estado: "ok" | "sem_permissao" | "erro"; detalhe?: string };
 
 export async function GET(req: Request) {
   const user = await userFromRequest(req);
   if (!user) return NextResponse.json({ error: "Não autenticado" }, { status: 401 });
   const { data } = await supabaseAdmin().from("tiktok_connections").select("shop_id").eq("store_id", user.id);
-  const lojas: { shop_id: string; erro?: string; funcoes?: ResultadoPermissao[] }[] = [];
+  const lojas: { shop_id: string; erro?: string; funcoes?: ResultadoPermissao[]; escopos?: EscopoLoja[] }[] = [];
   for (const c of data ?? []) {
     const shop_id = c.shop_id as string;
+    // Renova o token para a TikTok informar as permissões que ele tem hoje (granted_scopes) e guarda o novo token
+    let concedidos: string[] | null = null;
+    try {
+      const { data: cx } = await supabaseAdmin().from("tiktok_connections").select("refresh_token, open_id").eq("store_id", user.id).eq("shop_id", shop_id).maybeSingle();
+      if (cx?.refresh_token) {
+        const t = await renovarToken(cx.refresh_token as string);
+        await supabaseAdmin()
+          .from("tiktok_connections")
+          .update({
+            access_token: t.access_token,
+            refresh_token: t.refresh_token,
+            expires_at: new Date(t.access_token_expire_in * 1000).toISOString(),
+            ...(t.refresh_token_expire_in ? { refresh_expires_at: new Date(t.refresh_token_expire_in * 1000).toISOString() } : {}),
+          })
+          .eq("store_id", user.id)
+          .eq("open_id", cx.open_id as string);
+        concedidos = Array.isArray(t.granted_scopes) ? t.granted_scopes : null;
+      }
+    } catch {
+      /* segue com o token atual */
+    }
     const ac = await tokenTikTok(user.id, shop_id).catch(() => null);
     if (!ac) {
       lojas.push({ shop_id, erro: "Sem acesso: reconecte a loja" });
@@ -102,7 +157,12 @@ export async function GET(req: Request) {
         }
       })
     );
-    lojas.push({ shop_id, funcoes });
+    const conhecidos = new Set(ESCOPOS.map(([k]) => k));
+    const escopos: EscopoLoja[] = [
+      ...ESCOPOS.map(([chave, nome]) => ({ chave, nome, concedido: concedidos ? concedidos.includes(chave) : null })),
+      ...(concedidos ?? []).filter((k) => !conhecidos.has(k)).map((chave) => ({ chave, nome: "Outra permissão", concedido: true })),
+    ];
+    lojas.push({ shop_id, funcoes, escopos });
   }
   return NextResponse.json({ lojas });
 }
