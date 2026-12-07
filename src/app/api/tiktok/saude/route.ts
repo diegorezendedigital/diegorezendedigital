@@ -16,7 +16,7 @@ const STATUS = { ativos: "ACTIVATE", reprovados: "FAILED", congelados: "FREEZE",
 // A nota da loja (SPS) pode não existir para lojas do Brasil: nesse caso a tela mostra "indisponível", não erro.
 const ROTA_SAUDE = "/analytics/202611/shop_performances/overview";
 const ROTA_NOTA_PRODUTOS = "/analytics/202611/product_scores";
-export const MERCADO_NAO_SUPORTADO = /market|region|country|not support|unsupported|not available|nao suportad|not eligible/i;
+const MERCADO_NAO_SUPORTADO = /market|region|country|not support|unsupported|not available|nao suportad|not eligible/i;
 
 // Procura em qualquer resposta um número chamado "score" (a nota de 0 a 5)
 function procurarNota(respostas: unknown[]): number | null {
