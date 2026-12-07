@@ -54,6 +54,25 @@ const TESTES: Teste[] = [
       return ttsRequest("GET", "/analytics/202405/shop/performance", t, { query: { start_date_ge: dia(agora - 7 * 86400000), end_date_lt: dia(agora + 86400000), granularity: "ALL", currency: "LOCAL" }, shopCipher: c });
     },
   },
+  {
+    chave: "saude",
+    nome: "Saúde da conta",
+    usado: "Nota de desempenho e métricas da loja (Account Health)",
+    rodar: async (t, c) => {
+      const rotas = ["/analytics/202606/shop/sps/overview", "/analytics/202606/sps/overview", "/analytics/202606/shop_sps/overview", "/account_health/202606/overview"];
+      let ultimo = "";
+      for (const r of rotas) {
+        try {
+          return await ttsRequest("GET", r, t, { query: {}, shopCipher: c });
+        } catch (e) {
+          const m = e instanceof Error ? e.message : String(e);
+          if (/105005|scope|access denied/i.test(m)) throw e; // sem permissão: não adianta tentar outros caminhos
+          ultimo = m;
+        }
+      }
+      throw new Error(`A TikTok não respondeu nos endereços testados (${ultimo})`);
+    },
+  },
 ];
 
 export type ResultadoPermissao = { chave: string; nome: string; usado: string; estado: "ok" | "sem_permissao" | "erro"; detalhe?: string };

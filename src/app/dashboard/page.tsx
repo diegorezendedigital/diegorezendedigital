@@ -23,6 +23,7 @@ type LojaTikTok = {
   vendedor?: string | null;
   regiao?: string | null;
   autorizacao_ate?: string | null;
+  nota?: number | null;
   erro?: string;
   produtos?: { ativos: number | null; reprovados: number | null; congelados: number | null; desativados_tiktok: number | null; em_analise: number | null };
   tentativas?: { rota: string; ok: boolean; resposta?: unknown; erro?: string }[];
@@ -672,6 +673,11 @@ export default function InicioPage() {
                         </div>
                       ))}
                     </div>
+                    {t.nota != null && (
+                      <p className="text-sm text-slate-900">
+                        Nota de desempenho (SPS): <b>{t.nota}</b>
+                      </p>
+                    )}
                     <p className="text-[11px] text-slate-500">
                       Nota e pontos de penalidade oficiais ficam no Seller Center (Saúde da conta). Aqui mostramos os produtos reprovados, congelados ou desativados pela TikTok.
                     </p>
