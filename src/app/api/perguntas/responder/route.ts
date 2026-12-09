@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { exigirAba, userFromRequest } from "@/lib/server/supabase-admin";
-import { getAccessToken, mlPost } from "@/lib/server/ml";
+import { getAccessToken, mlGet, mlPost } from "@/lib/server/ml";
 import { shopeePost, tokenShopee } from "@/lib/server/shopee";
 import { tokenTikTok, ttsRequest } from "@/lib/server/tiktok";
 
@@ -29,6 +29,8 @@ export async function POST(req: Request) {
         const comprador = b.extra?.comprador;
         if (!comprador) throw new Error("Não achei o comprador desta conversa");
         await mlPost(token, `/messages/packs/${encodeURIComponent(b.id)}/sellers/${b.conta}?tag=post_sale`, { from: { user_id: b.conta }, to: { user_id: comprador }, text: texto });
+        // Ler a conversa marca como lida no Mercado Livre; assim ela sai da lista de não lidas depois da resposta
+        await mlGet(token, `/messages/packs/${encodeURIComponent(b.id)}/sellers/${b.conta}?tag=post_sale&limit=1`).catch(() => null);
       }
     } else if (b.mp === "shopee") {
       const token = await tokenShopee(user.id, b.conta);

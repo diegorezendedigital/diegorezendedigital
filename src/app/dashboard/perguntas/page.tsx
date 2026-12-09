@@ -3,65 +3,126 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { apiFetch } from "@/lib/supabase/client";
 import MarcaMP from "@/components/MarcaMP";
-import type { Fonte, Mensagem } from "@/app/api/perguntas/route";
+import type { Balao, Conversa, Fonte, MP } from "@/lib/perguntas-tipos";
 
-const MP_ID: Record<string, string> = { mercado_livre: "mercado_livre", shopee: "shopee", tiktok: "tiktok_shop" };
-const MP_NOME: Record<string, string> = { mercado_livre: "Mercado Livre", shopee: "Shopee", tiktok: "TikTok Shop" };
-const CANAL: Record<string, string> = { pergunta: "Pergunta", pos_venda: "Pós-venda", avaliacao: "Avaliação", chat: "Chat" };
+const MP_ID: Record<MP, string> = { mercado_livre: "mercado_livre", shopee: "shopee", tiktok: "tiktok_shop" };
+const MP_NOME: Record<MP, string> = { mercado_livre: "Mercado Livre", shopee: "Shopee", tiktok: "TikTok Shop" };
+const CANAL_NOME: Record<string, string> = { pergunta: "Pergunta", pos_venda: "Pós-venda", avaliacao: "Avaliação", chat: "Chat" };
+const LIMITE_TEXTO: Record<string, number> = { pergunta: 2000, pos_venda: 350, avaliacao: 500, chat: 1000 };
 const ESTADO: Record<Fonte["estado"], { t: string; c: string }> = {
   ok: { t: "Liberado", c: "bg-emerald-100 text-emerald-700" },
   sem_permissao: { t: "Sem permissão", c: "bg-amber-100 text-amber-800" },
   indisponivel: { t: "Indisponível", c: "bg-slate-200 text-slate-600" },
   erro: { t: "Com erro", c: "bg-red-100 text-red-700" },
 };
+const ABAS = [
+  { id: "todas", nome: "Todas" },
+  { id: "pergunta", nome: "Perguntas" },
+  { id: "mensagem", nome: "Mensagens" },
+  { id: "avaliacao", nome: "Avaliações" },
+] as const;
+const CORES = ["bg-violet-500", "bg-sky-500", "bg-emerald-500", "bg-amber-500", "bg-rose-500", "bg-teal-500", "bg-indigo-500", "bg-fuchsia-500"];
 
-function quando(iso: string) {
+const chaveLoja = (mp: string, conta: string) => `${mp}:${conta}`;
+const cor = (s: string) => CORES[Array.from(s).reduce((a, c) => a + c.charCodeAt(0), 0) % CORES.length];
+
+function hora(iso: string) {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime()) || d.getTime() < 1e11) return "";
-  const min = Math.round((Date.now() - d.getTime()) / 60000);
-  if (min < 1) return "agora";
-  if (min < 60) return `${min} min`;
-  if (min < 1440) return `${Math.floor(min / 60)} h`;
-  if (min < 43200) return `${Math.floor(min / 1440)} d`;
-  return d.toLocaleDateString("pt-BR");
+  if (d.toDateString() === new Date().toDateString()) return d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  return d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
+}
+function horaCompleta(iso: string) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime()) || d.getTime() < 1e11) return "";
+  return d.toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+}
+
+function Contador({ n, className = "" }: { n: number; className?: string }) {
+  if (n <= 0) return null;
+  return <span className={`inline-flex min-w-[18px] items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-semibold leading-[18px] text-white ${className}`}>{n > 99 ? "99+" : n}</span>;
+}
+
+function Avatar({ c, badge, tamanho = 40 }: { c: Pick<Conversa, "titulo" | "avatar" | "imagem" | "mp" | "canal">; badge: number; tamanho?: number }) {
+  const [falhou, setFalhou] = useState(false);
+  const foto = !falhou ? c.avatar || c.imagem : null;
+  return (
+    <div className="relative shrink-0" style={{ width: tamanho, height: tamanho }}>
+      {foto ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={foto} alt="" onError={() => setFalhou(true)} className="h-full w-full rounded-full object-cover" />
+      ) : (
+        <div className={`flex h-full w-full items-center justify-center rounded-full text-sm font-semibold text-white ${cor(c.titulo)}`}>{(c.titulo || "?").trim().charAt(0).toUpperCase()}</div>
+      )}
+      <span className="absolute -bottom-0.5 -right-0.5 rounded-full bg-white p-px">
+        <MarcaMP mp={MP_ID[c.mp]} tamanho={14} />
+      </span>
+      <Contador n={badge} className="absolute -left-1 -top-1" />
+    </div>
+  );
 }
 
 export default function PerguntasPage() {
-  const [itens, setItens] = useState<Mensagem[]>([]);
+  const [itens, setItens] = useState<Conversa[]>([]);
   const [fontes, setFontes] = useState<Fonte[]>([]);
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState("");
-  const [mp, setMp] = useState("todos");
-  const [canal, setCanal] = useState("todos");
-  const [conta, setConta] = useState("todas");
+  const [loja, setLoja] = useState("todas"); // "todas" ou mp:conta
+  const [aba, setAba] = useState<(typeof ABAS)[number]["id"]>("todas");
   const [mostrar, setMostrar] = useState<"pendentes" | "todas">("pendentes");
+  const [ordem, setOrdem] = useState<"recentes" | "antigas">("recentes");
   const [busca, setBusca] = useState("");
-  const [aberto, setAberto] = useState<string | null>(null);
-  const [rascunho, setRascunho] = useState<Record<string, string>>({});
-  const [enviando, setEnviando] = useState<string | null>(null);
-  const [feitas, setFeitas] = useState<Record<string, string>>({});
-  const [msgs, setMsgs] = useState<Record<string, string>>({});
-  const [mapa, setMapa] = useState(false);
   const [soEstrelas, setSoEstrelas] = useState(false);
-  const [limite, setLimite] = useState(30);
-  const ocupado = useRef(false);
+  const [limite, setLimite] = useState(60);
+  const [sel, setSel] = useState<string | null>(null);
+  const [selObj, setSelObj] = useState<Conversa | null>(null);
+  const [painel, setPainel] = useState(false);
+  const [buscados, setBuscados] = useState<Record<string, Balao[]>>({});
+  const [erroThread, setErroThread] = useState<Record<string, string>>({});
+  const [carregandoThread, setCarregandoThread] = useState<string | null>(null);
+  const [locais, setLocais] = useState<Record<string, Balao[]>>({});
+  const [respondidas, setRespondidas] = useState<Record<string, number>>({});
+  const [rascunho, setRascunho] = useState<Record<string, string>>({});
+  const [enviando, setEnviando] = useState(false);
+  const [erroEnvio, setErroEnvio] = useState("");
+  const seq = useRef(0);
+  const corpoRef = useRef<HTMLDivElement>(null);
+  const selRef = useRef<Conversa | null>(null);
 
-  const carregar = useCallback(async (todas: boolean, silencioso = false) => {
-    if (ocupado.current) return;
-    ocupado.current = true;
-    if (!silencioso) setCarregando(true);
+  const buscarThread = useCallback(async (c: Conversa, silencioso: boolean) => {
+    if (!silencioso) setCarregandoThread(c.chave);
     try {
-      const j = await apiFetch<{ itens?: Mensagem[]; fontes?: Fonte[] }>(`/api/perguntas${todas ? "?respondidas=1" : ""}`);
-      setItens(j.itens ?? []);
-      setFontes(j.fontes ?? []);
-      setErro("");
+      const q = new URLSearchParams({ mp: c.mp, conta: c.conta, canal: c.canal, id: c.id, para: c.extra?.para ?? "" });
+      const j = await apiFetch<{ mensagens?: Balao[] }>(`/api/perguntas/conversa?${q}`);
+      setBuscados((x) => ({ ...x, [c.chave]: j.mensagens ?? [] }));
+      setErroThread((x) => ({ ...x, [c.chave]: "" }));
     } catch (e) {
-      setErro(e instanceof Error ? e.message : String(e));
+      setErroThread((x) => ({ ...x, [c.chave]: e instanceof Error ? e.message : String(e) }));
     } finally {
-      ocupado.current = false;
-      setCarregando(false);
+      setCarregandoThread((x) => (x === c.chave ? null : x));
     }
   }, []);
+
+  const carregar = useCallback(
+    async (todas: boolean, silencioso = false) => {
+      const meu = ++seq.current;
+      if (!silencioso) setCarregando(true);
+      try {
+        const j = await apiFetch<{ conversas?: Conversa[]; fontes?: Fonte[] }>(`/api/perguntas${todas ? "?respondidas=1" : ""}`);
+        if (meu !== seq.current) return; // chegou uma consulta mais nova
+        setItens(j.conversas ?? []);
+        setFontes(j.fontes ?? []);
+        setErro("");
+        // Conversa de chat aberta: traz as mensagens novas junto
+        if (selRef.current?.canal === "chat") buscarThread(selRef.current, true);
+      } catch (e) {
+        if (meu === seq.current) setErro(e instanceof Error ? e.message : String(e));
+      } finally {
+        if (meu === seq.current) setCarregando(false);
+      }
+    },
+    [buscarThread]
+  );
 
   useEffect(() => {
     carregar(mostrar === "todas");
@@ -70,220 +131,330 @@ export default function PerguntasPage() {
     const t = setInterval(() => carregar(mostrar === "todas", true), 120_000);
     return () => clearInterval(t);
   }, [carregar, mostrar]);
-
   useEffect(() => {
-    setLimite(30);
-  }, [mp, canal, conta, mostrar, busca, soEstrelas]);
+    setLimite(60);
+  }, [loja, aba, mostrar, busca, soEstrelas, ordem]);
 
-  const contas = useMemo(() => Array.from(new Map(fontes.map((f) => [f.conta, f.contaNome])).entries()), [fontes]);
-  // Avaliação só com estrelas (4 ou 5, sem comentário): não tem o que responder, então fica escondida até pedir
-  const soEstrela = (m: Mensagem) => m.canal === "avaliacao" && !m.texto.trim() && (m.nota ?? 5) >= 4;
-  const pendente = useCallback((m: Mensagem) => !m.respondida && !feitas[m.chave], [feitas]);
+  // Quem está esperando resposta (considera o que já respondemos nesta tela)
+  const pendente = useCallback((c: Conversa) => c.pendente && !(respondidas[c.chave] && new Date(c.data).getTime() <= respondidas[c.chave]), [respondidas]);
+  const badge = useCallback(
+    (c: Conversa) => {
+      if (!pendente(c)) return 0;
+      if (c.canal === "avaliacao") return (c.nota ?? 5) <= 3 ? 1 : 0;
+      return Math.max(1, c.naoLidas);
+    },
+    [pendente]
+  );
+  // Avaliação só com estrelas (4 ou 5, sem comentário): não tem o que responder, fica escondida até pedir
+  const soEstrela = (c: Conversa) => c.canal === "avaliacao" && !(c.mensagens?.[0]?.texto ?? "").trim() && (c.nota ?? 5) >= 4;
+
+  const lojas = useMemo(() => {
+    const m = new Map<string, { chave: string; mp: MP; nome: string }>();
+    for (const f of fontes) m.set(chaveLoja(f.mp, f.conta), { chave: chaveLoja(f.mp, f.conta), mp: f.mp, nome: f.contaNome });
+    return Array.from(m.values());
+  }, [fontes]);
+
+  const daAba = useCallback((c: Conversa, a: string) => a === "todas" || (a === "mensagem" ? c.canal === "pos_venda" || c.canal === "chat" : c.canal === a), []);
+  const visiveis = useMemo(() => itens.filter((c) => (mostrar === "todas" || pendente(c)) && (soEstrelas || !soEstrela(c))), [itens, mostrar, soEstrelas, pendente]);
+  const nPorLoja = (k: string) => itens.filter((c) => pendente(c) && badge(c) > 0 && (k === "todas" || chaveLoja(c.mp, c.conta) === k)).length;
+  const nPorAba = (a: string) => visiveis.filter((c) => daAba(c, a) && (loja === "todas" || chaveLoja(c.mp, c.conta) === loja)).length;
+  const nEstrelas = itens.filter((c) => pendente(c) && soEstrela(c)).length;
+
   const lista = useMemo(() => {
     const q = busca.trim().toLowerCase();
-    const peso = (m: Mensagem) => (m.canal === "avaliacao" ? 1 : 0); // perguntas e mensagens primeiro: o cliente está esperando
-    return itens
-      .filter(
-        (m) =>
-          (mp === "todos" || m.mp === mp) &&
-          (canal === "todos" || m.canal === canal) &&
-          (conta === "todas" || m.conta === conta) &&
-          (mostrar === "todas" || pendente(m)) &&
-          (soEstrelas || !soEstrela(m)) &&
-          (!q || `${m.texto} ${m.produto ?? ""} ${m.autor}`.toLowerCase().includes(q))
-      )
-      .sort((a, b) => Number(!pendente(a)) - Number(!pendente(b)) || peso(a) - peso(b) || (a.data < b.data ? 1 : -1));
-  }, [itens, mp, canal, conta, mostrar, busca, soEstrelas, pendente]);
-  // Contagens dos botões (conforme "só pendentes" ou "todas")
-  const contaveis = useMemo(() => itens.filter((m) => (mostrar === "todas" || pendente(m)) && (soEstrelas || !soEstrela(m))), [itens, mostrar, soEstrelas, pendente]);
-  const nPorMp = (x: string) => contaveis.filter((m) => x === "todos" || m.mp === x).length;
-  const nPorCanal = (x: string) => contaveis.filter((m) => x === "todos" || m.canal === x).length;
-  const nUrgentes = itens.filter((m) => pendente(m) && m.canal !== "avaliacao").length;
-  const nAvaliacoes = itens.filter((m) => pendente(m) && m.canal === "avaliacao" && !soEstrela(m)).length;
-  const nEstrelas = itens.filter((m) => pendente(m) && soEstrela(m)).length;
+    const peso = (c: Conversa) => (c.canal === "avaliacao" ? 1 : 0); // perguntas e mensagens primeiro: o cliente está esperando
+    return visiveis
+      .filter((c) => daAba(c, aba) && (loja === "todas" || chaveLoja(c.mp, c.conta) === loja) && (!q || `${c.titulo} ${c.previa} ${c.produto ?? ""} ${c.contaNome}`.toLowerCase().includes(q)))
+      .sort((a, b) => {
+        if (aba === "todas" && peso(a) !== peso(b)) return peso(a) - peso(b);
+        return ordem === "recentes" ? (a.data < b.data ? 1 : -1) : a.data < b.data ? -1 : 1;
+      });
+  }, [visiveis, aba, loja, busca, ordem, daAba]);
 
-  async function enviar(m: Mensagem) {
-    const texto = (rascunho[m.chave] ?? "").trim();
+  const aberta = useMemo(() => (sel ? itens.find((c) => c.chave === sel) ?? (selObj?.chave === sel ? selObj : null) : null), [itens, sel, selObj]);
+  useEffect(() => {
+    selRef.current = aberta;
+  }, [aberta]);
+
+  const abrir = useCallback(
+    (c: Conversa) => {
+      setSel(c.chave);
+      setSelObj(c);
+      setPainel(false);
+      setErroEnvio("");
+      if (c.canal === "chat") buscarThread(c, false);
+    },
+    [buscarThread]
+  );
+
+  const mensagens = useMemo<Balao[]>(() => {
+    if (!aberta) return [];
+    const base = buscados[aberta.chave] ?? aberta.mensagens ?? [];
+    const novas = (locais[aberta.chave] ?? []).filter((l) => !base.some((b) => b.de === "vendedor" && b.texto.trim() === l.texto.trim()));
+    return [...base, ...novas];
+  }, [aberta, buscados, locais]);
+
+  useEffect(() => {
+    const el = corpoRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [mensagens.length, sel, carregandoThread]);
+
+  const podeEnviar = !!aberta && (aberta.canal === "chat" || aberta.canal === "pos_venda" || pendente(aberta));
+
+  async function enviar() {
+    if (!aberta) return;
+    const c = aberta;
+    const texto = (rascunho[c.chave] ?? "").trim();
     if (!texto) return;
-    setEnviando(m.chave);
-    setMsgs((x) => ({ ...x, [m.chave]: "" }));
+    setEnviando(true);
+    setErroEnvio("");
     try {
-      await apiFetch("/api/perguntas/responder", { method: "POST", body: JSON.stringify({ mp: m.mp, conta: m.conta, canal: m.canal, id: m.id, texto, extra: m.extra }) });
-      setFeitas((x) => ({ ...x, [m.chave]: texto }));
-      setRascunho((x) => ({ ...x, [m.chave]: "" }));
-      setAberto(null);
+      await apiFetch("/api/perguntas/responder", { method: "POST", body: JSON.stringify({ mp: c.mp, conta: c.conta, canal: c.canal, id: c.id, texto, extra: c.extra }) });
+      setLocais((x) => ({ ...x, [c.chave]: [...(x[c.chave] ?? []), { id: `local-${Date.now()}`, de: "vendedor", texto, data: new Date().toISOString() }] }));
+      setRespondidas((x) => ({ ...x, [c.chave]: Date.now() }));
+      setRascunho((x) => ({ ...x, [c.chave]: "" }));
     } catch (e) {
-      setMsgs((x) => ({ ...x, [m.chave]: e instanceof Error ? e.message : String(e) }));
+      setErroEnvio(e instanceof Error ? e.message : String(e));
     } finally {
-      setEnviando(null);
+      setEnviando(false);
     }
   }
 
-  const chip = (ativo: boolean) => `rounded-full border px-3 py-1 text-xs ${ativo ? "border-slate-800 bg-slate-800 text-white" : "border-slate-300 bg-white text-slate-600"}`;
+  const problemas = fontes.filter((f) => f.estado !== "ok").length;
+  const liberadas = fontes.filter((f) => f.estado === "ok").length;
+  const linhaLoja = (ativa: boolean) => `flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-sm ${ativa ? "bg-brand-light font-semibold text-brand" : "text-slate-700 hover:bg-slate-100"}`;
+  const chip = (ativo: boolean) => `shrink-0 rounded-full px-3 py-1 text-xs ${ativo ? "bg-brand font-semibold text-white" : "bg-slate-100 text-slate-600"}`;
 
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="text-lg font-semibold">Perguntas e mensagens</h1>
-          <p className="text-xs text-slate-500">
-            Mercado Livre, Shopee e TikTok Shop em uma só caixa · {nUrgentes} perguntas e mensagens · {nAvaliacoes} avaliações com comentário · atualiza sozinho a cada 2 min
-          </p>
+    <div className="card flex h-[calc(100dvh-9rem)] min-h-[480px] overflow-hidden p-0 sm:p-0">
+      {/* Lojas (computador) */}
+      <aside className="hidden w-56 shrink-0 flex-col border-r border-slate-200 p-2 lg:flex">
+        <div className="px-2.5 pb-1 pt-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Lojas</div>
+        <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto">
+          <button onClick={() => setLoja("todas")} className={linhaLoja(loja === "todas")}>
+            <span className="min-w-0 flex-1 truncate">Todas as lojas</span>
+            <Contador n={nPorLoja("todas")} />
+          </button>
+          {lojas.map((l) => (
+            <button key={l.chave} onClick={() => setLoja(l.chave)} className={linhaLoja(loja === l.chave)}>
+              <MarcaMP mp={MP_ID[l.mp]} tamanho={16} />
+              <span className="min-w-0 flex-1 truncate">{l.nome}</span>
+              <Contador n={nPorLoja(l.chave)} />
+            </button>
+          ))}
         </div>
-        <button onClick={() => carregar(mostrar === "todas")} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm">
-          {carregando ? "Carregando…" : "Atualizar"}
+        <button onClick={() => { setPainel(true); setSel(null); }} className={`mt-2 rounded-xl border px-2.5 py-2 text-left text-xs ${painel ? "border-brand text-brand" : "border-slate-200 text-slate-600"}`}>
+          Funções da API · {liberadas}/{fontes.length}
+          {problemas > 0 && <span className="ml-1 text-amber-700">({problemas} com problema)</span>}
         </button>
-      </div>
+      </aside>
 
-      <div className="card space-y-2 p-3">
-        <div className="flex flex-wrap gap-1.5">
-          {["todos", "mercado_livre", "shopee", "tiktok"].map((x) => (
-            <button key={x} onClick={() => setMp(x)} className={chip(mp === x)}>
-              {x === "todos" ? "Todos" : MP_NOME[x]} ({nPorMp(x)})
+      {/* Lista de conversas */}
+      <section className={`min-w-0 flex-1 flex-col lg:w-[22rem] lg:max-w-[22rem] lg:flex-none lg:border-r lg:border-slate-200 ${aberta || painel ? "hidden lg:flex" : "flex"}`}>
+        {/* Lojas (celular) */}
+        <div className="flex gap-1.5 overflow-x-auto border-b border-slate-200 p-2 lg:hidden">
+          <button onClick={() => setLoja("todas")} className={`${chip(loja === "todas")} flex items-center gap-1`}>
+            Todas <Contador n={nPorLoja("todas")} />
+          </button>
+          {lojas.map((l) => (
+            <button key={l.chave} onClick={() => setLoja(l.chave)} className={`${chip(loja === l.chave)} flex items-center gap-1`}>
+              <MarcaMP mp={MP_ID[l.mp]} tamanho={14} />
+              <span className="max-w-[7rem] truncate">{l.nome}</span>
+              <Contador n={nPorLoja(l.chave)} />
             </button>
           ))}
-        </div>
-        <div className="flex flex-wrap gap-1.5">
-          {["todos", "pergunta", "pos_venda", "avaliacao", "chat"].map((x) => (
-            <button key={x} onClick={() => setCanal(x)} className={chip(canal === x)}>
-              {x === "todos" ? "Todos os tipos" : CANAL[x]} ({nPorCanal(x)})
-            </button>
-          ))}
-          {nEstrelas > 0 && (
-            <button onClick={() => setSoEstrelas(!soEstrelas)} className={chip(soEstrelas)}>
-              {soEstrelas ? "Mostrando" : "Mostrar"} avaliações só com estrelas ({nEstrelas})
-            </button>
-          )}
-          <button onClick={() => setMostrar(mostrar === "pendentes" ? "todas" : "pendentes")} className={chip(mostrar === "todas")}>
-            {mostrar === "todas" ? "Mostrando respondidas" : "Só pendentes"}
+          <button onClick={() => { setPainel(true); setSel(null); }} className={chip(false)}>
+            API {problemas > 0 ? `(${problemas}!)` : ""}
           </button>
         </div>
-        <div className="flex flex-wrap gap-2">
-          {contas.length > 1 && (
-            <select value={conta} onChange={(e) => setConta(e.target.value)} className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-sm">
-              <option value="todas">Todas as lojas</option>
-              {contas.map(([id, nome]) => (
-                <option key={id} value={id}>
-                  {nome}
-                </option>
-              ))}
-            </select>
+
+        <div className="space-y-2 border-b border-slate-200 p-2">
+          <div className="flex gap-1.5">
+            <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Pesquisar comprador, texto ou produto" className="input min-w-0 flex-1 py-1.5" />
+            <button onClick={() => carregar(mostrar === "todas")} title="Atualizar" className="rounded-xl border border-slate-200 px-3 text-sm text-slate-600 hover:bg-slate-100">
+              {carregando ? "…" : "↻"}
+            </button>
+          </div>
+          <div className="flex gap-1 overflow-x-auto">
+            {ABAS.map((a) => (
+              <button key={a.id} onClick={() => setAba(a.id)} className={chip(aba === a.id)}>
+                {a.nome} <span className="opacity-70">{nPorAba(a.id)}</span>
+              </button>
+            ))}
+          </div>
+          <div className="flex items-center justify-between text-[11px] text-slate-500">
+            <button onClick={() => setOrdem(ordem === "recentes" ? "antigas" : "recentes")} className="hover:text-slate-800">
+              Fila: {ordem === "recentes" ? "mais recentes" : "mais antigas"} ⇅
+            </button>
+            <button onClick={() => setMostrar(mostrar === "pendentes" ? "todas" : "pendentes")} className="hover:text-slate-800">
+              {mostrar === "todas" ? "Com respondidas" : "Só pendentes"} ⇄
+            </button>
+          </div>
+          {nEstrelas > 0 && (aba === "todas" || aba === "avaliacao") && (
+            <button onClick={() => setSoEstrelas(!soEstrelas)} className="text-[11px] text-brand underline">
+              {soEstrelas ? "Esconder" : "Mostrar"} avaliações só com estrelas ({nEstrelas})
+            </button>
           )}
-          <input value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="Buscar texto, produto, comprador" className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-sm" />
+          {problemas > 0 && (
+            <button onClick={() => { setPainel(true); setSel(null); }} className="block w-full rounded-lg bg-amber-50 px-2 py-1 text-left text-[11px] text-amber-800">
+              {problemas} {problemas === 1 ? "fonte não respondeu" : "fontes não responderam"} · ver detalhes
+            </button>
+          )}
         </div>
-      </div>
 
-      {erro && <div className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{erro}</div>}
-      {!carregando && !erro && lista.length === 0 && <div className="card p-6 text-center text-sm text-slate-500">Nada para mostrar com estes filtros.</div>}
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          {erro && <div className="m-2 rounded-lg bg-red-50 p-2 text-xs text-red-700">{erro}</div>}
+          {carregando && itens.length === 0 && <div className="p-6 text-center text-sm text-slate-500">Carregando conversas…</div>}
+          {!carregando && !erro && lista.length === 0 && <div className="p-6 text-center text-sm text-slate-500">Nenhuma conversa aqui.</div>}
+          {lista.slice(0, limite).map((c) => (
+            <button key={c.chave} onClick={() => abrir(c)} className={`flex w-full gap-3 border-b border-slate-100 px-3 py-2.5 text-left hover:bg-slate-50 ${sel === c.chave ? "bg-brand-light/60" : ""}`}>
+              <Avatar c={c} badge={badge(c)} />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="truncate text-sm font-medium text-slate-900">{c.titulo}</span>
+                  <span className="shrink-0 text-[11px] text-slate-400">{hora(c.data)}</span>
+                </div>
+                <div className="truncate text-[11px] text-slate-500">
+                  {c.contaNome} · {CANAL_NOME[c.canal]}
+                  {c.nota ? <span className="text-amber-500"> · {"★".repeat(c.nota)}</span> : null}
+                </div>
+                <div className={`truncate text-xs ${pendente(c) ? "text-slate-700" : "text-slate-400"}`}>{c.previa || "(sem texto)"}</div>
+              </div>
+            </button>
+          ))}
+          {lista.length > limite && (
+            <button onClick={() => setLimite(limite + 60)} className="w-full py-3 text-xs text-brand">
+              Mostrar mais ({lista.length - limite})
+            </button>
+          )}
+        </div>
+      </section>
 
-      <div className="grid items-start gap-2 lg:grid-cols-2">
-        {lista.slice(0, limite).map((m) => {
-          const respondido = m.respondida || !!feitas[m.chave];
-          const resp = feitas[m.chave] ?? m.resposta;
-          const aberta = aberto === m.chave;
-          return (
-            <div key={m.chave} className={`card p-3 ${m.nota && m.nota <= 3 && !respondido ? "border-l-4 border-red-400" : ""}`}>
-              <div className="flex items-start gap-2">
-                <MarcaMP mp={MP_ID[m.mp]} tamanho={18} />
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-500">
-                    <span className="rounded bg-slate-100 px-1.5 py-0.5 font-medium text-slate-700">{CANAL[m.canal]}</span>
-                    <span>{m.contaNome}</span>
-                    <span>·</span>
-                    <span>{m.autor}</span>
-                    <span>·</span>
-                    <span>{quando(m.data)}</span>
-                    {m.nota ? <span className="text-amber-600">{"★".repeat(m.nota)}</span> : null}
-                    {m.naoLidas ? <span className="rounded-full bg-red-500 px-1.5 text-white">{m.naoLidas}</span> : null}
-                    {respondido && <span className="rounded-full bg-emerald-100 px-1.5 text-emerald-700">respondida</span>}
+      {/* Conversa aberta */}
+      <section className={`min-w-0 flex-1 flex-col bg-slate-50/50 ${aberta || painel ? "flex" : "hidden lg:flex"}`}>
+        {painel ? (
+          <div className="flex min-h-0 flex-1 flex-col">
+            <div className="flex items-center gap-2 border-b border-slate-200 bg-white p-3">
+              <button onClick={() => setPainel(false)} className="rounded-lg px-2 py-1 text-slate-600 hover:bg-slate-100 lg:hidden">←</button>
+              <div className="flex-1 text-sm font-semibold">Funções da API usadas aqui ({liberadas}/{fontes.length} liberadas)</div>
+              <button onClick={() => setPainel(false)} className="hidden rounded-lg px-2 py-1 text-slate-500 hover:bg-slate-100 lg:block">Fechar</button>
+            </div>
+            <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto p-3">
+              {fontes.map((f) => (
+                <div key={`${f.mp}${f.conta}${f.chave}`} className="rounded-xl border border-slate-200 bg-white p-2.5 text-xs">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <MarcaMP mp={MP_ID[f.mp]} tamanho={14} />
+                    <span className="font-medium">{f.contaNome}</span>
+                    <span>{f.nome}</span>
+                    <span className={`rounded-full px-2 py-0.5 ${ESTADO[f.estado].c}`}>{ESTADO[f.estado].t}</span>
+                    <span className="text-slate-500">{f.qtd} conversas</span>
                   </div>
-                  {m.produto && (
-                    <div className="mt-1 flex items-center gap-2 text-xs text-slate-600">
-                      {m.imagem && (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img src={m.imagem} alt="" className="h-7 w-7 shrink-0 rounded object-cover" />
-                      )}
-                      {m.link ? (
-                        <a href={m.link} target="_blank" rel="noreferrer" className="truncate underline">
-                          {m.produto}
-                        </a>
-                      ) : (
-                        <span className="truncate">{m.produto}</span>
-                      )}
-                    </div>
-                  )}
-                  <p className="mt-1 whitespace-pre-wrap break-words text-sm">{m.texto || "(sem texto)"}</p>
-                  {resp && (
-                    <p className="mt-1.5 whitespace-pre-wrap break-words rounded-lg bg-slate-50 p-2 text-xs text-slate-600">
-                      <span className="font-medium">Sua resposta: </span>
-                      {resp}
-                    </p>
-                  )}
-                  {!respondido && !aberta && (
-                    <button onClick={() => setAberto(m.chave)} className="mt-2 rounded-lg bg-slate-800 px-3 py-1.5 text-xs text-white">
-                      Responder
-                    </button>
-                  )}
-                  {aberta && (
-                    <div className="mt-2 space-y-1.5">
-                      <textarea
-                        autoFocus
-                        value={rascunho[m.chave] ?? ""}
-                        onChange={(e) => setRascunho((x) => ({ ...x, [m.chave]: e.target.value }))}
-                        rows={3}
-                        maxLength={m.canal === "pos_venda" ? 350 : 2000}
-                        placeholder="Escreva a resposta"
-                        className="w-full rounded-lg border border-slate-300 p-2 text-sm"
-                      />
-                      <div className="flex items-center gap-2">
-                        <button disabled={enviando === m.chave || !(rascunho[m.chave] ?? "").trim()} onClick={() => enviar(m)} className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs text-white disabled:opacity-50">
-                          {enviando === m.chave ? "Enviando…" : "Enviar resposta"}
-                        </button>
-                        <button onClick={() => setAberto(null)} className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs">
-                          Cancelar
-                        </button>
-                      </div>
-                      {msgs[m.chave] && <p className="text-xs text-red-600">{msgs[m.chave]}</p>}
-                    </div>
-                  )}
+                  <div className="mt-0.5 break-all font-mono text-[10px] text-slate-500">{f.rota}</div>
+                  {f.detalhe && <div className="mt-0.5 break-words text-[11px] text-slate-600">{f.detalhe}</div>}
+                  {f.estado === "sem_permissao" && f.mp === "tiktok" && <div className="mt-0.5 text-[11px] text-amber-700">Precisa do escopo seller.customer_service, que a TikTok libera só com aprovação no Partner Center.</div>}
+                  {f.estado === "sem_permissao" && f.mp === "shopee" && f.chave === "chat" && <div className="mt-0.5 text-[11px] text-amber-700">O chat da Shopee precisa ser liberado para o app na Open Platform (permissão SellerChat).</div>}
+                </div>
+              ))}
+              {fontes.length === 0 && <p className="text-xs text-slate-500">Nenhuma conta conectada.</p>}
+            </div>
+          </div>
+        ) : !aberta ? (
+          <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+            <svg width="96" height="96" viewBox="0 0 96 96" fill="none" aria-hidden="true">
+              <rect x="14" y="16" width="68" height="56" rx="22" fill="#5B3DF5" fillOpacity="0.9" />
+              <path d="M30 72 L26 88 L46 74 Z" fill="#5B3DF5" fillOpacity="0.9" />
+              <path d="M34 46 q6 6 12 0" stroke="#fff" strokeWidth="3.5" strokeLinecap="round" fill="none" />
+              <path d="M52 46 q6 6 12 0" stroke="#fff" strokeWidth="3.5" strokeLinecap="round" fill="none" />
+            </svg>
+            <p className="text-sm text-slate-500">Escolha uma conversa à esquerda para ler e responder.</p>
+          </div>
+        ) : (
+          <>
+            <div className="flex items-center gap-3 border-b border-slate-200 bg-white p-3">
+              <button onClick={() => setSel(null)} className="rounded-lg px-2 py-1 text-lg text-slate-600 hover:bg-slate-100 lg:hidden">←</button>
+              <Avatar c={aberta} badge={0} tamanho={36} />
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-sm font-semibold text-slate-900">{aberta.titulo}</div>
+                <div className="truncate text-[11px] text-slate-500">
+                  {aberta.contaNome} · {MP_NOME[aberta.mp]} · {CANAL_NOME[aberta.canal]}
                 </div>
               </div>
             </div>
-          );
-        })}
-      </div>
-      {lista.length > limite && (
-        <button onClick={() => setLimite(limite + 30)} className="w-full rounded-lg border border-slate-300 bg-white py-2 text-sm">
-          Mostrar mais 30 (faltam {lista.length - limite})
-        </button>
-      )}
-
-      <div className="card p-3">
-        <button onClick={() => setMapa(!mapa)} className="flex w-full items-center justify-between text-left text-sm font-medium">
-          <span>Funções da API usadas aqui ({fontes.filter((f) => f.estado === "ok").length}/{fontes.length} liberadas)</span>
-          <span className="text-slate-400">{mapa ? "−" : "+"}</span>
-        </button>
-        {mapa && (
-          <div className="mt-2 space-y-1.5">
-            {fontes.map((f) => (
-              <div key={`${f.mp}${f.conta}${f.chave}`} className="rounded-lg border border-slate-200 p-2 text-xs">
-                <div className="flex flex-wrap items-center gap-2">
-                  <MarcaMP mp={MP_ID[f.mp]} tamanho={14} />
-                  <span className="font-medium">{f.contaNome}</span>
-                  <span>{f.nome}</span>
-                  <span className={`rounded-full px-2 py-0.5 ${ESTADO[f.estado].c}`}>{ESTADO[f.estado].t}</span>
-                  <span className="text-slate-500">{f.qtd} itens</span>
-                </div>
-                <div className="mt-0.5 font-mono text-[10px] text-slate-500 break-all">{f.rota}</div>
-                {f.detalhe && <div className="mt-0.5 break-words text-[11px] text-slate-600">{f.detalhe}</div>}
-                {f.estado === "sem_permissao" && f.mp === "tiktok" && <div className="mt-0.5 text-[11px] text-amber-700">Precisa do escopo seller.customer_service, que a TikTok libera só com aprovação no Partner Center.</div>}
-                {f.estado === "sem_permissao" && f.mp === "shopee" && f.chave === "chat" && <div className="mt-0.5 text-[11px] text-amber-700">O chat da Shopee precisa ser liberado para o app na Open Platform (permissão SellerChat).</div>}
+            {aberta.produto && (
+              <div className="flex items-center gap-2 border-b border-slate-200 bg-white px-3 py-2 text-xs text-slate-600">
+                {aberta.imagem && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={aberta.imagem} alt="" className="h-9 w-9 shrink-0 rounded-lg object-cover" />
+                )}
+                {aberta.link ? (
+                  <a href={aberta.link} target="_blank" rel="noreferrer" className="min-w-0 flex-1 truncate underline">
+                    {aberta.produto}
+                  </a>
+                ) : (
+                  <span className="min-w-0 flex-1 truncate">{aberta.produto}</span>
+                )}
               </div>
-            ))}
-            {fontes.length === 0 && <p className="text-xs text-slate-500">Nenhuma conta conectada.</p>}
-          </div>
+            )}
+
+            <div ref={corpoRef} className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
+              {carregandoThread === aberta.chave && mensagens.length === 0 && <div className="py-6 text-center text-xs text-slate-500">Carregando mensagens…</div>}
+              {erroThread[aberta.chave] && <div className="rounded-lg bg-red-50 p-2 text-xs text-red-700">{erroThread[aberta.chave]}</div>}
+              {aberta.canal === "chat" && !carregandoThread && !erroThread[aberta.chave] && mensagens.length === 0 && <div className="py-6 text-center text-xs text-slate-500">Sem mensagens para mostrar.</div>}
+              {mensagens.map((b) => (
+                <div key={b.id} className={`flex ${b.de === "vendedor" ? "justify-end" : b.de === "sistema" ? "justify-center" : "justify-start"}`}>
+                  <div
+                    className={`max-w-[85%] whitespace-pre-wrap break-words rounded-2xl px-3 py-2 text-sm ${
+                      b.de === "vendedor" ? "rounded-br-md bg-brand text-white" : b.de === "sistema" ? "bg-slate-100 text-xs text-slate-500" : "rounded-bl-md bg-white text-slate-800 shadow-soft"
+                    }`}
+                  >
+                    {b.nota ? (
+                      <div className="text-amber-400">
+                        {"★".repeat(b.nota)}
+                        <span className="text-slate-300">{"★".repeat(Math.max(0, 5 - b.nota))}</span>
+                      </div>
+                    ) : null}
+                    {b.midia && (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={b.midia} alt="" className="mb-1 max-h-52 rounded-lg" />
+                    )}
+                    {b.texto || (b.nota ? <span className="opacity-70">Só estrelas, sem comentário</span> : null)}
+                    <div className="mt-1 text-[10px] opacity-60">{horaCompleta(b.data)}</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="border-t border-slate-200 bg-white p-2.5">
+              {podeEnviar ? (
+                <div className="space-y-1.5">
+                  <textarea
+                    value={rascunho[aberta.chave] ?? ""}
+                    onChange={(e) => setRascunho((x) => ({ ...x, [aberta.chave]: e.target.value }))}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) enviar();
+                    }}
+                    rows={3}
+                    maxLength={LIMITE_TEXTO[aberta.canal] ?? 1000}
+                    placeholder={aberta.canal === "avaliacao" ? "Responder a avaliação (a Shopee aceita uma resposta)" : aberta.canal === "pergunta" ? "Responder a pergunta" : "Escreva uma mensagem"}
+                    className="input resize-none"
+                  />
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] text-slate-400">
+                      {(rascunho[aberta.chave] ?? "").length}/{LIMITE_TEXTO[aberta.canal] ?? 1000} · Ctrl+Enter envia
+                    </span>
+                    <button onClick={enviar} disabled={enviando || !(rascunho[aberta.chave] ?? "").trim()} className="btn py-1.5">
+                      {enviando ? "Enviando…" : "Enviar"}
+                    </button>
+                  </div>
+                  {erroEnvio && <p className="text-xs text-red-600">{erroEnvio}</p>}
+                </div>
+              ) : (
+                <p className="py-1 text-center text-xs text-slate-500">{aberta.canal === "avaliacao" ? "Esta avaliação já foi respondida." : "Esta pergunta já foi respondida."}</p>
+              )}
+            </div>
+          </>
         )}
-      </div>
+      </section>
     </div>
   );
 }

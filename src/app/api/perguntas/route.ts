@@ -3,51 +3,23 @@ import { exigirAba, supabaseAdmin, userFromRequest } from "@/lib/server/supabase
 import { getAccessToken, itensDoML, listConnections, mlGet } from "@/lib/server/ml";
 import { shopeeGet, tokenShopee } from "@/lib/server/shopee";
 import { tokenTikTok, ttsRequest } from "@/lib/server/tiktok";
+import type { Conversa, Fonte } from "@/lib/perguntas-tipos";
+import { apelidosML, baloesML, baloesShopee, baloesTikTok, conteudo, emLotes, iso, msgErro } from "@/lib/server/perguntas";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-// Caixa de entrada única: perguntas, mensagens e avaliações dos três marketplaces.
-export type Canal = "pergunta" | "pos_venda" | "avaliacao" | "chat";
-export type Mensagem = {
-  chave: string;
-  mp: "mercado_livre" | "shopee" | "tiktok";
-  conta: string;
-  contaNome: string;
-  canal: Canal;
-  id: string;
-  data: string; // ISO
-  autor: string;
-  texto: string;
-  produto?: string | null;
-  produtoId?: string | null;
-  imagem?: string | null;
-  link?: string | null;
-  respondida: boolean;
-  resposta?: string | null;
-  respostaData?: string | null;
-  nota?: number | null;
-  naoLidas?: number;
-  extra?: Record<string, string>;
-};
-export type Fonte = { mp: Mensagem["mp"]; conta: string; contaNome: string; chave: string; nome: string; rota: string; estado: "ok" | "sem_permissao" | "indisponivel" | "erro"; qtd: number; detalhe?: string };
+// Caixa de entrada única: perguntas, mensagens e avaliações dos três marketplaces, como conversas.
 
-const iso = (x: unknown) => {
-  const n = Number(x);
-  if (Number.isFinite(n) && n > 0) return new Date(n > 1e14 ? n / 1e6 : n > 1e11 ? n : n * 1000).toISOString();
-  const d = new Date(String(x ?? ""));
-  return Number.isNaN(d.getTime()) ? new Date(0).toISOString() : d.toISOString();
-};
-const msgErro = (e: unknown) => (e instanceof Error ? e.message : String(e));
 function estadoDoErro(m: string): Fonte["estado"] {
   if (/105005|permission|scope|sem permiss|no permission|forbidden|403|whitelist|error_auth|not.*allowed|access denied|invalid_scope|api.*not.*support/i.test(m)) return "sem_permissao";
   if (/not support|unsupported|market|region|404|not found|indispon/i.test(m)) return "indisponivel";
   return "erro";
 }
 
-type Ctx = { fontes: Fonte[]; itens: Mensagem[]; incluirRespondidas: boolean };
+type Ctx = { fontes: Fonte[]; itens: Conversa[]; incluirRespondidas: boolean };
 
-async function fonte(ctx: Ctx, base: Omit<Fonte, "estado" | "qtd" | "detalhe">, fn: () => Promise<Mensagem[]>) {
+async function fonte(ctx: Ctx, base: Omit<Fonte, "estado" | "qtd" | "detalhe">, fn: () => Promise<Conversa[]>) {
   try {
     const r = await fn();
     ctx.itens.push(...r);
@@ -59,17 +31,24 @@ async function fonte(ctx: Ctx, base: Omit<Fonte, "estado" | "qtd" | "detalhe">, 
 }
 
 // ---------- Mercado Livre ----------
-async function perguntasML(token: string, uid: string, nome: string, incluirRespondidas: boolean): Promise<Mensagem[]> {
+async function perguntasML(token: string, uid: string, nome: string, incluirRespondidas: boolean): Promise<Conversa[]> {
   const buscar = async (status: string, limite: number) => {
     const r = await mlGet<{ questions?: any[] }>(token, `/questions/search?seller_id=${uid}&status=${status}&api_version=4&sort_fields=date_created&sort_types=DESC&limit=${limite}`);
     return r.questions ?? [];
   };
-  const lista = [...(await buscar("UNANSWERED", 50)), ...(incluirRespondidas ? await buscar("ANSWERED", 30).catch(() => []) : [])];
-  const itens = await itensDoML<{ id: string; title?: string; thumbnail?: string; permalink?: string }>(token, lista.map((q) => String(q.item_id))).catch(() => []);
+  const lista = [...(await buscar("UNANSWERED", 50)), ...(incluirRespondidas ? await buscar("ANSWERED", 50).catch(() => []) : [])];
+  const [itens, apelidos] = await Promise.all([
+    itensDoML<{ id: string; title?: string; thumbnail?: string; permalink?: string }>(token, lista.map((q) => String(q.item_id))).catch(() => []),
+    apelidosML(token, lista.map((q) => String(q.from?.id ?? ""))),
+  ]);
   const porId = new Map(itens.map((i) => [String(i.id), i]));
   return lista.map((q) => {
     const it = porId.get(String(q.item_id));
     const resp = q.answer?.text ? String(q.answer.text) : null;
+    const respondida = !!resp || q.status === "ANSWERED";
+    const compradorId = String(q.from?.id ?? "");
+    const dataPergunta = iso(q.date_created);
+    const dataResposta = q.answer?.date_created ? iso(q.answer.date_created) : null;
     return {
       chave: `ml:${uid}:q:${q.id}`,
       mp: "mercado_livre" as const,
@@ -77,54 +56,69 @@ async function perguntasML(token: string, uid: string, nome: string, incluirResp
       contaNome: nome,
       canal: "pergunta" as const,
       id: String(q.id),
-      data: iso(q.date_created),
-      autor: q.from?.id ? `Comprador ${q.from.id}` : "Comprador",
-      texto: String(q.text ?? ""),
+      titulo: apelidos.get(compradorId) ?? (compradorId ? `Comprador ${compradorId}` : "Comprador"),
       produto: it?.title ?? String(q.item_id),
       produtoId: String(q.item_id),
       imagem: it?.thumbnail ?? null,
       link: it?.permalink ?? null,
-      respondida: !!resp || q.status === "ANSWERED",
-      resposta: resp,
-      respostaData: q.answer?.date_created ? iso(q.answer.date_created) : null,
+      data: dataResposta ?? dataPergunta,
+      previa: resp ? `Você: ${resp}` : String(q.text ?? ""),
+      naoLidas: respondida ? 0 : 1,
+      pendente: !respondida,
+      mensagens: [
+        { id: `${q.id}-p`, de: "comprador" as const, texto: String(q.text ?? ""), data: dataPergunta },
+        ...(resp ? [{ id: `${q.id}-r`, de: "vendedor" as const, texto: resp, data: dataResposta ?? dataPergunta }] : []),
+      ],
+      extra: { comprador: compradorId },
     };
   });
 }
 
-async function posVendaML(token: string, uid: string, nome: string): Promise<Mensagem[]> {
+async function posVendaML(token: string, uid: string, nome: string): Promise<Conversa[]> {
   // Conversas de pós-venda com mensagem não lida (pacote = pedido)
-  const r = await mlGet<{ results?: { resource?: string; count?: number }[] }>(token, `/messages/unread?role=seller&tag=post_sale`).catch(async () => mlGet<{ results?: { resource?: string; count?: number }[] }>(token, `/messages/unread?role=seller`));
-  const out: Mensagem[] = [];
-  for (const x of (r.results ?? []).slice(0, 25)) {
-    const m = /packs\/(\d+)/.exec(String(x.resource ?? ""));
-    if (!m) continue;
-    const pack = m[1];
-    const conv = await mlGet<{ messages?: any[] }>(token, `/messages/packs/${pack}/sellers/${uid}?tag=post_sale&limit=20`).catch(() => null);
-    const msgs = (conv?.messages ?? []).slice().sort((a, b) => (new Date(a.message_date?.created ?? 0).getTime() - new Date(b.message_date?.created ?? 0).getTime()));
-    const ultima = msgs[msgs.length - 1];
-    if (!ultima) continue;
-    const doComprador = String(ultima.from?.user_id) !== uid;
-    out.push({
+  const r = await mlGet<{ results?: { resource?: string; count?: number }[] }>(token, `/messages/unread?role=seller&tag=post_sale`).catch(() => mlGet<{ results?: { resource?: string; count?: number }[] }>(token, `/messages/unread?role=seller`));
+  const pacotes = new Map<string, number>();
+  for (const x of r.results ?? []) {
+    const rec = String(x.resource ?? "");
+    const m = /packs\/(\d+)/.exec(rec) ?? /orders\/(\d+)/.exec(rec); // pedido sem pacote usa o número do pedido
+    if (m) pacotes.set(m[1], Number(x.count ?? 0));
+  }
+  const ids = Array.from(pacotes.keys()).slice(0, 25);
+  const brutas = await emLotes(ids, 5, async (pack) => {
+    const d = await mlGet<{ messages?: any[] }>(token, `/messages/packs/${pack}/sellers/${uid}?tag=post_sale&limit=50&mark_as_read=false`).catch(() => null);
+    const msgs = d?.messages ?? [];
+    const baloes = baloesML(msgs, uid);
+    if (!baloes.length) return null;
+    const primeiraDoComprador = msgs.find((z) => String(z.from?.user_id) !== uid);
+    const compradorId = String(primeiraDoComprador?.from?.user_id ?? msgs.find((z) => String(z.from?.user_id) === uid)?.to?.user_id ?? "");
+    return { pack, baloes, compradorId };
+  });
+  const validas = brutas.filter((x): x is NonNullable<typeof x> => !!x);
+  const apelidos = await apelidosML(token, validas.map((v) => v.compradorId));
+  return validas.map(({ pack, baloes, compradorId }) => {
+    const ultima = baloes[baloes.length - 1];
+    const doComprador = ultima.de !== "vendedor";
+    return {
       chave: `ml:${uid}:m:${pack}`,
-      mp: "mercado_livre",
+      mp: "mercado_livre" as const,
       conta: uid,
       contaNome: nome,
-      canal: "pos_venda",
+      canal: "pos_venda" as const,
       id: pack,
-      data: iso(ultima.message_date?.created ?? ultima.message_date?.received),
-      autor: doComprador ? `Comprador ${ultima.from?.user_id ?? ""}`.trim() : "Você",
-      texto: String(ultima.text ?? ultima.text_plain ?? ""),
-      produto: `Pedido/pacote ${pack}`,
-      respondida: !doComprador,
-      naoLidas: Number(x.count ?? 0),
-      extra: { pack, comprador: String(msgs.find((z) => String(z.from?.user_id) !== uid)?.from?.user_id ?? ultima.to?.user_id ?? "") },
-    });
-  }
-  return out;
+      titulo: apelidos.get(compradorId) ?? (compradorId ? `Comprador ${compradorId}` : "Comprador"),
+      produto: `Pedido ${pack}`,
+      data: ultima.data,
+      previa: `${doComprador ? "" : "Você: "}${ultima.texto}`,
+      naoLidas: pacotes.get(pack) ?? 0,
+      pendente: doComprador,
+      mensagens: baloes,
+      extra: { comprador: compradorId },
+    };
+  });
 }
 
 // ---------- Shopee ----------
-async function avaliacoesShopee(loja: string, shop: string, nome: string, incluirRespondidas: boolean): Promise<Mensagem[]> {
+async function avaliacoesShopee(loja: string, shop: string, nome: string, incluirRespondidas: boolean): Promise<Conversa[]> {
   const token = await tokenShopee(loja, shop);
   if (!token) throw new Error("Loja sem acesso válido: conecte de novo");
   // Até 4 páginas de 50 avaliações (as mais recentes primeiro)
@@ -148,6 +142,10 @@ async function avaliacoesShopee(loja: string, shop: string, nome: string, inclui
       const resp = c.comment_reply?.reply ? String(c.comment_reply.reply) : null;
       const itemId = c.item_id ? String(c.item_id) : null;
       const an = itemId ? anuncios.get(itemId) : undefined;
+      const nota = Number(c.rating_star ?? 0) || null;
+      const texto = String(c.comment ?? "");
+      const dataAval = iso(c.create_time);
+      const dataResp = c.comment_reply?.create_time ? iso(c.comment_reply.create_time) : null;
       return {
         chave: `sp:${shop}:c:${c.comment_id}`,
         mp: "shopee" as const,
@@ -155,39 +153,37 @@ async function avaliacoesShopee(loja: string, shop: string, nome: string, inclui
         contaNome: nome,
         canal: "avaliacao" as const,
         id: String(c.comment_id),
-        data: iso(c.create_time),
-        autor: String(c.buyer_username ?? "Comprador"),
-        texto: String(c.comment ?? ""),
+        titulo: String(c.buyer_username ?? "Comprador"),
         produtoId: itemId,
         produto: an?.nome || (itemId ? `Anúncio ${itemId}` : null),
         imagem: an?.imagem ?? null,
         link: itemId ? `https://shopee.com.br/product/${shop}/${itemId}` : null,
-        nota: Number(c.rating_star ?? 0) || null,
-        respondida: !!resp,
-        resposta: resp,
-        respostaData: c.comment_reply?.create_time ? iso(c.comment_reply.create_time) : null,
+        data: dataResp ?? dataAval,
+        previa: resp ? `Você: ${resp}` : texto || "Avaliação só com estrelas",
+        naoLidas: 0,
+        pendente: !resp,
+        nota,
+        mensagens: [
+          { id: `${c.comment_id}-p`, de: "comprador" as const, texto, data: dataAval, nota },
+          ...(resp ? [{ id: `${c.comment_id}-r`, de: "vendedor" as const, texto: resp, data: dataResp ?? dataAval }] : []),
+        ],
         extra: { pedido: String(c.order_sn ?? "") },
       };
     })
-    .filter((m) => incluirRespondidas || !m.respondida);
+    .filter((m) => incluirRespondidas || m.pendente);
 }
 
-async function chatShopee(loja: string, shop: string, nome: string, incluirRespondidas: boolean): Promise<Mensagem[]> {
+async function chatShopee(loja: string, shop: string, nome: string, incluirRespondidas: boolean): Promise<Conversa[]> {
   const token = await tokenShopee(loja, shop);
   if (!token) throw new Error("Loja sem acesso válido: conecte de novo");
-  const r = await shopeeGet<{ response?: { conversations?: any[] } }>(token, shop, "/api/v2/sellerchat/get_conversation_list", { direction: "latest", type: "all", page_size: 25 });
-  const conv = r.response?.conversations ?? [];
-  const lista = conv.map((c) => {
+  const r = await shopeeGet<{ response?: { conversations?: any[] } }>(token, shop, "/api/v2/sellerchat/get_conversation_list", { direction: "latest", type: "all", page_size: 30 });
+  const lista = (r.response?.conversations ?? []).map((c) => {
     const naoLidas = Number(c.unread_count ?? 0);
-    let texto = "";
-    try {
-      const j = typeof c.latest_message_content === "string" ? JSON.parse(c.latest_message_content) : c.latest_message_content;
-      texto = String(j?.text ?? "");
-    } catch {
-      texto = String(c.latest_message_content ?? "");
-    }
-    if (!texto) texto = `[${c.latest_message_type ?? "mensagem"}]`;
-    const doComprador = String(c.latest_message_from_id ?? c.to_id) !== shop;
+    const cont = conteudo(c.latest_message_content);
+    const tipo = String(c.latest_message_type ?? "text");
+    const texto = tipo === "text" ? String(cont.text ?? "") : `[${tipo === "image" ? "imagem" : tipo === "sticker" ? "figurinha" : tipo === "item" ? "produto" : tipo === "order" ? "pedido" : tipo}]`;
+    // Quem mandou a última mensagem: se o comprador, ele está esperando
+    const doComprador = c.latest_message_from_id != null ? String(c.latest_message_from_id) === String(c.to_id) : naoLidas > 0;
     return {
       chave: `sp:${shop}:s:${c.conversation_id}`,
       mp: "shopee" as const,
@@ -195,54 +191,51 @@ async function chatShopee(loja: string, shop: string, nome: string, incluirRespo
       contaNome: nome,
       canal: "chat" as const,
       id: String(c.conversation_id),
+      titulo: String(c.to_name ?? "Comprador"),
+      avatar: c.to_avatar ? String(c.to_avatar) : null,
       data: iso(c.last_message_timestamp),
-      autor: String(c.to_name ?? "Comprador"),
-      texto,
-      respondida: naoLidas === 0 && !doComprador ? true : naoLidas === 0,
+      previa: `${doComprador ? "" : "Você: "}${texto}`,
       naoLidas,
+      pendente: doComprador,
       extra: { para: String(c.to_id ?? "") },
-    } as Mensagem;
+    } as Conversa;
   });
-  return lista.filter((m) => incluirRespondidas || !m.respondida);
+  return lista.filter((m) => incluirRespondidas || m.pendente);
 }
 
 // ---------- TikTok Shop ----------
-async function chatTikTok(loja: string, shop: string, nome: string, incluirRespondidas: boolean): Promise<Mensagem[]> {
+async function chatTikTok(loja: string, shop: string, nome: string, incluirRespondidas: boolean): Promise<Conversa[]> {
   const t = await tokenTikTok(loja, shop);
   if (!t) throw new Error("Loja sem acesso válido: conecte de novo");
   const r = await ttsRequest<{ conversations?: any[] }>("GET", "/customer_service/202309/conversations", t.token, { query: { page_size: 20 }, shopCipher: t.cipher });
-  const out: Mensagem[] = [];
-  for (const c of (r.conversations ?? []).slice(0, 20)) {
-    const ms = await ttsRequest<{ messages?: any[] }>("GET", `/customer_service/202309/conversations/${c.id}/messages`, t.token, { query: { page_size: 10, sort_order: "DESC", sort_field: "create_time" }, shopCipher: t.cipher }).catch(() => ({ messages: [] as any[] }));
-    const ultima = (ms.messages ?? [])[0];
-    let texto = "";
-    try {
-      const j = typeof ultima?.content === "string" ? JSON.parse(ultima.content) : ultima?.content;
-      texto = String(j?.content ?? j?.text ?? "");
-    } catch {
-      texto = String(ultima?.content ?? "");
+  const convs = (r.conversations ?? []).slice(0, 20);
+  const feitas = await emLotes(convs, 5, async (c) => {
+    // A lista pode já trazer a última mensagem; se não trouxer, busca
+    let ultima: any = c.latest_message;
+    if (!ultima) {
+      const ms = await ttsRequest<{ messages?: any[] }>("GET", `/customer_service/202309/conversations/${c.id}/messages`, t.token, { query: { page_size: 10 }, shopCipher: t.cipher }).catch(() => ({ messages: [] as any[] }));
+      ultima = (ms.messages ?? []).slice().sort((a, b) => Number(b.create_time) - Number(a.create_time))[0];
     }
-    if (!texto) texto = `[${ultima?.type ?? "mensagem"}]`;
-    const doVendedor = String(ultima?.sender?.role ?? "").toUpperCase().includes("SHOP") || String(ultima?.sender?.role ?? "").toUpperCase().includes("SELLER");
+    const bal = ultima ? baloesTikTok([ultima])[0] : null;
     const comprador = (c.participants ?? []).find((p: any) => String(p.role ?? "").toUpperCase() === "BUYER");
     const naoLidas = Number(c.unread_count ?? 0);
-    const respondida = doVendedor && naoLidas === 0;
-    if (!incluirRespondidas && respondida) continue;
-    out.push({
+    const pendente = naoLidas > 0 || (bal ? bal.de === "comprador" : false);
+    return {
       chave: `tt:${shop}:c:${c.id}`,
-      mp: "tiktok",
+      mp: "tiktok" as const,
       conta: shop,
       contaNome: nome,
-      canal: "chat",
+      canal: "chat" as const,
       id: String(c.id),
+      titulo: String(comprador?.nickname ?? "Comprador"),
+      avatar: comprador?.avatar ?? comprador?.avatar_url ?? null,
       data: iso(ultima?.create_time ?? c.create_time),
-      autor: String(comprador?.nickname ?? "Comprador"),
-      texto,
-      respondida,
+      previa: bal ? `${bal.de === "vendedor" ? "Você: " : ""}${bal.texto}` : "",
       naoLidas,
-    });
-  }
-  return out;
+      pendente,
+    } as Conversa;
+  });
+  return feitas.filter((m) => incluirRespondidas || m.pendente);
 }
 
 export async function GET(req: Request) {
@@ -274,7 +267,7 @@ export async function GET(req: Request) {
         }
         await Promise.all([
           fonte(ctx, { ...base, chave: "perguntas", nome: "Perguntas de anúncios", rota: "GET /questions/search (status UNANSWERED/ANSWERED)" }, () => perguntasML(token, uid, nome, incluirRespondidas)),
-          fonte(ctx, { ...base, chave: "pos_venda", nome: "Mensagens pós-venda", rota: "GET /messages/unread + /messages/packs/{pack}/sellers/{id}" }, () => posVendaML(token, uid, nome)),
+          fonte(ctx, { ...base, chave: "pos_venda", nome: "Mensagens pós-venda", rota: "GET /messages/unread (só conversas com mensagem não lida) + /messages/packs/{pack}/sellers/{id}" }, () => posVendaML(token, uid, nome)),
         ]);
       })()
     );
@@ -296,5 +289,5 @@ export async function GET(req: Request) {
   await Promise.all(tarefas);
 
   ctx.itens.sort((a, b) => (a.data < b.data ? 1 : -1));
-  return NextResponse.json({ itens: ctx.itens, fontes: ctx.fontes });
+  return NextResponse.json({ conversas: ctx.itens, fontes: ctx.fontes });
 }
