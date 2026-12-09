@@ -1,10 +1,11 @@
 // Abas que o usuário master pode liberar para cada colaborador.
 // Integrações e Configurações ficam sempre só com o master.
-export type AbaId = "inicio" | "armazem" | "anuncios" | "pedidos" | "devolucoes" | "nf_entrada" | "nf_saida" | "promo_ml" | "promo_shopee" | "promo_tiktok" | "calculadora" | "relatorios" | "dre";
+export type AbaId = "inicio" | "armazem" | "anuncios" | "pedidos" | "devolucoes" | "perguntas" | "nf_entrada" | "nf_saida" | "promo_ml" | "promo_shopee" | "promo_tiktok" | "calculadora" | "relatorios" | "dre";
 
 export const ABAS: { id: AbaId; label: string; grupo: string; exato?: string[]; prefixo?: string[] }[] = [
   { id: "inicio", label: "Início (painel)", grupo: "Geral", exato: ["/dashboard"] },
   { id: "pedidos", label: "Pedidos", grupo: "Geral", prefixo: ["/dashboard/pedidos"] },
+  { id: "perguntas", label: "Perguntas e mensagens", grupo: "Geral", prefixo: ["/dashboard/perguntas"] },
   { id: "devolucoes", label: "Devoluções e reclamações", grupo: "Geral", prefixo: ["/dashboard/devolucoes"] },
   { id: "armazem", label: "Produtos armazém e NF-e", grupo: "Produtos", prefixo: ["/dashboard/produtos/armazem", "/dashboard/produtos/nfe"] },
   { id: "anuncios", label: "Anúncios Marketplace", grupo: "Produtos", prefixo: ["/dashboard/produtos/anuncios"] },
