@@ -7,8 +7,8 @@ import type { Balao, Conversa, Fonte, MP } from "@/lib/perguntas-tipos";
 
 const MP_ID: Record<MP, string> = { mercado_livre: "mercado_livre", shopee: "shopee", tiktok: "tiktok_shop" };
 const MP_NOME: Record<MP, string> = { mercado_livre: "Mercado Livre", shopee: "Shopee", tiktok: "TikTok Shop" };
-const CANAL_NOME: Record<string, string> = { pergunta: "Pergunta", pos_venda: "Pós-venda", avaliacao: "Avaliação", chat: "Chat" };
-const LIMITE_TEXTO: Record<string, number> = { pergunta: 2000, pos_venda: 350, avaliacao: 500, chat: 1000 };
+const CANAL_NOME: Record<string, string> = { pergunta: "Pergunta", pos_venda: "Pós-venda", chat: "Chat" };
+const LIMITE_TEXTO: Record<string, number> = { pergunta: 2000, pos_venda: 350, chat: 1000 };
 const ESTADO: Record<Fonte["estado"], { t: string; c: string }> = {
   ok: { t: "Liberado", c: "bg-emerald-100 text-emerald-700" },
   sem_permissao: { t: "Sem permissão", c: "bg-amber-100 text-amber-800" },
@@ -19,7 +19,6 @@ const ABAS = [
   { id: "todas", nome: "Todas" },
   { id: "pergunta", nome: "Perguntas" },
   { id: "mensagem", nome: "Mensagens" },
-  { id: "avaliacao", nome: "Avaliações" },
 ] as const;
 const CORES = ["bg-violet-500", "bg-sky-500", "bg-emerald-500", "bg-amber-500", "bg-rose-500", "bg-teal-500", "bg-indigo-500", "bg-fuchsia-500"];
 
@@ -72,7 +71,6 @@ export default function PerguntasPage() {
   const [mostrar, setMostrar] = useState<"pendentes" | "todas">("pendentes");
   const [ordem, setOrdem] = useState<"recentes" | "antigas">("recentes");
   const [busca, setBusca] = useState("");
-  const [soEstrelas, setSoEstrelas] = useState(false);
   const [limite, setLimite] = useState(60);
   const [sel, setSel] = useState<string | null>(null);
   const [selObj, setSelObj] = useState<Conversa | null>(null);
@@ -133,20 +131,11 @@ export default function PerguntasPage() {
   }, [carregar, mostrar]);
   useEffect(() => {
     setLimite(60);
-  }, [loja, aba, mostrar, busca, soEstrelas, ordem]);
+  }, [loja, aba, mostrar, busca, ordem]);
 
   // Quem está esperando resposta (considera o que já respondemos nesta tela)
   const pendente = useCallback((c: Conversa) => c.pendente && !(respondidas[c.chave] && new Date(c.data).getTime() <= respondidas[c.chave]), [respondidas]);
-  const badge = useCallback(
-    (c: Conversa) => {
-      if (!pendente(c)) return 0;
-      if (c.canal === "avaliacao") return (c.nota ?? 5) <= 3 ? 1 : 0;
-      return Math.max(1, c.naoLidas);
-    },
-    [pendente]
-  );
-  // Avaliação só com estrelas (4 ou 5, sem comentário): não tem o que responder, fica escondida até pedir
-  const soEstrela = (c: Conversa) => c.canal === "avaliacao" && !(c.mensagens?.[0]?.texto ?? "").trim() && (c.nota ?? 5) >= 4;
+  const badge = useCallback((c: Conversa) => (pendente(c) ? Math.max(1, c.naoLidas) : 0), [pendente]);
 
   const lojas = useMemo(() => {
     const m = new Map<string, { chave: string; mp: MP; nome: string }>();
@@ -155,20 +144,15 @@ export default function PerguntasPage() {
   }, [fontes]);
 
   const daAba = useCallback((c: Conversa, a: string) => a === "todas" || (a === "mensagem" ? c.canal === "pos_venda" || c.canal === "chat" : c.canal === a), []);
-  const visiveis = useMemo(() => itens.filter((c) => (mostrar === "todas" || pendente(c)) && (soEstrelas || !soEstrela(c))), [itens, mostrar, soEstrelas, pendente]);
+  const visiveis = useMemo(() => itens.filter((c) => mostrar === "todas" || pendente(c)), [itens, mostrar, pendente]);
   const nPorLoja = (k: string) => itens.filter((c) => pendente(c) && badge(c) > 0 && (k === "todas" || chaveLoja(c.mp, c.conta) === k)).length;
   const nPorAba = (a: string) => visiveis.filter((c) => daAba(c, a) && (loja === "todas" || chaveLoja(c.mp, c.conta) === loja)).length;
-  const nEstrelas = itens.filter((c) => pendente(c) && soEstrela(c)).length;
 
   const lista = useMemo(() => {
     const q = busca.trim().toLowerCase();
-    const peso = (c: Conversa) => (c.canal === "avaliacao" ? 1 : 0); // perguntas e mensagens primeiro: o cliente está esperando
     return visiveis
       .filter((c) => daAba(c, aba) && (loja === "todas" || chaveLoja(c.mp, c.conta) === loja) && (!q || `${c.titulo} ${c.previa} ${c.produto ?? ""} ${c.contaNome}`.toLowerCase().includes(q)))
-      .sort((a, b) => {
-        if (aba === "todas" && peso(a) !== peso(b)) return peso(a) - peso(b);
-        return ordem === "recentes" ? (a.data < b.data ? 1 : -1) : a.data < b.data ? -1 : 1;
-      });
+      .sort((a, b) => (ordem === "recentes" ? (a.data < b.data ? 1 : -1) : a.data < b.data ? -1 : 1));
   }, [visiveis, aba, loja, busca, ordem, daAba]);
 
   const aberta = useMemo(() => (sel ? itens.find((c) => c.chave === sel) ?? (selObj?.chave === sel ? selObj : null) : null), [itens, sel, selObj]);
@@ -199,7 +183,7 @@ export default function PerguntasPage() {
     if (el) el.scrollTop = el.scrollHeight;
   }, [mensagens.length, sel, carregandoThread]);
 
-  const podeEnviar = !!aberta && (aberta.canal === "chat" || aberta.canal === "pos_venda" || pendente(aberta));
+  const podeEnviar = !!aberta && (aberta.canal !== "pergunta" || pendente(aberta));
 
   async function enviar() {
     if (!aberta) return;
@@ -221,6 +205,17 @@ export default function PerguntasPage() {
   }
 
   const problemas = fontes.filter((f) => f.estado !== "ok").length;
+  const falhas = useMemo(() => {
+    const m = new Map<string, { nome: string; lojas: number }>();
+    for (const f of fontes) {
+      if (f.estado === "ok") continue;
+      const k = `${f.mp}:${f.chave}`;
+      const x = m.get(k) ?? { nome: `${MP_NOME[f.mp]} · ${f.nome}`, lojas: 0 };
+      x.lojas += 1;
+      m.set(k, x);
+    }
+    return Array.from(m.values());
+  }, [fontes]);
   const liberadas = fontes.filter((f) => f.estado === "ok").length;
   const linhaLoja = (ativa: boolean) => `flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-left text-sm ${ativa ? "bg-brand-light font-semibold text-brand" : "text-slate-700 hover:bg-slate-100"}`;
   const chip = (ativo: boolean) => `shrink-0 rounded-full px-3 py-1 text-xs ${ativo ? "bg-brand font-semibold text-white" : "bg-slate-100 text-slate-600"}`;
@@ -290,11 +285,6 @@ export default function PerguntasPage() {
               {mostrar === "todas" ? "Com respondidas" : "Só pendentes"} ⇄
             </button>
           </div>
-          {nEstrelas > 0 && (aba === "todas" || aba === "avaliacao") && (
-            <button onClick={() => setSoEstrelas(!soEstrelas)} className="text-[11px] text-brand underline">
-              {soEstrelas ? "Esconder" : "Mostrar"} avaliações só com estrelas ({nEstrelas})
-            </button>
-          )}
           {problemas > 0 && (
             <button onClick={() => { setPainel(true); setSel(null); }} className="block w-full rounded-lg bg-amber-50 px-2 py-1 text-left text-[11px] text-amber-800">
               {problemas} {problemas === 1 ? "fonte não respondeu" : "fontes não responderam"} · ver detalhes
@@ -305,7 +295,19 @@ export default function PerguntasPage() {
         <div className="min-h-0 flex-1 overflow-y-auto">
           {erro && <div className="m-2 rounded-lg bg-red-50 p-2 text-xs text-red-700">{erro}</div>}
           {carregando && itens.length === 0 && <div className="p-6 text-center text-sm text-slate-500">Carregando conversas…</div>}
-          {!carregando && !erro && lista.length === 0 && <div className="p-6 text-center text-sm text-slate-500">Nenhuma conversa aqui.</div>}
+          {!carregando && !erro && lista.length === 0 && (
+            <div className="space-y-2 p-6 text-center text-sm text-slate-500">
+              <p>Nenhuma conversa para responder.</p>
+              {falhas.length > 0 && (
+                <p className="text-xs text-amber-800">
+                  Não responderam: {falhas.map((f) => `${f.nome} (${f.lojas} ${f.lojas === 1 ? "loja" : "lojas"})`).join(", ")}.{" "}
+                  <button onClick={() => { setPainel(true); setSel(null); }} className="underline">
+                    Ver o motivo
+                  </button>
+                </p>
+              )}
+            </div>
+          )}
           {lista.slice(0, limite).map((c) => (
             <button key={c.chave} onClick={() => abrir(c)} className={`flex w-full gap-3 border-b border-slate-100 px-3 py-2.5 text-left hover:bg-slate-50 ${sel === c.chave ? "bg-brand-light/60" : ""}`}>
               <Avatar c={c} badge={badge(c)} />
@@ -316,7 +318,6 @@ export default function PerguntasPage() {
                 </div>
                 <div className="truncate text-[11px] text-slate-500">
                   {c.contaNome} · {CANAL_NOME[c.canal]}
-                  {c.nota ? <span className="text-amber-500"> · {"★".repeat(c.nota)}</span> : null}
                 </div>
                 <div className={`truncate text-xs ${pendente(c) ? "text-slate-700" : "text-slate-400"}`}>{c.previa || "(sem texto)"}</div>
               </div>
@@ -407,17 +408,11 @@ export default function PerguntasPage() {
                       b.de === "vendedor" ? "rounded-br-md bg-brand text-white" : b.de === "sistema" ? "bg-slate-100 text-xs text-slate-500" : "rounded-bl-md bg-white text-slate-800 shadow-soft"
                     }`}
                   >
-                    {b.nota ? (
-                      <div className="text-amber-400">
-                        {"★".repeat(b.nota)}
-                        <span className="text-slate-300">{"★".repeat(Math.max(0, 5 - b.nota))}</span>
-                      </div>
-                    ) : null}
                     {b.midia && (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img src={b.midia} alt="" className="mb-1 max-h-52 rounded-lg" />
                     )}
-                    {b.texto || (b.nota ? <span className="opacity-70">Só estrelas, sem comentário</span> : null)}
+                    {b.texto}
                     <div className="mt-1 text-[10px] opacity-60">{horaCompleta(b.data)}</div>
                   </div>
                 </div>
@@ -435,7 +430,7 @@ export default function PerguntasPage() {
                     }}
                     rows={3}
                     maxLength={LIMITE_TEXTO[aberta.canal] ?? 1000}
-                    placeholder={aberta.canal === "avaliacao" ? "Responder a avaliação (a Shopee aceita uma resposta)" : aberta.canal === "pergunta" ? "Responder a pergunta" : "Escreva uma mensagem"}
+                    placeholder={aberta.canal === "pergunta" ? "Responder a pergunta" : "Escreva uma mensagem"}
                     className="input resize-none"
                   />
                   <div className="flex items-center justify-between gap-2">
@@ -449,7 +444,7 @@ export default function PerguntasPage() {
                   {erroEnvio && <p className="text-xs text-red-600">{erroEnvio}</p>}
                 </div>
               ) : (
-                <p className="py-1 text-center text-xs text-slate-500">{aberta.canal === "avaliacao" ? "Esta avaliação já foi respondida." : "Esta pergunta já foi respondida."}</p>
+                <p className="py-1 text-center text-xs text-slate-500">Esta pergunta já foi respondida.</p>
               )}
             </div>
           </>

@@ -35,16 +35,9 @@ export async function POST(req: Request) {
     } else if (b.mp === "shopee") {
       const token = await tokenShopee(user.id, b.conta);
       if (!token) throw new Error("Loja da Shopee sem acesso válido");
-      if (b.canal === "avaliacao") {
-        if (texto.length > 500) throw new Error("A resposta da Shopee aceita até 500 caracteres");
-        const r = await shopeePost<{ response?: { result_list?: { fail_error?: string; fail_message?: string }[] } }>(token, b.conta, "/api/v2/product/reply_comment", { comment_list: [{ comment_id: Number(b.id), comment: texto }] });
-        const falha = r.response?.result_list?.find((x) => x.fail_error);
-        if (falha) throw new Error(`Shopee: ${falha.fail_message || falha.fail_error}`);
-      } else {
-        const para = b.extra?.para;
-        if (!para) throw new Error("Não achei o comprador desta conversa");
-        await shopeePost(token, b.conta, "/api/v2/sellerchat/send_message", { to_id: Number(para), message_type: "text", content: { text: texto } });
-      }
+      const para = b.extra?.para;
+      if (!para) throw new Error("Não achei o comprador desta conversa");
+      await shopeePost(token, b.conta, "/api/v2/sellerchat/send_message", { to_id: Number(para), message_type: "text", content: { text: texto } });
     } else if (b.mp === "tiktok") {
       const t = await tokenTikTok(user.id, b.conta);
       if (!t) throw new Error("Loja do TikTok sem acesso válido");

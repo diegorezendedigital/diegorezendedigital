@@ -4,7 +4,7 @@ import { getAccessToken, itensDoML, listConnections, mlGet } from "@/lib/server/
 import { shopeeGet, tokenShopee } from "@/lib/server/shopee";
 import { tokenTikTok, ttsRequest } from "@/lib/server/tiktok";
 import type { Conversa, Fonte } from "@/lib/perguntas-tipos";
-import { apelidosML, baloesML, baloesShopee, baloesTikTok, conteudo, emLotes, iso, msgErro } from "@/lib/server/perguntas";
+import { apelidosML, baloesML, baloesTikTok, conteudo, emLotes, iso, msgErro } from "@/lib/server/perguntas";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -26,6 +26,7 @@ async function fonte(ctx: Ctx, base: Omit<Fonte, "estado" | "qtd" | "detalhe">, 
     ctx.fontes.push({ ...base, estado: "ok", qtd: r.length });
   } catch (e) {
     const m = msgErro(e);
+    console.warn(`[perguntas] ${base.mp} ${base.conta} ${base.chave}: ${m.slice(0, 300)}`);
     ctx.fontes.push({ ...base, estado: estadoDoErro(m), qtd: 0, detalhe: m.slice(0, 240) });
   }
 }
@@ -118,61 +119,6 @@ async function posVendaML(token: string, uid: string, nome: string): Promise<Con
 }
 
 // ---------- Shopee ----------
-async function avaliacoesShopee(loja: string, shop: string, nome: string, incluirRespondidas: boolean): Promise<Conversa[]> {
-  const token = await tokenShopee(loja, shop);
-  if (!token) throw new Error("Loja sem acesso válido: conecte de novo");
-  // Até 4 páginas de 50 avaliações (as mais recentes primeiro)
-  const lista: any[] = [];
-  let cursor = "";
-  for (let pagina = 0; pagina < 4; pagina++) {
-    const r = await shopeeGet<{ response?: { item_comment_list?: any[]; more?: boolean; next_cursor?: string } }>(token, shop, "/api/v2/product/get_comment", { cursor, page_size: 50 });
-    lista.push(...(r.response?.item_comment_list ?? []));
-    if (!r.response?.more || !r.response?.next_cursor) break;
-    cursor = String(r.response.next_cursor);
-  }
-  // Nome e foto dos anúncios (a avaliação só traz o número)
-  const ids = Array.from(new Set(lista.map((c) => String(c.item_id ?? "")).filter(Boolean)));
-  const anuncios = new Map<string, { nome: string; imagem: string | null }>();
-  for (let i = 0; i < ids.length; i += 50) {
-    const r = await shopeeGet<{ response?: { item_list?: any[] } }>(token, shop, "/api/v2/product/get_item_base_info", { item_id_list: ids.slice(i, i + 50).join(",") }).catch(() => null);
-    for (const it of r?.response?.item_list ?? []) anuncios.set(String(it.item_id), { nome: String(it.item_name ?? ""), imagem: it.image?.image_url_list?.[0] ?? null });
-  }
-  return lista
-    .map((c) => {
-      const resp = c.comment_reply?.reply ? String(c.comment_reply.reply) : null;
-      const itemId = c.item_id ? String(c.item_id) : null;
-      const an = itemId ? anuncios.get(itemId) : undefined;
-      const nota = Number(c.rating_star ?? 0) || null;
-      const texto = String(c.comment ?? "");
-      const dataAval = iso(c.create_time);
-      const dataResp = c.comment_reply?.create_time ? iso(c.comment_reply.create_time) : null;
-      return {
-        chave: `sp:${shop}:c:${c.comment_id}`,
-        mp: "shopee" as const,
-        conta: shop,
-        contaNome: nome,
-        canal: "avaliacao" as const,
-        id: String(c.comment_id),
-        titulo: String(c.buyer_username ?? "Comprador"),
-        produtoId: itemId,
-        produto: an?.nome || (itemId ? `Anúncio ${itemId}` : null),
-        imagem: an?.imagem ?? null,
-        link: itemId ? `https://shopee.com.br/product/${shop}/${itemId}` : null,
-        data: dataResp ?? dataAval,
-        previa: resp ? `Você: ${resp}` : texto || "Avaliação só com estrelas",
-        naoLidas: 0,
-        pendente: !resp,
-        nota,
-        mensagens: [
-          { id: `${c.comment_id}-p`, de: "comprador" as const, texto, data: dataAval, nota },
-          ...(resp ? [{ id: `${c.comment_id}-r`, de: "vendedor" as const, texto: resp, data: dataResp ?? dataAval }] : []),
-        ],
-        extra: { pedido: String(c.order_sn ?? "") },
-      };
-    })
-    .filter((m) => incluirRespondidas || m.pendente);
-}
-
 async function chatShopee(loja: string, shop: string, nome: string, incluirRespondidas: boolean): Promise<Conversa[]> {
   const token = await tokenShopee(loja, shop);
   if (!token) throw new Error("Loja sem acesso válido: conecte de novo");
@@ -276,10 +222,7 @@ export async function GET(req: Request) {
     const shop = String(l.shop_id);
     const nome = String(l.store_name || l.shop_name || shop);
     const base = { mp: "shopee" as const, conta: shop, contaNome: nome };
-    tarefas.push(
-      fonte(ctx, { ...base, chave: "avaliacoes", nome: "Avaliações dos compradores", rota: "GET /api/v2/product/get_comment" }, () => avaliacoesShopee(user.id, shop, nome, incluirRespondidas)),
-      fonte(ctx, { ...base, chave: "chat", nome: "Chat com compradores", rota: "GET /api/v2/sellerchat/get_conversation_list" }, () => chatShopee(user.id, shop, nome, incluirRespondidas))
-    );
+    tarefas.push(fonte(ctx, { ...base, chave: "chat", nome: "Chat com compradores", rota: "GET /api/v2/sellerchat/get_conversation_list" }, () => chatShopee(user.id, shop, nome, incluirRespondidas)));
   }
   for (const l of tt ?? []) {
     const shop = String(l.shop_id);

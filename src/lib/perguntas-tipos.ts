@@ -1,5 +1,5 @@
-// Tipos da caixa de entrada (Perguntas): usados pelo servidor e pela tela
-export type Canal = "pergunta" | "pos_venda" | "avaliacao" | "chat";
+// Tipos da caixa de entrada (Perguntas e mensagens): usados pelo servidor e pela tela
+export type Canal = "pergunta" | "pos_venda" | "chat";
 export type MP = "mercado_livre" | "shopee" | "tiktok";
 
 // Uma mensagem dentro da conversa
@@ -8,7 +8,6 @@ export type Balao = {
   de: "comprador" | "vendedor" | "sistema";
   texto: string;
   data: string; // ISO
-  nota?: number | null; // estrelas, quando é avaliação
   midia?: string | null; // endereço da imagem, quando a mensagem é uma foto
 };
 
@@ -30,8 +29,7 @@ export type Conversa = {
   previa: string; // última mensagem
   naoLidas: number;
   pendente: boolean; // o comprador está esperando resposta
-  nota?: number | null;
-  mensagens?: Balao[]; // já completas (pergunta, avaliação, pós-venda); nos chats vêm de /api/perguntas/conversa
+  mensagens?: Balao[]; // já completas (pergunta, pós-venda); nos chats vêm de /api/perguntas/conversa
   extra?: Record<string, string>;
 };
 
