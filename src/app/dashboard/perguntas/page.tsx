@@ -352,8 +352,8 @@ export default function PerguntasPage() {
                   </div>
                   <div className="mt-0.5 break-all font-mono text-[10px] text-slate-500">{f.rota}</div>
                   {f.detalhe && <div className="mt-0.5 break-words text-[11px] text-slate-600">{f.detalhe}</div>}
-                  {f.estado === "sem_permissao" && f.mp === "tiktok" && <div className="mt-0.5 text-[11px] text-amber-700">Precisa do escopo seller.customer_service, que a TikTok libera só com aprovação no Partner Center.</div>}
-                  {f.estado === "sem_permissao" && f.mp === "shopee" && f.chave === "chat" && <div className="mt-0.5 text-[11px] text-amber-700">O chat da Shopee precisa ser liberado para o app na Open Platform (permissão SellerChat).</div>}
+                  {f.estado === "sem_permissao" && f.mp === "tiktok" && <div className="mt-0.5 text-[11px] text-amber-700">Falta o escopo de atendimento (seller.customer_service) no app do Partner Center. Depois de liberado, reconecte a loja em Integrações para o token receber o escopo.</div>}
+                  {f.estado === "sem_permissao" && f.mp === "shopee" && f.chave === "chat" && <div className="mt-0.5 text-[11px] text-amber-700">O tipo do app na Shopee não tem permissão para a API de chat (a Shopee só libera para alguns tipos de app e com aprovação).</div>}
                 </div>
               ))}
               {fontes.length === 0 && <p className="text-xs text-slate-500">Nenhuma conta conectada.</p>}
