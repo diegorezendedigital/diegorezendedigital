@@ -127,11 +127,27 @@ async function posVendaML(token: string, uid: string, nome: string): Promise<Men
 async function avaliacoesShopee(loja: string, shop: string, nome: string, incluirRespondidas: boolean): Promise<Mensagem[]> {
   const token = await tokenShopee(loja, shop);
   if (!token) throw new Error("Loja sem acesso válido: conecte de novo");
-  const r = await shopeeGet<{ response?: { item_comment_list?: any[] } }>(token, shop, "/api/v2/product/get_comment", { cursor: "", page_size: 50 });
-  const lista = r.response?.item_comment_list ?? [];
+  // Até 4 páginas de 50 avaliações (as mais recentes primeiro)
+  const lista: any[] = [];
+  let cursor = "";
+  for (let pagina = 0; pagina < 4; pagina++) {
+    const r = await shopeeGet<{ response?: { item_comment_list?: any[]; more?: boolean; next_cursor?: string } }>(token, shop, "/api/v2/product/get_comment", { cursor, page_size: 50 });
+    lista.push(...(r.response?.item_comment_list ?? []));
+    if (!r.response?.more || !r.response?.next_cursor) break;
+    cursor = String(r.response.next_cursor);
+  }
+  // Nome e foto dos anúncios (a avaliação só traz o número)
+  const ids = Array.from(new Set(lista.map((c) => String(c.item_id ?? "")).filter(Boolean)));
+  const anuncios = new Map<string, { nome: string; imagem: string | null }>();
+  for (let i = 0; i < ids.length; i += 50) {
+    const r = await shopeeGet<{ response?: { item_list?: any[] } }>(token, shop, "/api/v2/product/get_item_base_info", { item_id_list: ids.slice(i, i + 50).join(",") }).catch(() => null);
+    for (const it of r?.response?.item_list ?? []) anuncios.set(String(it.item_id), { nome: String(it.item_name ?? ""), imagem: it.image?.image_url_list?.[0] ?? null });
+  }
   return lista
     .map((c) => {
       const resp = c.comment_reply?.reply ? String(c.comment_reply.reply) : null;
+      const itemId = c.item_id ? String(c.item_id) : null;
+      const an = itemId ? anuncios.get(itemId) : undefined;
       return {
         chave: `sp:${shop}:c:${c.comment_id}`,
         mp: "shopee" as const,
@@ -142,8 +158,10 @@ async function avaliacoesShopee(loja: string, shop: string, nome: string, inclui
         data: iso(c.create_time),
         autor: String(c.buyer_username ?? "Comprador"),
         texto: String(c.comment ?? ""),
-        produtoId: c.item_id ? String(c.item_id) : null,
-        produto: c.item_id ? `Anúncio ${c.item_id}` : null,
+        produtoId: itemId,
+        produto: an?.nome || (itemId ? `Anúncio ${itemId}` : null),
+        imagem: an?.imagem ?? null,
+        link: itemId ? `https://shopee.com.br/product/${shop}/${itemId}` : null,
         nota: Number(c.rating_star ?? 0) || null,
         respondida: !!resp,
         resposta: resp,

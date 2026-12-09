@@ -42,6 +42,8 @@ export default function PerguntasPage() {
   const [feitas, setFeitas] = useState<Record<string, string>>({});
   const [msgs, setMsgs] = useState<Record<string, string>>({});
   const [mapa, setMapa] = useState(false);
+  const [soEstrelas, setSoEstrelas] = useState(false);
+  const [limite, setLimite] = useState(30);
   const ocupado = useRef(false);
 
   const carregar = useCallback(async (todas: boolean, silencioso = false) => {
@@ -69,19 +71,36 @@ export default function PerguntasPage() {
     return () => clearInterval(t);
   }, [carregar, mostrar]);
 
+  useEffect(() => {
+    setLimite(30);
+  }, [mp, canal, conta, mostrar, busca, soEstrelas]);
+
   const contas = useMemo(() => Array.from(new Map(fontes.map((f) => [f.conta, f.contaNome])).entries()), [fontes]);
+  // Avaliação só com estrelas (4 ou 5, sem comentário): não tem o que responder, então fica escondida até pedir
+  const soEstrela = (m: Mensagem) => m.canal === "avaliacao" && !m.texto.trim() && (m.nota ?? 5) >= 4;
+  const pendente = useCallback((m: Mensagem) => !m.respondida && !feitas[m.chave], [feitas]);
   const lista = useMemo(() => {
     const q = busca.trim().toLowerCase();
-    return itens.filter(
-      (m) =>
-        (mp === "todos" || m.mp === mp) &&
-        (canal === "todos" || m.canal === canal) &&
-        (conta === "todas" || m.conta === conta) &&
-        (mostrar === "todas" || (!m.respondida && !feitas[m.chave])) &&
-        (!q || `${m.texto} ${m.produto ?? ""} ${m.autor}`.toLowerCase().includes(q))
-    );
-  }, [itens, mp, canal, conta, mostrar, busca, feitas]);
-  const pendentes = itens.filter((m) => !m.respondida && !feitas[m.chave]).length;
+    const peso = (m: Mensagem) => (m.canal === "avaliacao" ? 1 : 0); // perguntas e mensagens primeiro: o cliente está esperando
+    return itens
+      .filter(
+        (m) =>
+          (mp === "todos" || m.mp === mp) &&
+          (canal === "todos" || m.canal === canal) &&
+          (conta === "todas" || m.conta === conta) &&
+          (mostrar === "todas" || pendente(m)) &&
+          (soEstrelas || !soEstrela(m)) &&
+          (!q || `${m.texto} ${m.produto ?? ""} ${m.autor}`.toLowerCase().includes(q))
+      )
+      .sort((a, b) => Number(!pendente(a)) - Number(!pendente(b)) || peso(a) - peso(b) || (a.data < b.data ? 1 : -1));
+  }, [itens, mp, canal, conta, mostrar, busca, soEstrelas, pendente]);
+  // Contagens dos botões (conforme "só pendentes" ou "todas")
+  const contaveis = useMemo(() => itens.filter((m) => (mostrar === "todas" || pendente(m)) && (soEstrelas || !soEstrela(m))), [itens, mostrar, soEstrelas, pendente]);
+  const nPorMp = (x: string) => contaveis.filter((m) => x === "todos" || m.mp === x).length;
+  const nPorCanal = (x: string) => contaveis.filter((m) => x === "todos" || m.canal === x).length;
+  const nUrgentes = itens.filter((m) => pendente(m) && m.canal !== "avaliacao").length;
+  const nAvaliacoes = itens.filter((m) => pendente(m) && m.canal === "avaliacao" && !soEstrela(m)).length;
+  const nEstrelas = itens.filter((m) => pendente(m) && soEstrela(m)).length;
 
   async function enviar(m: Mensagem) {
     const texto = (rascunho[m.chave] ?? "").trim();
@@ -108,7 +127,7 @@ export default function PerguntasPage() {
         <div>
           <h1 className="text-lg font-semibold">Perguntas e mensagens</h1>
           <p className="text-xs text-slate-500">
-            Mercado Livre, Shopee e TikTok Shop em uma só caixa · {pendentes} para responder · atualiza sozinho a cada 2 min
+            Mercado Livre, Shopee e TikTok Shop em uma só caixa · {nUrgentes} perguntas e mensagens · {nAvaliacoes} avaliações com comentário · atualiza sozinho a cada 2 min
           </p>
         </div>
         <button onClick={() => carregar(mostrar === "todas")} className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm">
@@ -120,16 +139,21 @@ export default function PerguntasPage() {
         <div className="flex flex-wrap gap-1.5">
           {["todos", "mercado_livre", "shopee", "tiktok"].map((x) => (
             <button key={x} onClick={() => setMp(x)} className={chip(mp === x)}>
-              {x === "todos" ? "Todos" : MP_NOME[x]}
+              {x === "todos" ? "Todos" : MP_NOME[x]} ({nPorMp(x)})
             </button>
           ))}
         </div>
         <div className="flex flex-wrap gap-1.5">
           {["todos", "pergunta", "pos_venda", "avaliacao", "chat"].map((x) => (
             <button key={x} onClick={() => setCanal(x)} className={chip(canal === x)}>
-              {x === "todos" ? "Todos os tipos" : CANAL[x]}
+              {x === "todos" ? "Todos os tipos" : CANAL[x]} ({nPorCanal(x)})
             </button>
           ))}
+          {nEstrelas > 0 && (
+            <button onClick={() => setSoEstrelas(!soEstrelas)} className={chip(soEstrelas)}>
+              {soEstrelas ? "Mostrando" : "Mostrar"} avaliações só com estrelas ({nEstrelas})
+            </button>
+          )}
           <button onClick={() => setMostrar(mostrar === "pendentes" ? "todas" : "pendentes")} className={chip(mostrar === "todas")}>
             {mostrar === "todas" ? "Mostrando respondidas" : "Só pendentes"}
           </button>
@@ -152,13 +176,13 @@ export default function PerguntasPage() {
       {erro && <div className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{erro}</div>}
       {!carregando && !erro && lista.length === 0 && <div className="card p-6 text-center text-sm text-slate-500">Nada para mostrar com estes filtros.</div>}
 
-      <div className="space-y-2">
-        {lista.map((m) => {
+      <div className="grid items-start gap-2 lg:grid-cols-2">
+        {lista.slice(0, limite).map((m) => {
           const respondido = m.respondida || !!feitas[m.chave];
           const resp = feitas[m.chave] ?? m.resposta;
           const aberta = aberto === m.chave;
           return (
-            <div key={m.chave} className="card p-3">
+            <div key={m.chave} className={`card p-3 ${m.nota && m.nota <= 3 && !respondido ? "border-l-4 border-red-400" : ""}`}>
               <div className="flex items-start gap-2">
                 <MarcaMP mp={MP_ID[m.mp]} tamanho={18} />
                 <div className="min-w-0 flex-1">
@@ -228,6 +252,11 @@ export default function PerguntasPage() {
           );
         })}
       </div>
+      {lista.length > limite && (
+        <button onClick={() => setLimite(limite + 30)} className="w-full rounded-lg border border-slate-300 bg-white py-2 text-sm">
+          Mostrar mais 30 (faltam {lista.length - limite})
+        </button>
+      )}
 
       <div className="card p-3">
         <button onClick={() => setMapa(!mapa)} className="flex w-full items-center justify-between text-left text-sm font-medium">

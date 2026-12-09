@@ -336,7 +336,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           </aside>
         </div>
       )}
-      <main className={`mx-auto min-w-0 p-3 sm:p-5 ${(pathname === "/dashboard" || pathname.startsWith("/dashboard/dre") || pathname.startsWith("/dashboard/pedidos") || pathname.startsWith("/dashboard/devolucoes") || pathname.startsWith("/dashboard/perguntas") || pathname.startsWith("/dashboard/produtos/armazem") || pathname.startsWith("/dashboard/produtos/anuncios") || pathname.startsWith("/dashboard/promocoes") || pathname.startsWith("/dashboard/notas-fiscais")) ? "max-w-none sm:px-6" : "max-w-7xl"} pb-12`}>
+      <main className={`mx-auto min-w-0 p-3 sm:p-5 ${(pathname === "/dashboard" || pathname.startsWith("/dashboard/dre") || pathname.startsWith("/dashboard/pedidos") || pathname.startsWith("/dashboard/devolucoes") || pathname.startsWith("/dashboard/produtos/armazem") || pathname.startsWith("/dashboard/produtos/anuncios") || pathname.startsWith("/dashboard/promocoes") || pathname.startsWith("/dashboard/notas-fiscais")) ? "max-w-none sm:px-6" : "max-w-7xl"} pb-12`}>
         <MobileTables />
         {children}
       </main>
