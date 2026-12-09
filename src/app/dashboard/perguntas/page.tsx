@@ -49,9 +49,7 @@ export default function PerguntasPage() {
     ocupado.current = true;
     if (!silencioso) setCarregando(true);
     try {
-      const r = await apiFetch(`/api/perguntas${todas ? "?respondidas=1" : ""}`);
-      const j = await r.json();
-      if (!r.ok) throw new Error(j.error || "Erro ao carregar");
+      const j = await apiFetch<{ itens?: Mensagem[]; fontes?: Fonte[] }>(`/api/perguntas${todas ? "?respondidas=1" : ""}`);
       setItens(j.itens ?? []);
       setFontes(j.fontes ?? []);
       setErro("");
@@ -91,9 +89,7 @@ export default function PerguntasPage() {
     setEnviando(m.chave);
     setMsgs((x) => ({ ...x, [m.chave]: "" }));
     try {
-      const r = await apiFetch("/api/perguntas/responder", { method: "POST", body: JSON.stringify({ mp: m.mp, conta: m.conta, canal: m.canal, id: m.id, texto, extra: m.extra }) });
-      const j = await r.json();
-      if (!r.ok) throw new Error(j.error || "Não foi possível enviar");
+      await apiFetch("/api/perguntas/responder", { method: "POST", body: JSON.stringify({ mp: m.mp, conta: m.conta, canal: m.canal, id: m.id, texto, extra: m.extra }) });
       setFeitas((x) => ({ ...x, [m.chave]: texto }));
       setRascunho((x) => ({ ...x, [m.chave]: "" }));
       setAberto(null);
