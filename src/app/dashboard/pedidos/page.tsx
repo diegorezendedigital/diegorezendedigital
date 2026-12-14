@@ -8,6 +8,7 @@ import MarcaMP from "@/components/MarcaMP";
 import FaixaMarketplaces from "@/components/FaixaMarketplaces";
 import { filtrarPorCusto, passaBusca, totaisPorMarketplace } from "@/lib/pedidos-filtros";
 import { CANAIS, faixaDoPreco } from "@/lib/taxas-publicas";
+import { diaBrasilia, lerCriador, rotuloCriador } from "@/lib/criador";
 import { Sale, brl, mensagemErro, pct } from "@/lib/types";
 
 type Linha = {
@@ -756,11 +757,13 @@ export default function PedidosPage() {
   const totalAfiliado = soma(visiveis, "afiliado");
   const [verRanking, setVerRanking] = useState(false);
   const ranking = useMemo(() => {
-    const m = new Map<string, { criador: string; pedidos: Set<string>; fat: number; afil: number; lucro: number; live: number }>();
+    const m = new Map<string, { criador: string; pedidos: Set<string>; fat: number; afil: number; lucro: number; live: number; provaveis: number }>();
     for (const l of visiveis) {
       if (!l.criador && l.afiliado <= 0 && l.origem !== "live" && l.origem !== "afiliado") continue;
-      const chave = l.criador ? l.criador.replace(/^@/, "").toLowerCase() : "(@ não identificado)";
-      const r = m.get(chave) ?? { criador: l.criador ? `@${l.criador.replace(/^@/, "")}` : "(@ não identificado)", pedidos: new Set<string>(), fat: 0, afil: 0, lucro: 0, live: 0 };
+      const c = lerCriador(l.criador);
+      const chave = c ? c.principal.toLowerCase() : "(@ não identificado)";
+      const r = m.get(chave) ?? { criador: c ? `@${c.principal}` : "(@ não identificado)", pedidos: new Set<string>(), fat: 0, afil: 0, lucro: 0, live: 0, provaveis: 0 };
+      if (c?.provavel) r.provaveis += 1;
       r.pedidos.add(String(l.pedido));
       r.fat += l.preco;
       r.afil += l.afiliado;
@@ -770,6 +773,69 @@ export default function PedidosPage() {
     }
     return [...m.values()].sort((a, b) => b.fat - a.fat);
   }, [visiveis]);
+
+  // Identificar o criador (@) das vendas de afiliado da TikTok: a TikTok não informa no pedido, então o servidor cruza os pedidos do dia
+  // com os relatórios de vídeos e LIVEs da loja. Vendas sem criador (ou só com "provável") agrupadas por loja e dia.
+  type RespCriadores = { dia: string; afiliados: number; analisados: number; certos: number; provaveis: number; semDado: number; relato: string[]; parou: string };
+  const [identificando, setIdentificando] = useState(false);
+  const [progCriadores, setProgCriadores] = useState("");
+  const [resCriadores, setResCriadores] = useState<null | { certos: number; provaveis: number; semDado: number; dias: number; relato: string; erro: string }>(null);
+  const [copiouRelato, setCopiouRelato] = useState(false);
+  const pendentesCriador = useMemo(() => {
+    const m = new Map<string, { loja: string; dia: string; n: number }>();
+    for (const l of visiveis) {
+      if (l.mp !== "tiktok_shop" || !l.contaId) continue;
+      if (!(l.afiliado > 0 || l.origem === "afiliado")) continue;
+      const c = lerCriador(l.criador);
+      if (c && !c.provavel) continue;
+      const dia = diaBrasilia(l.data);
+      if (!dia) continue;
+      const k = `${l.contaId}|${dia}`;
+      m.set(k, { loja: l.contaId, dia, n: (m.get(k)?.n ?? 0) + 1 });
+    }
+    return [...m.values()].sort((a, b) => b.dia.localeCompare(a.dia));
+  }, [visiveis]);
+  const vendasSemCriador = pendentesCriador.reduce((t, x) => t + x.n, 0);
+  async function identificarCriadores() {
+    if (identificando || !pendentesCriador.length) return;
+    const alvo = pendentesCriador.slice(0, 31);
+    const dataBR = (d: string) => d.split("-").reverse().join("/");
+    setIdentificando(true);
+    setErro("");
+    setResCriadores(null);
+    const acum = { certos: 0, provaveis: 0, semDado: 0, dias: 0, relato: [] as string[], erro: "" };
+    try {
+      for (let i = 0; i < alvo.length; i++) {
+        const a = alvo[i];
+        setProgCriadores(`Dia ${i + 1} de ${alvo.length} (${dataBR(a.dia)})…`);
+        try {
+          const r = await apiFetch<RespCriadores>("/api/tiktok/criadores", { method: "POST", body: JSON.stringify({ shop_id: a.loja, dia: a.dia }) });
+          acum.certos += r.certos;
+          acum.provaveis += r.provaveis;
+          acum.semDado += r.semDado;
+          acum.dias += 1;
+          acum.relato.push(`=== ${nomeLoja(a.loja) || a.loja} · ${dataBR(a.dia)} ===`, ...(r.relato ?? []), r.parou ? `(${r.parou})` : "", "");
+        } catch (e) {
+          acum.erro = mensagemErro(e);
+          acum.relato.push(`=== ${nomeLoja(a.loja) || a.loja} · ${dataBR(a.dia)} ===`, `ERRO: ${acum.erro}`, "");
+        }
+      }
+    } finally {
+      setIdentificando(false);
+      setProgCriadores("");
+      setResCriadores({ certos: acum.certos, provaveis: acum.provaveis, semDado: acum.semDado, dias: acum.dias, relato: acum.relato.join("\n"), erro: acum.erro });
+      carregarRef.current();
+    }
+  }
+  async function copiarRelato() {
+    try {
+      await navigator.clipboard.writeText(resCriadores?.relato ?? "");
+      setCopiouRelato(true);
+      setTimeout(() => setCopiouRelato(false), 2500);
+    } catch {
+      /* navegador sem permissão para copiar: o texto continua na tela */
+    }
+  }
   const totalFrete = soma(visiveis, "frete");
   const totalFreteComprador = soma(visiveis, "freteComprador");
   const totalImpostos = soma(visiveis, "impostos");
@@ -989,8 +1055,37 @@ export default function PedidosPage() {
           <span>Ranking de criadores ({ranking.length}) <span className="font-normal text-slate-500">· quem mais vendeu nos pedidos filtrados</span></span>
           <span className="text-slate-400">{verRanking ? "▲" : "▼"}</span>
         </button>
+        {(vendasSemCriador > 0 || identificando || resCriadores) && (
+          <div className="mt-3 space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm">
+            <div className="flex flex-wrap items-center gap-3">
+              <button type="button" className="btn" disabled={identificando || !pendentesCriador.length} onClick={identificarCriadores}>
+                {identificando ? "Identificando…" : `Identificar criadores (${vendasSemCriador} ${vendasSemCriador === 1 ? "venda" : "vendas"} de afiliado da TikTok sem @)`}
+              </button>
+              {progCriadores && <span className="text-slate-600">{progCriadores}</span>}
+              {!identificando && <span className="text-xs text-slate-500">A TikTok não informa o criador no pedido; o app cruza os pedidos do dia com os vídeos e LIVEs da loja. Roda sozinho todo dia de manhã.</span>}
+            </div>
+            {resCriadores && !identificando && (
+              <div className="space-y-1">
+                <p>
+                  {resCriadores.certos > 0 && <span className="font-medium text-emerald-700">{resCriadores.certos} identificado{resCriadores.certos === 1 ? "" : "s"} com certeza. </span>}
+                  {resCriadores.provaveis > 0 && <span className="font-medium text-amber-700">{resCriadores.provaveis} provável{resCriadores.provaveis === 1 ? "" : "is"} (mais de um criador vendeu no dia). </span>}
+                  {resCriadores.semDado > 0 && <span className="font-medium text-slate-700">{resCriadores.semDado} sem dado da TikTok. </span>}
+                  {resCriadores.certos + resCriadores.provaveis + resCriadores.semDado === 0 && !resCriadores.erro && <span className="text-slate-600">Nenhuma venda para analisar. </span>}
+                  {resCriadores.erro && <span className="text-red-700">{resCriadores.erro}</span>}
+                </p>
+                <details className="text-xs text-slate-600">
+                  <summary className="cursor-pointer font-medium">Relatório técnico (o que a TikTok respondeu)</summary>
+                  <div className="mt-2">
+                    <button type="button" className="btn-ghost mb-2" onClick={copiarRelato}>{copiouRelato ? "Copiado!" : "Copiar relatório"}</button>
+                    <pre className="max-h-96 overflow-auto whitespace-pre-wrap rounded bg-white p-2">{resCriadores.relato}</pre>
+                  </div>
+                </details>
+              </div>
+            )}
+          </div>
+        )}
         {verRanking && (ranking.length === 0 ? (
-          <p className="mt-3 text-sm text-slate-500">Nenhum pedido com afiliado/criador nos filtros atuais. Se você sabe que há vendas de criador, a TikTok ainda não está informando esse dado: abra Promoções → TikTok Shop → Afiliados e use “Consultar colaborações com criadores”.</p>
+          <p className="mt-3 text-sm text-slate-500">Nenhum pedido com afiliado/criador nos filtros atuais.</p>
         ) : (
           <div className="mt-3 overflow-x-auto">
             <table className="w-full text-sm">
@@ -999,7 +1094,7 @@ export default function PedidosPage() {
                 {ranking.map((r, i) => (
                   <tr key={r.criador} className="border-t border-slate-100">
                     <td className="py-1.5 pr-3 text-slate-400">{i + 1}</td>
-                    <td className="pr-3 font-medium">{r.criador}</td>
+                    <td className="pr-3 font-medium">{r.criador}{r.provaveis > 0 && <span className="ml-1.5 text-[11px] font-normal text-amber-700">({r.provaveis === 1 ? "1 venda provável" : `${r.provaveis} vendas prováveis`})</span>}</td>
                     <td className="pr-3 text-right">{r.pedidos.size}</td>
                     <td className="pr-3 text-right">{brl(r.fat)}</td>
                     <td className="pr-3 text-right">{r.afil > 0 ? brl(r.afil) : "—"}</td>
@@ -1281,13 +1376,13 @@ export default function PedidosPage() {
                                     linhas={[
                                       ["Comissão do afiliado", `${brl(l.afiliado)} · ${f(l.afiliado) ?? "—"}`],
                                       ["Origem", ORIGENS_VENDA[l.origem] ?? "não informada"],
-                                      ["Criador", l.criador ? `@${l.criador.replace(/^@/, "")}` : "não informado"],
+                                      ["Criador", l.criador ? rotuloCriador(l.criador) : "não identificado"],
                                     ]}
-                                    nota="Parte da comissão total que foi paga ao afiliado/criador. Já está dentro do que o marketplace cobrou (Repasse e Sobrou não mudam)."
+                                    nota={`Parte da comissão total que foi paga ao afiliado/criador. Já está dentro do que o marketplace cobrou (Repasse e Sobrou não mudam).${l.mp === "tiktok_shop" && !l.criador ? " A TikTok não informa o criador no pedido: use “Identificar criadores” no Ranking de criadores." : ""}${lerCriador(l.criador)?.provavel ? " “Provável”: mais de um criador vendeu nesse dia e a TikTok não diz qual fechou este pedido." : ""}`}
                                   >
                                     {l.afiliado > 0 ? brl(l.afiliado) : "—"}
                                     {l.afiliado > 0 && <Pc v={f(l.afiliado)} />}
-                                    {l.criador && <div className="text-[11px] text-slate-500">@{l.criador.replace(/^@/, "")}</div>}
+                                    {l.criador && <div className={`text-[11px] ${lerCriador(l.criador)?.provavel ? "text-amber-700" : "text-slate-500"}`}>{(() => { const c = lerCriador(l.criador); return c ? `@${c.principal}${c.provavel ? (c.candidatos.length > 1 ? ` +${c.candidatos.length - 1} (provável)` : " (provável)") : ""}` : ""; })()}</div>}
                                   </Tip>
                                 ) : (
                                   <span className="text-slate-300">—</span>

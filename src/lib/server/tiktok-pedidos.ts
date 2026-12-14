@@ -448,10 +448,28 @@ export async function importarPedidosTT(admin: Admin, storeId: string, shopId: s
   // Vendas que já têm custo ficam congeladas (só recebem dados do pedido, taxas e frete); as novas entram completas.
   let importadas = 0;
   if (vendas.length) {
-    const { data: ja } = await admin.from("sales").select("id, external_id, cost_price, cost_manual").eq("store_id", storeId).in("external_id", vendas.map((v) => v.external_id));
-    const jaMap = new Map<string, { id: string; cost_price: number; cost_manual: boolean }>(
-      (ja ?? []).map((x) => [x.external_id as string, { id: x.id as string, cost_price: Number(x.cost_price), cost_manual: !!x.cost_manual }])
+    const { data: ja } = await admin
+      .from("sales")
+      .select(temAfiliado ? "id, external_id, cost_price, cost_manual, sale_origin, affiliate_handle" : "id, external_id, cost_price, cost_manual")
+      .eq("store_id", storeId)
+      .in("external_id", vendas.map((v) => v.external_id));
+    const jaMap = new Map<string, { id: string; cost_price: number; cost_manual: boolean; sale_origin: string | null; affiliate_handle: string | null }>(
+      ((ja ?? []) as unknown as Record<string, unknown>[]).map((x) => [
+        x.external_id as string,
+        { id: x.id as string, cost_price: Number(x.cost_price), cost_manual: !!x.cost_manual, sale_origin: (x.sale_origin as string | null) ?? null, affiliate_handle: (x.affiliate_handle as string | null) ?? null },
+      ])
     );
+    // O criador (@) e a origem exata (vídeo/LIVE) são descobertos depois pelo cruzamento com os relatórios da TikTok (lib/server/tiktok-criadores):
+    // uma nova importação do mesmo pedido não pode apagar o que já foi descoberto.
+    if (temAfiliado) {
+      for (const v of vendas) {
+        const e = jaMap.get(v.external_id);
+        const vv = v as { affiliate_handle?: string | null; sale_origin?: string | null };
+        if (!e) continue;
+        if (!vv.affiliate_handle && e.affiliate_handle) vv.affiliate_handle = e.affiliate_handle;
+        if (e.sale_origin && e.sale_origin !== "afiliado" && e.sale_origin !== "amostra" && (!vv.sale_origin || vv.sale_origin === "afiliado")) vv.sale_origin = e.sale_origin;
+      }
+    }
     const novas = vendas.filter((v) => {
       const e = jaMap.get(v.external_id);
       return !e || e.cost_price === 0;
