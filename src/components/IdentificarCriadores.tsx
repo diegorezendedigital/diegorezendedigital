@@ -9,12 +9,20 @@ import { diaBrasilia, type PendenteCriador } from "@/lib/criador";
 // (traz o @ exato) e, sem essa permissão, cruza os pedidos de cada dia com os relatórios de vídeos e LIVEs da loja (ver
 // /api/tiktok/criadores). O que não der para confirmar fica sem @: o app não chuta. Aqui a tela chama dia a dia.
 // Três jeitos de rodar: "Identificar criadores" (só os dias com pedido sem @), "Refazer todos" (todos os dias do período da tela)
-// e "Reprocessar um dia" (o dia que a pessoa escolher, mesmo fora do período da tela).
+// e "Reprocessar de … até …" (os dias que a pessoa escolher, mesmo fora do período da tela; um dia só = mesma data nos dois campos).
 type Resposta = { dia: string; afiliados: number; analisados: number; certos: number; provaveis: number; semDado: number; limpos?: number; relato: string[]; parou: string };
-type Resultado = { quando: string; afiliados: number; certos: number; provaveis: number; semDado: number; limpos: number; dias: number; restantes: number; parou: boolean; relato: string; erro: string };
+type Resultado = { quando: string; varios: boolean; afiliados: number; certos: number; provaveis: number; semDado: number; limpos: number; dias: number; restantes: number; parou: boolean; relato: string; erro: string };
 
 const DIAS_POR_VEZ = 14;
+const LIMITE_INTERVALO = 40; // (loja, dia) por rodada quando a pessoa escolhe de uma data a outra
+const MAX_DIAS_INTERVALO = 93; // no máximo ~3 meses de uma vez
 const dataBR = (d: string) => d.split("-").reverse().join("/");
+// Dias de "de" até "ate" (AAAA-MM-DD, inclusive), do mais novo para o mais antigo
+const diasEntre = (de: string, ate: string) => {
+  const out: string[] = [];
+  for (let t = Date.parse(`${ate}T12:00:00Z`); t >= Date.parse(`${de}T12:00:00Z`); t -= 86_400_000) out.push(new Date(t).toISOString().slice(0, 10));
+  return out;
+};
 const chave = (p: PendenteCriador) => `${p.loja}|${p.dia}`;
 
 export default function IdentificarCriadores({
@@ -37,8 +45,9 @@ export default function IdentificarCriadores({
   const [fracao, setFracao] = useState(0);
   const [resultado, setResultado] = useState<Resultado | null>(null);
   const [copiou, setCopiou] = useState(false);
-  const [diaEsc, setDiaEsc] = useState("");
-  const idDia = useId();
+  const [de, setDe] = useState("");
+  const [ate, setAte] = useState("");
+  const id = useId();
   const parar = useRef(false);
   // Dias que já foram tentados nesta tela: dia sem dado da TikTok continua "pendente" e não pode travar a fila
   const tentados = useRef(new Set<string>());
@@ -48,8 +57,8 @@ export default function IdentificarCriadores({
 
   // Roda a identificação, um (loja, dia) por vez.
   // refazer = confere de novo TODOS os pedidos de afiliado do dia (inclusive os já identificados) e apaga o @ que a TikTok não confirma.
-  // lembrar = guarda os dias já tentados para a próxima rodada continuar de onde parou (o dia escolhido à mão sempre roda inteiro).
-  async function rodar(base: PendenteCriador[], refazer: boolean, prefixo: string, lembrar: boolean, quando = "") {
+  // lembrar = guarda os dias já tentados para a próxima rodada continuar de onde parou; quando todos já foram tentados, recomeça.
+  async function rodar(base: PendenteCriador[], refazer: boolean, prefixo: string, lembrar: boolean, quando = "", limite = DIAS_POR_VEZ) {
     if (rodando || base.length === 0) return;
     let fila = base;
     if (lembrar) {
@@ -59,7 +68,7 @@ export default function IdentificarCriadores({
         fila = base;
       }
     }
-    const alvo = fila.slice(0, DIAS_POR_VEZ);
+    const alvo = fila.slice(0, limite);
     const varias = new Set(alvo.map((a) => a.loja)).size > 1;
     parar.current = false;
     setRodando(true);
@@ -92,21 +101,32 @@ export default function IdentificarCriadores({
     } finally {
       setRodando(false);
       setProgresso("");
-      setResultado({ quando, afiliados: acum.afiliados, certos: acum.certos, provaveis: acum.provaveis, semDado: acum.semDado, limpos: acum.limpos, dias: acum.dias, restantes: fila.length - feitos, parou: parar.current, relato: acum.relato.join("\n"), erro: acum.erro });
+      setResultado({ quando, varios: quando.includes(" a "), afiliados: acum.afiliados, certos: acum.certos, provaveis: acum.provaveis, semDado: acum.semDado, limpos: acum.limpos, dias: acum.dias, restantes: fila.length - feitos, parou: parar.current, relato: acum.relato.join("\n"), erro: acum.erro });
       aoTerminar();
     }
   }
 
   const identificar = (refazer: boolean) => rodar(refazer ? todos : pendentes, refazer, refazer ? "r|" : "p|", true);
 
-  // Reprocessa o dia escolhido (todas as lojas da TikTok da tela), mesmo que ele esteja fora do período mostrado
-  function reprocessarDia() {
-    if (!diaEsc || rodando || lojasDia.length === 0) return;
-    if (diaEsc > hoje) {
-      setResultado({ quando: "", afiliados: 0, certos: 0, provaveis: 0, semDado: 0, limpos: 0, dias: 0, restantes: 0, parou: false, relato: "", erro: "Escolha um dia até hoje." });
+  // Reprocessa os dias de "de" até "até" (todas as lojas da TikTok da tela), mesmo que estejam fora do período mostrado
+  const semResultado = { afiliados: 0, certos: 0, provaveis: 0, semDado: 0, limpos: 0, dias: 0, restantes: 0, parou: false, relato: "" };
+  function reprocessar() {
+    if (!de || rodando || lojasDia.length === 0) return;
+    const fim = ate || de;
+    const dias = Math.round((Date.parse(fim) - Date.parse(de)) / 86_400_000) + 1;
+    const erro = de > hoje || fim > hoje ? "Escolha datas até hoje." : fim < de ? "A data final é antes da inicial." : dias > MAX_DIAS_INTERVALO ? `Escolha no máximo ${MAX_DIAS_INTERVALO} dias de cada vez.` : "";
+    if (erro) {
+      setResultado({ ...semResultado, quando: "", varios: false, erro });
       return;
     }
-    void rodar(lojasDia.map((loja) => ({ loja, dia: diaEsc, n: 0 })), true, "d|", false, dataBR(diaEsc));
+    const base = diasEntre(de, fim).flatMap((dia) => lojasDia.map((loja) => ({ loja, dia, n: 0 })));
+    // A memória dos dias tentados vale só para este intervalo: outro intervalo começa do zero
+    void rodar(base, true, `d|${de}|${fim}|`, true, de === fim ? dataBR(de) : `${dataBR(de)} a ${dataBR(fim)}`, LIMITE_INTERVALO);
+  }
+  // Escolher a data inicial já preenche a final (um dia só); a pessoa só mexe na final se quiser mais dias
+  function escolherDe(v: string) {
+    setDe(v);
+    if (v && (!ate || ate < v)) setAte(v);
   }
 
   async function copiar() {
@@ -139,12 +159,16 @@ export default function IdentificarCriadores({
               </button>
             )}
             {lojasDia.length > 0 && (
-              <div className="flex w-full items-end gap-2 sm:w-auto">
-                <div className="min-w-0 flex-1 sm:w-44 sm:flex-none">
-                  <label className="label" htmlFor={idDia}>Reprocessar um dia</label>
-                  <input id={idDia} type="date" className="input" value={diaEsc} max={hoje} onChange={(e) => setDiaEsc(e.target.value)} />
+              <div className="grid w-full grid-cols-2 items-end gap-2 sm:w-auto sm:grid-cols-[10.5rem_10.5rem_auto]">
+                <div className="min-w-0">
+                  <label className="label" htmlFor={`${id}-de`}>Reprocessar de</label>
+                  <input id={`${id}-de`} type="date" className="input" value={de} max={hoje} onChange={(e) => escolherDe(e.target.value)} />
                 </div>
-                <button type="button" className="btn-ghost shrink-0" disabled={!diaEsc} title="Confere de novo o criador de todos os pedidos de afiliado desse dia e apaga o @ que a TikTok não confirmar" onClick={reprocessarDia}>
+                <div className="min-w-0">
+                  <label className="label" htmlFor={`${id}-ate`}>até</label>
+                  <input id={`${id}-ate`} type="date" className="input" value={ate} min={de || undefined} max={hoje} onChange={(e) => setAte(e.target.value)} />
+                </div>
+                <button type="button" className="btn-ghost col-span-2 sm:col-span-1" disabled={!de} title="Confere de novo o criador de todos os pedidos de afiliado dos dias escolhidos e apaga o @ que a TikTok não confirmar" onClick={reprocessar}>
                   Reprocessar
                 </button>
               </div>
@@ -170,7 +194,7 @@ export default function IdentificarCriadores({
             {resultado.semDado > 0 && <span className="font-medium text-slate-700">{resultado.semDado} {resultado.semDado === 1 ? "ficou" : "ficaram"} sem @ (os números da TikTok não fecham com certeza, ou o relatório do dia ainda não saiu). </span>}
             {resultado.limpos > 0 && <span className="font-medium text-slate-700">{resultado.limpos} {resultado.limpos === 1 ? "@ antigo sem confirmação foi apagado" : "@ antigos sem confirmação foram apagados"}. </span>}
             {resultado.certos + resultado.provaveis + resultado.semDado === 0 && !resultado.erro && (
-              <span className="text-slate-600">{resultado.quando && resultado.afiliados === 0 ? "Nenhum pedido de afiliado nesse dia nas vendas importadas. " : "Nada para analisar. "}</span>
+              <span className="text-slate-600">{resultado.quando && resultado.afiliados === 0 ? `Nenhum pedido de afiliado ${resultado.varios ? "nesse período" : "nesse dia"} nas vendas importadas. ` : "Nada para analisar. "}</span>
             )}
             {resultado.restantes > 0 && <span className="text-slate-600">{resultado.parou ? "Parou antes do fim." : `Ficaram ${resultado.restantes} ${resultado.restantes === 1 ? "dia" : "dias"} para a próxima rodada.`} Clique de novo para continuar. </span>}
             {resultado.erro && <span className="text-red-700">{resultado.erro}</span>}
