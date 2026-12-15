@@ -38,6 +38,43 @@ export function rotuloCriador(bruto: unknown): string {
   return `provável ${c.candidatos.map(arroba).join(" ou ")}`;
 }
 
+// ---------- Como a venda de afiliado aparece na lista de Pedidos ----------
+
+export const ORIGENS_VENDA: Record<string, string> = { live: "LIVE", video: "Vídeo", vitrine: "Vitrine", anuncio: "Anúncio", afiliado: "Afiliado", amostra: "Amostra" };
+
+export type SituacaoAfiliado = {
+  tom: string; // cor da etiqueta: live | video | vitrine | anuncio | afiliado | amostra | outro ("" = venda sem afiliado)
+  origem: string; // texto da etiqueta ("LIVE", "Vídeo", "Afiliado"...) ou "" quando a venda não é de afiliado
+  criador: string; // texto curto: "@fulano", "provável @a +1" ou "sem @" ("" quando não vale mostrar)
+  criadorTipo: "certo" | "provavel" | "sem" | "";
+  criadorCompleto: string; // "@fulano", "provável @a ou @b" ou "não identificado"
+};
+
+type VendaAfiliado = { mp?: string; origem: string; afiliado: number; criador: string };
+
+// O que a lista de pedidos mostra de uma venda: de onde veio (LIVE, vídeo, vitrine ou só "Afiliado", quando a TikTok não diz) e quem é o
+// criador. Venda da TikTok com comissão de afiliado e nenhum @ gravado aparece como "sem @", para ninguém achar que o dado sumiu.
+export function situacaoAfiliado(v: VendaAfiliado): SituacaoAfiliado {
+  const c = lerCriador(v.criador);
+  const amostra = v.origem === "amostra";
+  const comAfiliado = v.afiliado > 0 || !!c || v.origem === "live" || v.origem === "video" || v.origem === "vitrine" || v.origem === "afiliado";
+  const tom = ORIGENS_VENDA[v.origem] ? v.origem : v.origem ? "outro" : comAfiliado ? "afiliado" : "";
+  const origem = tom === "outro" ? v.origem : tom ? ORIGENS_VENDA[tom] : "";
+  if (c) {
+    const mais = c.candidatos.length > 1 ? ` +${c.candidatos.length - 1}` : "";
+    return c.provavel
+      ? { tom, origem, criador: `provável @${c.principal}${mais}`, criadorTipo: "provavel", criadorCompleto: rotuloCriador(v.criador) }
+      : { tom, origem, criador: `@${c.principal}`, criadorTipo: "certo", criadorCompleto: `@${c.principal}` };
+  }
+  const semArroba = v.mp === "tiktok_shop" && comAfiliado && !amostra && v.origem !== "anuncio";
+  return { tom, origem, criador: semArroba ? "sem @" : "", criadorTipo: semArroba ? "sem" : "", criadorCompleto: semArroba ? "não identificado" : "" };
+}
+
+// Origem de um pedido com vários itens: a mais específica (LIVE, vídeo, vitrine) vale mais que o "Afiliado" genérico
+export function origemDoGrupo(origens: string[]): string {
+  return origens.find((o) => o && o !== "afiliado" && o !== "amostra") ?? origens.find(Boolean) ?? "";
+}
+
 // Dia (AAAA-MM-DD) no fuso de Brasília de uma data ISO
 export function diaBrasilia(iso: string): string {
   const t = new Date(iso).getTime();

@@ -9,7 +9,8 @@ import FaixaMarketplaces from "@/components/FaixaMarketplaces";
 import { filtrarPorCusto, passaBusca, totaisPorMarketplace } from "@/lib/pedidos-filtros";
 import { CANAIS, faixaDoPreco } from "@/lib/taxas-publicas";
 import IdentificarCriadores from "@/components/IdentificarCriadores";
-import { diasDeAfiliado, lerCriador, pendentesDeCriador, rotuloCriador } from "@/lib/criador";
+import EtiquetaAfiliado from "@/components/EtiquetaAfiliado";
+import { diasDeAfiliado, lerCriador, origemDoGrupo, pendentesDeCriador, situacaoAfiliado } from "@/lib/criador";
 import { Sale, brl, mensagemErro, pct } from "@/lib/types";
 
 type Linha = {
@@ -74,10 +75,17 @@ const NOME_COLUNA: Record<ColOrdem, string> = {
 };
 const sentido = (o: Ordem) =>
   o.col === "data" ? (o.dir === "desc" ? "mais recentes primeiro" : "mais antigos primeiro") : COLUNAS_TEXTO.has(o.col) ? (o.dir === "asc" ? "A → Z" : "Z → A") : o.dir === "desc" ? "maior para o menor" : "menor para o maior";
-const ORIGENS_VENDA: Record<string, string> = { live: "LIVE", video: "Vídeo", vitrine: "Vitrine", anuncio: "Anúncio", afiliado: "Afiliado", amostra: "Amostra" };
-// Filtro de origem: "afiliado" pega tudo que teve comissão de afiliado ou criador identificado
-const passaOrigem = (l: { origem: string; afiliado: number; criador: string }, f: string) =>
-  f === "todas" || (f === "loja" ? l.afiliado <= 0 && !l.criador && !l.origem : f === "afiliado" ? l.afiliado > 0 || !!l.criador : l.origem === f);
+// Filtro de origem: "afiliado" pega tudo que teve comissão de afiliado ou criador identificado; "sem_arroba" pega as vendas de afiliado
+// da TikTok em que o @ do criador não está confirmado (nenhum @ ou só palpite)
+const passaOrigem = (l: { mp: string; origem: string; afiliado: number; criador: string }, f: string) =>
+  f === "todas" ||
+  (f === "loja"
+    ? l.afiliado <= 0 && !l.criador && !l.origem
+    : f === "afiliado"
+      ? l.afiliado > 0 || !!l.criador
+      : f === "sem_arroba"
+        ? ["sem", "provavel"].includes(situacaoAfiliado(l).criadorTipo)
+        : l.origem === f);
 const soma = (l: Linha[], k: Chave) => l.reduce((a, x) => a + x[k], 0);
 
 // Datas no horário de Brasília
@@ -256,7 +264,7 @@ export default function PedidosPage() {
   const [filtroCusto, setFiltroCusto] = useState<"todos" | "com" | "sem" | "negativos">("todos");
   const soSemCusto = filtroCusto === "sem";
   const soNegativos = filtroCusto === "negativos";
-  const [filtroOrigem, setFiltroOrigem] = useState<"todas" | "loja" | "afiliado" | "live" | "video" | "anuncio" | "amostra">("todas");
+  const [filtroOrigem, setFiltroOrigem] = useState<"todas" | "loja" | "afiliado" | "sem_arroba" | "live" | "video" | "anuncio" | "amostra">("todas");
   const setSoSemCusto = (v: boolean) => setFiltroCusto(v ? "sem" : "todos");
   const setSoNegativos = (v: boolean) => setFiltroCusto(v ? "negativos" : "todos");
   // Link da tela inicial: /dashboard/pedidos?negativos=1&de=AAAA-MM-DD&ate=AAAA-MM-DD
@@ -684,7 +692,7 @@ export default function PedidosPage() {
         comissao: soma(itens, "comissao"),
         taxaFixa: itens.reduce((t, i) => t + i.taxaFixa, 0),
         afiliado: soma(itens, "afiliado"),
-        origem: itens.find((i) => i.origem)?.origem ?? "",
+        origem: origemDoGrupo(itens.map((i) => i.origem)),
         criador: itens.find((i) => i.criador)?.criador ?? "",
         comissaoPadrao: itens.reduce((t, i) => t + i.comissaoPadrao, 0),
         frete: soma(itens, "frete"),
@@ -984,6 +992,7 @@ export default function PedidosPage() {
             <option value="todas">Todas</option>
             <option value="loja">Loja normal (sem afiliado)</option>
             <option value="afiliado">Com afiliado / criador</option>
+            <option value="sem_arroba">Afiliado sem @ (ou só palpite)</option>
             <option value="live">LIVE</option>
             <option value="video">Vídeo</option>
             <option value="anuncio">Anúncio</option>
@@ -1115,6 +1124,7 @@ export default function PedidosPage() {
                   const it0 = l.itens[0];
                   const qtdT = l.itens.reduce((t, i) => t + i.qtd, 0);
                   const semCusto = l.custo <= 0;
+                  const sit = situacaoAfiliado(l);
                   return (
                     <details key={l.id} className="card !p-3">
                       <summary className="flex cursor-pointer list-none items-center gap-2">
@@ -1133,8 +1143,12 @@ export default function PedidosPage() {
                             {new Date(l.data).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}
                             {" · "}
                             <span className="font-mono">{l.itens.length > 1 ? `${l.itens.length} SKUs` : l.sku || "sem SKU"}</span>
-                            {l.origem ? ` · ${ORIGENS_VENDA[l.origem] ?? l.origem}` : ""}
                           </div>
+                          {(sit.origem || sit.criador) && (
+                            <div className="mt-1 flex min-w-0 text-[11px]">
+                              <EtiquetaAfiliado venda={l} />
+                            </div>
+                          )}
                         </div>
                         <div className="shrink-0 text-right leading-tight">
                           <div className={`text-sm font-bold tabular-nums ${cor(l.sobra)}`}>{brl(l.sobra)}</div>
@@ -1146,6 +1160,8 @@ export default function PedidosPage() {
                           ["Venda", brl(l.preco)],
                           ["Comissão", brl(Math.max(0, l.comissao - l.afiliado))],
                           ...(l.afiliado > 0 ? [["Afiliado", brl(l.afiliado)]] : []),
+                          ...(sit.origem ? [["Origem", sit.origem]] : []),
+                          ...(sit.criadorCompleto ? [["Criador", sit.criadorCompleto]] : []),
                           ["Frete", brl(l.frete)],
                           ["Impostos", brl(l.impostos)],
                           ["Custo", l.custo > 0 ? brl(l.custo) : "—"],
@@ -1218,7 +1234,7 @@ export default function PedidosPage() {
                             <MarcaMP mp={l.mp} />
                             <span className="font-mono text-sm">{l.pedido}</span>
                             {lojas.length > 1 && nomeLoja(l.contaId) && <span className="rounded bg-brand-light px-1.5 py-0.5 text-[10px] font-semibold text-brand">{nomeLoja(l.contaId)}</span>}
-                            {l.origem && <span className="rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">{ORIGENS_VENDA[l.origem] ?? l.origem}</span>}
+                            <EtiquetaAfiliado venda={l} parte="origem" />
                           </div>
                           <div className="mt-0.5 text-xs text-slate-500">
                             {new Date(l.data).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}
@@ -1296,14 +1312,14 @@ export default function PedidosPage() {
                                     titulo="Afiliado"
                                     linhas={[
                                       ["Comissão do afiliado", `${brl(l.afiliado)} · ${f(l.afiliado) ?? "—"}`],
-                                      ["Origem", ORIGENS_VENDA[l.origem] ?? "não informada"],
-                                      ["Criador", l.criador ? rotuloCriador(l.criador) : "não identificado"],
+                                      ["Origem", situacaoAfiliado(l).origem || "não informada"],
+                                      ["Criador", situacaoAfiliado(l).criadorCompleto || "não identificado"],
                                     ]}
-                                    nota={`Parte da comissão total que foi paga ao afiliado/criador. Já está dentro do que o marketplace cobrou (Repasse e Sobrou não mudam).${l.mp === "tiktok_shop" && !l.criador ? " A TikTok não informa o criador no pedido: use “Identificar criadores” no Ranking de criadores." : ""}${lerCriador(l.criador)?.provavel ? " “Provável”: mais de um criador vendeu nesse dia e a TikTok não diz qual fechou este pedido." : ""}`}
+                                    nota={`Parte da comissão total que foi paga ao afiliado/criador. Já está dentro do que o marketplace cobrou (Repasse e Sobrou não mudam).${l.mp === "tiktok_shop" && !l.criador ? " A TikTok não informa o criador no pedido: use “Reprocessar todos sem @”, no painel acima da lista." : ""}${lerCriador(l.criador)?.provavel ? " “Provável”: mais de um criador vendeu nesse dia e a TikTok não diz qual fechou este pedido." : ""}`}
                                   >
                                     {l.afiliado > 0 ? brl(l.afiliado) : "—"}
                                     {l.afiliado > 0 && <Pc v={f(l.afiliado)} />}
-                                    {l.criador && <div className={`text-[11px] ${lerCriador(l.criador)?.provavel ? "text-amber-700" : "text-slate-500"}`}>{(() => { const c = lerCriador(l.criador); return c ? `@${c.principal}${c.provavel ? (c.candidatos.length > 1 ? ` +${c.candidatos.length - 1} (provável)` : " (provável)") : ""}` : ""; })()}</div>}
+                                    {situacaoAfiliado(l).criador && <div className="mt-0.5 text-[11px]"><EtiquetaAfiliado venda={l} parte="criador" /></div>}
                                   </Tip>
                                 ) : (
                                   <span className="text-slate-300">—</span>
