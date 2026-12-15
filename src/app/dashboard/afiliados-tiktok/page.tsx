@@ -6,6 +6,7 @@ import { apiFetch, supabase } from "@/lib/supabase/client";
 import { sincronizarVendas } from "@/lib/sincronizar";
 import MarcaMP from "@/components/MarcaMP";
 import { PainelCriadores, ReprocessarSemArroba, useIdentificarCriadores } from "@/components/IdentificarCriadores";
+import SeletorPeriodo from "@/components/SeletorPeriodo";
 import { diasDeAfiliado, lerCriador, pendentesDeCriador, rotuloCriador } from "@/lib/criador";
 import { Sale, brl, mensagemErro, pct } from "@/lib/types";
 import {
@@ -360,16 +361,18 @@ export default function AfiliadosTikTokPage() {
           </select>
         </div>
         {periodo === "custom" && (
-          <>
-            <div>
-              <label className="label">De</label>
-              <input type="date" className="input" value={de} max={ate} onChange={(e) => setDe(e.target.value)} />
-            </div>
-            <div>
-              <label className="label">Até</label>
-              <input type="date" className="input" value={ate} min={de} max={hoje} onChange={(e) => setAte(e.target.value)} />
-            </div>
-          </>
+          <div className="col-span-2 sm:col-span-1 sm:w-64">
+            <label className="label">Datas</label>
+            <SeletorPeriodo
+              de={de}
+              ate={ate}
+              max={hoje}
+              onChange={(a, b) => {
+                setDe(a);
+                setAte(b);
+              }}
+            />
+          </div>
         )}
       </div>
 

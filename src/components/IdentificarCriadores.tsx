@@ -1,9 +1,10 @@
 "use client";
 
-import { useId, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { apiFetch } from "@/lib/supabase/client";
 import { mensagemErro } from "@/lib/types";
 import { diaBrasilia, type PendenteCriador } from "@/lib/criador";
+import SeletorPeriodo from "@/components/SeletorPeriodo";
 
 // Botões que descobrem o @ do criador das vendas de afiliado da TikTok. O servidor usa a lista oficial de pedidos de afiliado da TikTok
 // (traz o @ exato) e, sem essa permissão, cruza os pedidos de cada dia com os relatórios de vídeos e LIVEs da loja (ver
@@ -11,7 +12,7 @@ import { diaBrasilia, type PendenteCriador } from "@/lib/criador";
 // Três jeitos de rodar, cada um em um clique só (dá para parar no meio):
 //  - "Reprocessar todos sem @": os dias de todos os pedidos sem @ (ou só com palpite); mexe só nesses pedidos
 //  - "Refazer todos": todos os dias de afiliado do período da tela; confere de novo inclusive os já identificados
-//  - "Reprocessar de … até …": os dias que a pessoa escolher, mesmo fora do período da tela
+//  - "Reprocessar" (com o calendário de período ao lado): os dias que a pessoa escolher, mesmo fora do período da tela
 // A lógica fica num controlador (useIdentificarCriadores) para o painel e o botão do card "Sem @ identificado" mostrarem o mesmo andamento.
 type Resposta = { dia: string; afiliados: number; analisados: number; certos: number; provaveis: number; semDado: number; limpos?: number; relato: string[]; parou: string };
 type Origem = "sem" | "todos" | "intervalo";
@@ -124,10 +125,10 @@ export function useIdentificarCriadores({ pendentes, todos = [], lojas = [], nom
     // A memória (só para lista muito longa) vale só para este intervalo: outro intervalo começa do zero
     void rodar(base, true, `d|${de}|${fim}|`, "intervalo", de === fim ? dataBR(de) : `${dataBR(de)} a ${dataBR(fim)}`);
   }
-  // Escolher a data inicial já preenche a final (um dia só); a pessoa só mexe na final se quiser mais dias
-  function escolherDe(v: string) {
-    setDe(v);
-    if (v && (!ate || ate < v)) setAte(v);
+  // O calendário já entrega as duas datas (a primeira vale na hora como um dia só; a segunda estende o período)
+  function escolherPeriodo(a: string, b: string) {
+    setDe(a);
+    setAte(b);
   }
 
   async function copiar() {
@@ -140,7 +141,7 @@ export function useIdentificarCriadores({ pendentes, todos = [], lojas = [], nom
     }
   }
 
-  return { rodando, progresso, fracao, resultado, copiou, de, ate, setAte, escolherDe, vendas, pendentes, todos, lojasDia, hoje, pararAgora: () => { parar.current = true; }, reprocessarSemArroba, refazerTodos, reprocessarIntervalo, copiar };
+  return { rodando, progresso, fracao, resultado, copiou, de, ate, escolherPeriodo, vendas, pendentes, todos, lojasDia, hoje, pararAgora: () => { parar.current = true; }, reprocessarSemArroba, refazerTodos, reprocessarIntervalo, copiar };
 }
 
 export type ControleCriadores = ReturnType<typeof useIdentificarCriadores>;
@@ -175,13 +176,12 @@ function TextoResultado({ r }: { r: Resultado }) {
 
 // Painel completo: os três botões, o andamento, o resultado e o relatório técnico
 export function PainelCriadores({ controle: c, className = "" }: { controle: ControleCriadores; className?: string }) {
-  const id = useId();
   const r = c.resultado;
   if (c.vendas === 0 && c.todos.length === 0 && c.lojasDia.length === 0 && !c.rodando && !r) return null;
 
   return (
     <div className={`space-y-2 rounded-2xl border border-slate-200 bg-slate-50 p-3 text-sm ${className}`}>
-      <div className="flex flex-wrap items-end gap-x-3 gap-y-2">
+      <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
         {c.rodando ? (
           <button type="button" className="btn-ghost" onClick={c.pararAgora}>Parar</button>
         ) : (
@@ -197,19 +197,19 @@ export function PainelCriadores({ controle: c, className = "" }: { controle: Con
               </button>
             )}
             {c.lojasDia.length > 0 && (
-              <div className="grid w-full grid-cols-2 items-end gap-2 sm:w-auto sm:grid-cols-[10.5rem_10.5rem_auto]">
-                <div className="min-w-0">
-                  <label className="label" htmlFor={`${id}-de`}>Reprocessar de</label>
-                  <input id={`${id}-de`} type="date" className="input" value={c.de} max={c.hoje} onChange={(e) => c.escolherDe(e.target.value)} />
-                </div>
-                <div className="min-w-0">
-                  <label className="label" htmlFor={`${id}-ate`}>até</label>
-                  <input id={`${id}-ate`} type="date" className="input" value={c.ate} min={c.de || undefined} max={c.hoje} onChange={(e) => c.setAte(e.target.value)} />
-                </div>
-                <button type="button" className="btn-ghost col-span-2 sm:col-span-1" disabled={!c.de} title="Confere de novo o criador de todos os pedidos de afiliado dos dias escolhidos e apaga o @ que a TikTok não confirmar" onClick={c.reprocessarIntervalo}>
-                  Reprocessar
-                </button>
-              </div>
+              <SeletorPeriodo
+                className="w-full sm:w-[22rem]"
+                de={c.de}
+                ate={c.ate}
+                max={c.hoje}
+                onChange={c.escolherPeriodo}
+                vazio="Período a reprocessar"
+                acao={
+                  <button type="button" className="btn-ghost shrink-0" disabled={!c.de} title="Confere de novo o criador de todos os pedidos de afiliado dos dias escolhidos e apaga o @ que a TikTok não confirmar" onClick={c.reprocessarIntervalo}>
+                    Reprocessar
+                  </button>
+                }
+              />
             )}
           </>
         )}
