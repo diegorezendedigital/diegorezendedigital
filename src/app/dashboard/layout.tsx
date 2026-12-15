@@ -23,6 +23,7 @@ const menus: Menu[] = [
   },
   { label: "Pedidos", href: "/dashboard/pedidos" },
   { label: "Perguntas", href: "/dashboard/perguntas" },
+  { label: "Afiliados", href: "/dashboard/afiliados-tiktok" },
   { label: "Devoluções", href: "/dashboard/devolucoes" },
   {
     label: "Nota Fiscal",

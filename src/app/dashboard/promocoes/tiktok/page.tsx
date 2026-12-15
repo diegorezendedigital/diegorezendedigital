@@ -33,6 +33,15 @@ export default function PromocoesTikTokPage() {
   const [tipoNovo, setTipoNovo] = useState("");
   const [erro, setErro] = useState("");
 
+  // Link vindo da aba Afiliados TikTok (/dashboard/promocoes/tiktok?aba=afiliados) abre direto nas ofertas dos afiliados
+  useEffect(() => {
+    try {
+      if (new URLSearchParams(window.location.search).get("aba") === "afiliados") setAba("afiliados");
+    } catch {
+      /* sem endereço legível: abre na aba normal */
+    }
+  }, []);
+
   // Promoções da loja
   const [periodo, setPeriodo] = useState<"ativas" | "encerradas">("ativas");
   const [lista, setLista] = useState<Lista | null>(null);

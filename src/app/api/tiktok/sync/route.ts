@@ -13,7 +13,7 @@ export async function POST(req: Request) {
   const user = await userFromRequest(req);
   if (!user) return NextResponse.json({ error: "Não autenticado" }, { status: 401 });
   {
-    const semAcesso = exigirAba(user, ["pedidos", "anuncios", "inicio", "integracoes"]);
+    const semAcesso = exigirAba(user, ["pedidos", "anuncios", "inicio", "afiliados_tiktok", "integracoes"]);
     if (semAcesso) return semAcesso;
   }
   try {
