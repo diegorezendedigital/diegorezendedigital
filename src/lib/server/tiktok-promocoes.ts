@@ -7,6 +7,7 @@ import { IndiceSku } from "@/lib/sku";
 import { supabaseAdmin } from "./supabase-admin";
 import { tokenTikTok, ttsRequest } from "./tiktok";
 import { detalhesPedidosTT, listarPedidosTT, registrosCom } from "./tiktok-pedidos";
+import { valoresDeAds } from "@/lib/ads-extrato";
 
 // Promoções da TikTok Shop: lê as promoções da loja, os produtos (SKUs) e calcula a margem de cada SKU em um preço de promoção.
 // Mesma regra do Mercado Livre: a margem mínima é a do SKU no armazém (“Margem mínima da promoção”) ou 10% quando o SKU não define.
@@ -964,6 +965,71 @@ async function sondaFinanceiro(ac: Acesso): Promise<NonNullable<SondaAfiliados["
   }
   if (!sinais.size && erros.length) return { ok: false, erro: erros.join(" | ") };
   return { ok: true, sinais: Array.from(sinais, ([caminho, exemplo]) => ({ caminho, exemplo })), ...(erros.length ? { erro: erros.join(" | ") } : {}) };
+}
+
+// ---------- Anúncios (ADS) no extrato ----------
+
+// A API da loja não entrega campanhas nem gasto de anúncio (isso fica na API de Marketing da TikTok, com outra autorização). O que o extrato
+// de cada pedido pode trazer são campos de ADS: tarifa do GMV Max e comissão de ADS paga ao criador. Esta leitura só consulta: conta, nos pedidos
+// reais da conta, em quantos extratos cada campo de ADS veio e em quantos ele tem valor.
+export type CampoAds = { campo: string; origem: "liquidado" | "a liquidar"; veio: number; comValor: number; soma: number };
+export type SondaAds = { ok: boolean; liquidados: number; aLiquidar: number; campos: CampoAds[]; erro?: string };
+
+export async function sondaAds(ac: Acesso): Promise<SondaAds> {
+  const agora = Math.floor(Date.now() / 1000);
+  const mapas: Record<CampoAds["origem"], Map<string, { veio: number; comValor: number; soma: number }>> = { liquidado: new Map(), "a liquidar": new Map() };
+  const contar = (origem: CampoAds["origem"], valores: Map<string, number>) =>
+    valores.forEach((valor, campo) => {
+      const c = mapas[origem].get(campo) ?? { veio: 0, comValor: 0, soma: 0 };
+      c.veio += 1;
+      if (valor > 0) {
+        c.comValor += 1;
+        c.soma += valor;
+      }
+      mapas[origem].set(campo, c);
+    });
+  const erros: string[] = [];
+  let liquidados = 0;
+  let aLiquidar = 0;
+  // Pedidos ainda não liquidados dos últimos 14 dias (valores estimados pela TikTok)
+  try {
+    const d = await ttsRequest<Bruto>("GET", "/finance/202507/orders/unsettled", ac.token, { query: { page_size: 50, sort_field: "order_create_time", sort_order: "ASC", search_time_ge: agora - 14 * 86400, search_time_lt: agora }, shopCipher: ac.cipher });
+    for (const r of registrosCom(d, "est_settlement_amount")) {
+      aLiquidar += 1;
+      contar("a liquidar", valoresDeAds(r));
+    }
+  } catch (e) {
+    erros.push(`a liquidar: ${textoErro(e)}`);
+  }
+  // Extrato final dos pedidos entregues mais recentes (entre 30 e 5 dias atrás, para já terem sido liquidados)
+  try {
+    const entregues: { id: string }[] = [];
+    let pageToken = "";
+    for (let pagina = 0; pagina < 4; pagina++) {
+      const l = await listarPedidosTT(ac.token, ac.cipher, { de: agora - 30 * 86400, ate: agora - 5 * 86400, campo: "create_time", pageSize: 50, ...(pageToken ? { pageToken } : {}) });
+      entregues.push(...l.pedidos.filter((p) => /DELIVERED|COMPLETED/i.test(String(p.status ?? ""))));
+      pageToken = l.proximo;
+      if (!pageToken) break;
+    }
+    const amostra = entregues.slice(-16);
+    if (!amostra.length) erros.push("liquidado: nenhum pedido entregue entre 5 e 30 dias atrás para ler");
+    await emLotes(amostra, 4, async (p) => {
+      try {
+        const d = await ttsRequest<Bruto>("GET", `/finance/202501/orders/${encodeURIComponent(p.id)}/statement_transactions`, ac.token, { shopCipher: ac.cipher });
+        if (!registrosCom(d, "settlement_amount").length) return; // ainda sem extrato liquidado
+        liquidados += 1;
+        contar("liquidado", valoresDeAds(d));
+      } catch {
+        /* pedido sem extrato liquidado: segue para o próximo */
+      }
+    });
+  } catch (e) {
+    erros.push(`liquidado: ${textoErro(e)}`);
+  }
+  const campos: CampoAds[] = (["liquidado", "a liquidar"] as const).flatMap((origem) => Array.from(mapas[origem], ([campo, c]) => ({ campo, origem, veio: c.veio, comValor: c.comValor, soma: centavos(c.soma) })));
+  const erro = erros.length ? erros.join(" | ") : undefined;
+  if (!liquidados && !aLiquidar && erro) return { ok: false, liquidados, aLiquidar, campos, erro };
+  return { ok: true, liquidados, aLiquidar, campos, ...(erro ? { erro } : {}) };
 }
 
 export async function sondaAfiliados(ac: Acesso): Promise<SondaAfiliados> {

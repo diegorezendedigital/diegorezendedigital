@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { apiFetch } from "@/lib/supabase/client";
 import { brl, pct } from "@/lib/types";
+import AdsTT from "./AdsTT";
 import AfiliadosTT from "./AfiliadosTT";
 import CriarTT, { type AbaTT } from "./CriarTT";
 import ListaPromocoes from "./ListaPromocoes";
@@ -390,6 +391,7 @@ export default function PromocoesTikTokPage() {
               <p className="max-w-3xl text-sm text-slate-600">Ofertas relâmpago dos afiliados (criadores). Veja quais estão encerrando e duplique a oferta com a trava de margem. Nada roda sozinho: você aperta o botão.</p>
               {listaDaAba("afiliado", periodo === "ativas" ? "A TikTok não informa qual oferta relâmpago é de afiliado. Em Ofertas relâmpago, use “Origem” na linha da oferta e escolha Afiliado: ela passa para esta aba, e a margem dos produtos já desconta a comissão de 8%." : "Nenhuma oferta de afiliado encerrada.", true)}
               <AfiliadosTT key={loja} loja={loja} />
+              <AdsTT key={`ads-${loja}`} loja={loja} />
             </>
           )}
 
