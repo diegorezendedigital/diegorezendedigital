@@ -5,7 +5,7 @@ import Link from "next/link";
 import { apiFetch, supabase } from "@/lib/supabase/client";
 import { sincronizarVendas } from "@/lib/sincronizar";
 import MarcaMP from "@/components/MarcaMP";
-import IdentificarCriadores from "@/components/IdentificarCriadores";
+import { PainelCriadores, ReprocessarSemArroba, useIdentificarCriadores } from "@/components/IdentificarCriadores";
 import { diasDeAfiliado, lerCriador, pendentesDeCriador, rotuloCriador } from "@/lib/criador";
 import { Sale, brl, mensagemErro, pct } from "@/lib/types";
 import {
@@ -248,6 +248,14 @@ export default function AfiliadosTikTokPage() {
   const produtos = useMemo(() => rankingProdutos(filtradas, ordem), [filtradas, ordem]);
   const pendentes = useMemo(() => pendentesDeCriador(afiliadasLoja), [afiliadasLoja]);
   const todosDias = useMemo(() => diasDeAfiliado(afiliadasLoja), [afiliadasLoja]);
+  // Controlador dos botões de criador: o painel de cima e o botão do card "Sem @ identificado" mostram o mesmo andamento
+  const ctl = useIdentificarCriadores({
+    pendentes,
+    todos: todosDias,
+    lojas: lojaEfetiva ? [lojaEfetiva] : (lojas ?? []).map((l) => l.id),
+    nomeLoja,
+    aoTerminar: () => carregarRef.current(),
+  });
   const mostrarLoja = (lojas?.length ?? 0) > 1 && !lojaEfetiva;
 
   const alternar = (chave: string) =>
@@ -396,7 +404,7 @@ export default function AfiliadosTikTokPage() {
             {amostras.pedidos > 0 && <Cartao titulo="Amostras enviadas" valor={plural(amostras.unidades, "peça", "peças")} sub={`custo ${brl(amostras.custo)} · ${plural(amostras.pedidos, "pedido", "pedidos")}`} tom={amostras.custo > 0 ? "text-violet-700" : "text-slate-900"} />}
           </div>
 
-          <IdentificarCriadores pendentes={pendentes} todos={todosDias} lojas={lojaEfetiva ? [lojaEfetiva] : (lojas ?? []).map((l) => l.id)} nomeLoja={nomeLoja} aoTerminar={() => carregarRef.current()} />
+          <PainelCriadores controle={ctl} />
 
           {pedidos.length === 0 ? (
             <div className="card text-sm text-slate-600">
@@ -454,6 +462,7 @@ export default function AfiliadosTikTokPage() {
                               <span className={`block text-xs ${corSobra(c.sobra)}`}>sobrou {brl(c.sobra)} · {pct(c.margem)}</span>
                             </span>
                           </button>
+                          {c.semArroba && <ReprocessarSemArroba controle={ctl} className="mt-2 border-t border-slate-100 pt-2" />}
                           {aberto && (
                             <div className="mt-2 border-t border-slate-100 pt-1">
                               <PedidosMini pedidos={c.pedidos} />
@@ -489,6 +498,11 @@ export default function AfiliadosTikTokPage() {
                                 <td className={`td font-medium ${c.semArroba ? "text-slate-500" : ""}`}>
                                   {c.nome}
                                   {c.provaveis > 0 && <span className="ml-1.5 text-[11px] font-normal text-amber-700">({c.provaveis} com palpite)</span>}
+                                  {c.semArroba && (
+                                    <span className="ml-3 inline-block align-middle">
+                                      <ReprocessarSemArroba controle={ctl} linha />
+                                    </span>
+                                  )}
                                 </td>
                                 <td className="td text-right">{c.pedidos.length}</td>
                                 <td className="td text-right">{brl(c.venda)}</td>
