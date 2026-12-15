@@ -86,20 +86,39 @@ function Cartao({ titulo, valor, sub, tom = "text-slate-900" }: { titulo: string
   );
 }
 
-// Pedidos de um criador (ou de um grupo), em linhas curtas
-function PedidosMini({ pedidos }: { pedidos: PedidoAfil[] }) {
+// Pedidos de um criador (ou de um grupo), em linhas curtas, com o número do pedido (um toque seleciona tudo, para copiar)
+function PedidosMini({ pedidos, largo = false }: { pedidos: PedidoAfil[]; largo?: boolean }) {
   return (
     <ul className="divide-y divide-slate-100 text-xs">
-      {pedidos.map((p) => (
-        <li key={p.pedido} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 py-1.5">
-          <span className="min-w-0 flex-1 basis-48 truncate text-slate-700">
-            <span className="text-slate-500">{dataHora(p.data)}</span> · {tituloPedido(p)}
-          </span>
-          <span className="shrink-0 whitespace-nowrap text-right">
+      {pedidos.map((p) => {
+        const valores = (
+          <>
             {brl(p.preco)} <span className="text-slate-500">· comissão {brl(p.afiliado)}</span> · <span className={corSobra(p.sobra)}>sobrou {brl(p.sobra)}</span>
-          </span>
-        </li>
-      ))}
+          </>
+        );
+        return largo ? (
+          <li key={p.pedido} className="grid grid-cols-[6rem_9.5rem_minmax(0,1fr)_auto] items-baseline gap-x-3 py-1.5">
+            <span className="text-slate-500">{dataHora(p.data)}</span>
+            <span className="select-all font-mono text-[11px] text-slate-500">{p.pedido}</span>
+            <span className="truncate text-slate-700" title={p.itens.map((x) => `${x.produto}${x.sku ? ` (${x.sku})` : ""}`).join(" + ")}>
+              {tituloPedido(p)}
+            </span>
+            <span className="whitespace-nowrap text-right">{valores}</span>
+          </li>
+        ) : (
+          <li key={p.pedido} className="py-1.5">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+              <span className="min-w-0 flex-1 basis-48 truncate text-slate-700">
+                <span className="text-slate-500">{dataHora(p.data)}</span> · {tituloPedido(p)}
+              </span>
+              <span className="shrink-0 whitespace-nowrap text-right">{valores}</span>
+            </div>
+            <p className="mt-0.5 font-mono text-[10px] text-slate-400">
+              #<span className="select-all">{p.pedido}</span>
+            </p>
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -487,7 +506,7 @@ export default function AfiliadosTikTokPage() {
                               {aberto && (
                                 <tr className="bg-slate-50">
                                   <td className="px-4 pb-3 pt-1" colSpan={9}>
-                                    <PedidosMini pedidos={c.pedidos} />
+                                    <PedidosMini pedidos={c.pedidos} largo />
                                   </td>
                                 </tr>
                               )}
@@ -534,7 +553,9 @@ export default function AfiliadosTikTokPage() {
                           <span>comissão {brl(p.afiliado)}{p.preco > 0 ? ` (${pct((p.afiliado / p.preco) * 100)})` : ""}</span>
                           <span className={corSobra(p.sobra)}>sobrou {brl(p.sobra)} · {pct(p.margem)}</span>
                         </div>
-                        <p className="mt-0.5 truncate font-mono text-[10px] text-slate-400">#{p.pedido}</p>
+                        <p className="mt-0.5 truncate font-mono text-[10px] text-slate-400">
+                          #<span className="select-all">{p.pedido}</span>
+                        </p>
                       </div>
                     ))}
                   </div>
@@ -558,9 +579,11 @@ export default function AfiliadosTikTokPage() {
                         {pedidos.slice(0, limite).map((p) => (
                           <tr key={p.pedido} className="border-t border-slate-100">
                             <td className="td text-slate-600">{dataHora(p.data)}</td>
-                            <td className="td font-mono text-xs text-slate-500" title={p.pedido}>…{p.pedido.slice(-8)}</td>
+                            <td className="td whitespace-nowrap font-mono text-xs text-slate-500">
+                              <span className="select-all">{p.pedido}</span>
+                            </td>
                             {mostrarLoja && <td className="td text-slate-600">{nomeLoja(p.contaId)}</td>}
-                            <td className="td max-w-[260px] truncate" title={p.itens.map((x) => `${x.produto}${x.sku ? ` (${x.sku})` : ""}`).join(" + ")}>
+                            <td className="td max-w-[220px] truncate" title={p.itens.map((x) => `${x.produto}${x.sku ? ` (${x.sku})` : ""}`).join(" + ")}>
                               {tituloPedido(p)}
                               {p.itens[0].sku && <span className="ml-1.5 text-[11px] text-slate-400">{p.itens[0].sku}</span>}
                             </td>
