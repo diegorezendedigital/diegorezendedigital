@@ -780,6 +780,11 @@ export default function PedidosPage() {
   // Vendas de afiliado da TikTok sem @ (ou só com @ provável): o botão "Identificar criadores" trabalha em cima delas
   const pendentesCriador = useMemo(() => pendentesDeCriador(visiveis), [visiveis]);
   const diasCriador = useMemo(() => diasDeAfiliado(visiveis), [visiveis]);
+  // Lojas da TikTok que o "Reprocessar um dia" confere: respeita a loja e o marketplace escolhidos nos filtros
+  const lojasTikTok = useMemo(
+    () => (mpSel && mpSel !== "tiktok_shop" ? [] : lojas.filter((l) => l.mp === "TikTok Shop" && (lojaSel.length === 0 || lojaSel.includes(l.id))).map((l) => l.id)),
+    [lojas, lojaSel, mpSel]
+  );
   const totalFrete = soma(visiveis, "frete");
   const totalFreteComprador = soma(visiveis, "freteComprador");
   const totalImpostos = soma(visiveis, "impostos");
@@ -999,7 +1004,7 @@ export default function PedidosPage() {
           <span>Ranking de criadores ({ranking.length}) <span className="font-normal text-slate-500">· quem mais vendeu nos pedidos filtrados</span></span>
           <span className="text-slate-400">{verRanking ? "▲" : "▼"}</span>
         </button>
-        <IdentificarCriadores className="mt-3" pendentes={pendentesCriador} todos={diasCriador} nomeLoja={nomeLoja} aoTerminar={() => carregarRef.current()} />
+        <IdentificarCriadores className="mt-3" pendentes={pendentesCriador} todos={diasCriador} lojas={lojasTikTok} nomeLoja={nomeLoja} aoTerminar={() => carregarRef.current()} />
         {verRanking && (ranking.length === 0 ? (
           <p className="mt-3 text-sm text-slate-500">Nenhum pedido com afiliado/criador nos filtros atuais.</p>
         ) : (

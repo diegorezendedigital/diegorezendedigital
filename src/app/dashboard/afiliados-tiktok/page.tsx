@@ -396,7 +396,7 @@ export default function AfiliadosTikTokPage() {
             {amostras.pedidos > 0 && <Cartao titulo="Amostras enviadas" valor={plural(amostras.unidades, "peça", "peças")} sub={`custo ${brl(amostras.custo)} · ${plural(amostras.pedidos, "pedido", "pedidos")}`} tom={amostras.custo > 0 ? "text-violet-700" : "text-slate-900"} />}
           </div>
 
-          <IdentificarCriadores pendentes={pendentes} todos={todosDias} nomeLoja={nomeLoja} aoTerminar={() => carregarRef.current()} />
+          <IdentificarCriadores pendentes={pendentes} todos={todosDias} lojas={lojaEfetiva ? [lojaEfetiva] : (lojas ?? []).map((l) => l.id)} nomeLoja={nomeLoja} aoTerminar={() => carregarRef.current()} />
 
           {pedidos.length === 0 ? (
             <div className="card text-sm text-slate-600">
