@@ -4,7 +4,9 @@
 // (Analytics), o @ do criador, quanto cada vídeo/LIVE vendeu no dia (pedidos, unidades e valor) e, às vezes, quais produtos o vídeo
 // divulga. Aqui esses números são cruzados com os pedidos de afiliado do mesmo dia: testam-se todas as formas de distribuir os
 // pedidos entre os vídeos/LIVEs sem estourar o que cada um vendeu, e vale o que fecha melhor. Se só um criador é possível, ou se
-// os números só batem com um, o @ é "certo"; senão ficam os candidatos, marcados como "provável".
+// os números só batem com um, o @ é "certo"; se vários são possíveis, ficam os candidatos, marcados como "provável".
+// Se os números não fecham de jeito nenhum, o pedido fica sem @: o app NÃO chuta (antes, nesse caso, apontava o único criador que
+// aparecia nos relatórios e errava quando a venda era de uma LIVE que o relatório não trazia).
 // Código puro (sem acesso a banco nem à TikTok), para poder ser testado.
 
 export type Entrada = {
@@ -34,7 +36,8 @@ export type PedidoAfiliado = {
 };
 
 export type Certeza = "certa" | "provavel" | "nenhuma";
-export type Resultado = { pedido: string; certeza: Certeza; criadores: string[]; fonte: "video" | "live" | ""; motivo: string };
+export type Fonte = "video" | "live" | "vitrine" | "";
+export type Resultado = { pedido: string; certeza: Certeza; criadores: string[]; fonte: Fonte; motivo: string };
 
 // ---------- Leitura tolerante das respostas da TikTok (o nome dos campos muda entre versões) ----------
 
@@ -64,9 +67,31 @@ export function listaDe(d: Bruto, chaves: string[]): Bruto[] {
   return [];
 }
 
+// Onde a TikTok guarda os números de venda: o vídeo traz direto no item; a LIVE traz dentro de "sales_performance" e com outros
+// nomes (live_attributed_*). Antes só o formato do vídeo era lido: toda LIVE virava "0 vendas" e saía do cruzamento.
+const CAMADAS = ["sales_performance", "sales", "performance", "metrics"];
+const NOMES = {
+  video: {
+    pedidos: ["sku_orders", "orders", "order_count", "live_attributed_sku_orders", "live_attributed_orders", "created_sku_orders"],
+    itens: ["items_sold", "units_sold", "unit_sold", "live_attributed_items_sold"],
+    gmv: ["gmv", "direct_gmv", "gmv_amount", "live_attributed_gmv", "live_gmv"],
+  },
+  live: {
+    pedidos: ["live_attributed_sku_orders", "sku_orders", "live_attributed_orders", "orders", "order_count", "created_sku_orders"],
+    itens: ["live_attributed_items_sold", "items_sold", "units_sold", "unit_sold"],
+    gmv: ["live_attributed_gmv", "live_gmv", "gmv", "direct_gmv", "gmv_amount"],
+  },
+};
+
+function achar(r: Bruto, nomes: string[]): unknown {
+  const camadas = [r, ...CAMADAS.map((k) => obj(r[k]))];
+  for (const nome of nomes) for (const c of camadas) if (c[nome] !== undefined && c[nome] !== null && c[nome] !== "") return c[nome];
+  return undefined;
+}
+
 export function lerEntrada(tipo: "video" | "live", r: Bruto): Entrada {
   const c = obj(primeiro(r.creator, r.author, r.account, r.host));
-  const vendas = obj(r.sales);
+  const nomes = NOMES[tipo];
   const handle = texto(primeiro(r.username, r.user_name, r.creator_username, r.unique_id, r.live_host, c.user_name, c.username, c.unique_id));
   return {
     tipo,
@@ -75,9 +100,9 @@ export function lerEntrada(tipo: "video" | "live", r: Bruto): Entrada {
     criadorId: texto(primeiro(r.creator_id, c.creator_id, c.open_id, r.open_id, c.id)),
     conta: texto(primeiro(r.account_type, r.creator_type, r.author_type, c.author_type, c.account_type, c.type)).toUpperCase(),
     titulo: texto(primeiro(r.title, r.name)),
-    pedidos: n(primeiro(r.sku_orders, r.orders, r.order_count, vendas.sku_orders)),
-    itens: n(primeiro(r.items_sold, r.units_sold, r.unit_sold, vendas.items_sold)),
-    gmv: dinheiro(primeiro(r.gmv, vendas.gmv, vendas.direct_gmv, r.gmv_amount)),
+    pedidos: n(achar(r, nomes.pedidos)),
+    itens: n(achar(r, nomes.itens)),
+    gmv: dinheiro(achar(r, nomes.gmv)),
     inicio: epoch(primeiro(r.start_time, r.live_start_time, r.video_post_time, r.post_time, r.create_time)),
     fim: epoch(primeiro(r.end_time, r.live_end_time)),
     produtos: null,
@@ -95,7 +120,7 @@ const LIMITE_NOS = 300_000;
 
 type Enumeracao = { melhores: number[][]; melhorPontos: number; total: number; viavel: Map<number, number>[]; cortado: boolean };
 
-function enumerar(pedidos: PedidoAfiliado[], entradas: Entrada[], compat: boolean[][], comLimites: boolean): Enumeracao {
+function enumerar(pedidos: PedidoAfiliado[], entradas: Entrada[], compat: boolean[][]): Enumeracao {
   const m = pedidos.length;
   const k = entradas.length;
   const atrib = new Array<number>(m).fill(-1);
@@ -150,10 +175,9 @@ function enumerar(pedidos: PedidoAfiliado[], entradas: Entrada[], compat: boolea
     for (let e = 0; e < k; e++) {
       if (!compat[i][e]) continue;
       const en = entradas[e];
-      if (comLimites) {
-        if (en.itens > 0 && itens[e] + p.itens > en.itens) continue;
-        if (en.pedidos > 0 && skus[e] + p.skus > en.pedidos) continue;
-      }
+      // Cada vídeo/LIVE vendeu no máximo o que o relatório diz (os pedidos do dia nunca passam disso)
+      if (en.itens > 0 && itens[e] + p.itens > en.itens) continue;
+      if (en.pedidos > 0 && skus[e] + p.skus > en.pedidos) continue;
       atrib[i] = e;
       itens[e] += p.itens;
       skus[e] += p.skus;
@@ -173,6 +197,13 @@ function enumerar(pedidos: PedidoAfiliado[], entradas: Entrada[], compat: boolea
 
 const arroba = (h: string) => `@${h}`;
 const lista = (hs: string[]) => hs.map(arroba).join(", ");
+
+// Resumo dos números do dia, para explicar por que não fecha
+function resumoDia(ped: PedidoAfiliado[], ent: Entrada[]): string {
+  const soma = (f: (e: Entrada) => number) => ent.reduce((t, e) => t + f(e), 0);
+  const un = ped.reduce((t, p) => t + p.itens, 0);
+  return `${ped.length} ${ped.length === 1 ? "pedido" : "pedidos"} de afiliado com ${un} un. contra ${ent.length} ${ent.length === 1 ? "vídeo/LIVE" : "vídeos/LIVEs"} com venda (${soma((e) => e.pedidos)} pedidos e ${soma((e) => e.itens)} un.)`;
+}
 
 export function atribuir(pedidosEntrada: PedidoAfiliado[], todas: Entrada[]): Resultado[] {
   const pedidos = pedidosEntrada.map((p) => ({ ...p, itens: Math.max(1, p.itens), skus: Math.max(1, p.skus) }));
@@ -201,63 +232,67 @@ export function atribuir(pedidosEntrada: PedidoAfiliado[], todas: Entrada[]): Re
     const ped = ordem.map((i) => restantes[i]);
     const comp = ordem.map((i) => compat[i]);
 
-    let r = enumerar(ped, entradas, comp, true);
-    let relaxado = false;
+    const r = enumerar(ped, entradas, comp);
     if (r.total === 0) {
-      // Os números dos relatórios não fecham com os pedidos (pedido cancelado, virada de dia...): tenta sem os limites de quantidade
-      r = enumerar(ped, entradas, comp, false);
-      relaxado = true;
-    }
-    const contar = (sols: number[][], j: number) => {
-      const c = new Map<string, number>();
-      for (const s of sols) {
-        const h = entradas[s[j]].criador;
-        c.set(h, (c.get(h) ?? 0) + 1);
-      }
-      return c;
-    };
-    const porCriador = (mapa: Map<number, number>) => {
-      const c = new Map<string, number>();
-      for (const [e, q] of mapa) c.set(entradas[e].criador, (c.get(entradas[e].criador) ?? 0) + q);
-      return c;
-    };
-    const criadoresDoDia = new Set(entradas.map((e) => e.criador));
+      // Não existe jeito de repartir os pedidos do dia entre os vídeos/LIVEs sem estourar o que cada um vendeu: ou falta venda nos
+      // relatórios (LIVE, venda indireta, relatório atrasado) ou sobra pedido (cancelado, virada de dia). Apontar alguém seria chute.
+      const motivo = r.cortado
+        ? "A conta ficou grande demais (muitos pedidos e vídeos/LIVEs no mesmo dia) e o app não conseguiu confirmar quem vendeu."
+        : `Os números dos relatórios da TikTok não fecham com os pedidos do dia (${resumoDia(ped, entradas)}). Sem certeza de quem vendeu, o app não chuta o criador.`;
+      for (const p of ped) saida.set(p.id, nenhuma(p, motivo));
+    } else {
+      const contar = (sols: number[][], j: number) => {
+        const c = new Map<string, number>();
+        for (const s of sols) {
+          const h = entradas[s[j]].criador;
+          c.set(h, (c.get(h) ?? 0) + 1);
+        }
+        return c;
+      };
+      const porCriador = (mapa: Map<number, number>) => {
+        const c = new Map<string, number>();
+        for (const [e, q] of mapa) c.set(entradas[e].criador, (c.get(entradas[e].criador) ?? 0) + q);
+        return c;
+      };
+      const criadoresDoDia = new Set(entradas.map((e) => e.criador));
 
-    ped.forEach((p, j) => {
-      const viaveis = porCriador(r.viavel[j]);
-      if (!r.total || !viaveis.size) {
-        saida.set(p.id, nenhuma(p, "Os números dos vídeos/LIVEs do dia não fecham com este pedido."));
-        return;
-      }
-      const nosMelhores = contar(r.melhores, j);
-      const unanime = nosMelhores.size === 1;
-      const evidencia = r.melhorPontos >= 3;
-      const certa = !relaxado && !r.cortado && (viaveis.size === 1 || (unanime && evidencia));
-      const ordemCriadores = [
-        ...Array.from(nosMelhores.entries()).sort((a, b) => b[1] - a[1]).map(([h]) => h),
-        ...Array.from(viaveis.entries()).sort((a, b) => b[1] - a[1]).map(([h]) => h).filter((h) => !nosMelhores.has(h)),
-      ];
-      const nomeados = ordemCriadores.filter(Boolean);
-      if (!nomeados.length) {
-        saida.set(p.id, nenhuma(p, "A TikTok informou o criador só por código, sem o @."));
-        return;
-      }
-      const primeiraSol = r.melhores[0];
-      const fonte = entradas[primeiraSol?.[j] ?? 0]?.tipo ?? "video";
-      let motivo: string;
-      if (certa && criadoresDoDia.size === 1) motivo = `Foi o único criador com venda nesse dia (@${nomeados[0]}).`;
-      else if (certa && viaveis.size === 1) motivo = `Só @${nomeados[0]} pode ter feito esta venda (quantidade, valor e produto do dia).`;
-      else if (certa) motivo = `A quantidade e o valor vendidos por @${nomeados[0]} no dia batem com este pedido.`;
-      else {
-        motivo =
-          nomeados.length === 1
-            ? `Só @${nomeados[0]} vendeu nesse dia, mas os totais do relatório da TikTok não fecham por inteiro com os pedidos do dia (pedido cancelado, atraso ou virada de dia).`
-            : `Mais de um criador vendeu nesse dia (${lista(nomeados)}) e a TikTok não diz qual deles fechou este pedido.`;
-        if (relaxado && nomeados.length > 1) motivo += " Os totais dos relatórios não fecham por inteiro com os pedidos do dia.";
-        if (semProduto[ordem[j]]) motivo += " Nenhum vídeo do dia divulga este produto, então o produto foi ignorado no cruzamento.";
-      }
-      saida.set(p.id, { pedido: p.id, certeza: certa ? "certa" : "provavel", criadores: certa ? [nomeados[0]] : nomeados.slice(0, 6), fonte, motivo });
-    });
+      ped.forEach((p, j) => {
+        const viaveis = porCriador(r.viavel[j]);
+        if (!viaveis.size) {
+          saida.set(p.id, nenhuma(p, "Os números dos vídeos/LIVEs do dia não fecham com este pedido."));
+          return;
+        }
+        const nosMelhores = contar(r.melhores, j);
+        const unanime = nosMelhores.size === 1;
+        const evidencia = r.melhorPontos >= 3;
+        const certa = !r.cortado && (viaveis.size === 1 || (unanime && evidencia));
+        const ordemCriadores = [
+          ...Array.from(nosMelhores.entries()).sort((a, b) => b[1] - a[1]).map(([h]) => h),
+          ...Array.from(viaveis.entries()).sort((a, b) => b[1] - a[1]).map(([h]) => h).filter((h) => !nosMelhores.has(h)),
+        ];
+        const nomeados = ordemCriadores.filter(Boolean);
+        if (!nomeados.length) {
+          saida.set(p.id, nenhuma(p, "A TikTok informou o criador só por código, sem o @."));
+          return;
+        }
+        // De onde veio a venda (vídeo ou LIVE) só vale quando todas as possibilidades do criador são do mesmo tipo
+        const tipos = new Set<string>();
+        for (const e of r.viavel[j].keys()) if (entradas[e].criador === nomeados[0]) tipos.add(entradas[e].tipo);
+        const fonte: Fonte = tipos.size === 1 ? (tipos.has("live") ? "live" : "video") : "";
+        let motivo: string;
+        if (certa && criadoresDoDia.size === 1) motivo = `Foi o único criador com venda nesse dia (@${nomeados[0]}).`;
+        else if (certa && viaveis.size === 1) motivo = `Só @${nomeados[0]} pode ter feito esta venda (quantidade, valor e produto do dia).`;
+        else if (certa) motivo = `A quantidade e o valor vendidos por @${nomeados[0]} no dia batem com este pedido.`;
+        else {
+          motivo =
+            nomeados.length === 1
+              ? `Os relatórios da TikTok apontam @${nomeados[0]}, mas o app não conseguiu confirmar (conta grande demais ou venda de criador sem @ no relatório).`
+              : `Mais de um criador vendeu nesse dia (${lista(nomeados)}) e a TikTok não diz qual deles fechou este pedido.`;
+          if (semProduto[ordem[j]]) motivo += " Nenhum vídeo do dia divulga este produto, então o produto foi ignorado no cruzamento.";
+        }
+        saida.set(p.id, { pedido: p.id, certeza: certa ? "certa" : "provavel", criadores: certa ? [nomeados[0]] : nomeados.slice(0, 6), fonte: certa ? fonte : "", motivo });
+      });
+    }
   }
   return pedidosEntrada.map((p) => saida.get(p.id) ?? nenhuma(p, "Sem dados para cruzar."));
 }

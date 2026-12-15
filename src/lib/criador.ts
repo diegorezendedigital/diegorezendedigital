@@ -44,17 +44,15 @@ export function diaBrasilia(iso: string): string {
   return Number.isFinite(t) ? new Date(t - 3 * 3600_000).toISOString().slice(0, 10) : "";
 }
 
-// Vendas de afiliado da TikTok ainda sem @ (ou só com @ provável), agrupadas por loja e dia: é o que a tela manda identificar.
-// "n" conta pedidos (um pedido com vários produtos conta uma vez).
+// Dias com venda de afiliado da TikTok, por loja. "n" conta pedidos (um pedido com vários produtos conta uma vez).
 export type PendenteCriador = { loja: string; dia: string; n: number };
+type LinhaAfiliado = { mp?: string; contaId: string; pedido: string; afiliado: number; origem: string; criador: string; data: string };
 
-export function pendentesDeCriador(linhas: { mp?: string; contaId: string; pedido: string; afiliado: number; origem: string; criador: string; data: string }[]): PendenteCriador[] {
+function diasDe(linhas: LinhaAfiliado[], serve: (l: LinhaAfiliado, c: CriadorVenda | null) => boolean): PendenteCriador[] {
   const m = new Map<string, { loja: string; dia: string; pedidos: Set<string> }>();
   for (const l of linhas) {
     if ((l.mp && l.mp !== "tiktok_shop") || !l.contaId || l.origem === "amostra") continue;
-    const c = lerCriador(l.criador);
-    if (c && !c.provavel) continue; // já identificado com certeza
-    if (!c && !(l.afiliado > 0 || l.origem === "afiliado")) continue; // não é venda de afiliado
+    if (!serve(l, lerCriador(l.criador))) continue;
     const dia = diaBrasilia(l.data);
     if (!dia) continue;
     const k = `${l.contaId}|${dia}`;
@@ -63,4 +61,16 @@ export function pendentesDeCriador(linhas: { mp?: string; contaId: string; pedid
     m.set(k, e);
   }
   return [...m.values()].map((e) => ({ loja: e.loja, dia: e.dia, n: e.pedidos.size })).sort((a, b) => b.dia.localeCompare(a.dia));
+}
+
+const ehVendaAfiliado = (l: LinhaAfiliado, c: CriadorVenda | null) => !!c || l.afiliado > 0 || l.origem === "afiliado";
+
+// Vendas de afiliado da TikTok ainda sem @ (ou só com @ provável), agrupadas por loja e dia: é o que a tela manda identificar.
+export function pendentesDeCriador(linhas: LinhaAfiliado[]): PendenteCriador[] {
+  return diasDe(linhas, (l, c) => !(c && !c.provavel) && ehVendaAfiliado(l, c)); // quem já tem @ certo não entra
+}
+
+// Todos os dias com venda de afiliado, inclusive os já identificados: é o que o "Refazer todos" confere de novo.
+export function diasDeAfiliado(linhas: LinhaAfiliado[]): PendenteCriador[] {
+  return diasDe(linhas, ehVendaAfiliado);
 }

@@ -1,13 +1,17 @@
 import { supabaseAdmin } from "@/lib/server/supabase-admin";
 import { ttsRequest } from "@/lib/server/tiktok";
 import { detalhesPedidosTT, MARKETPLACE_TT, type PedidoTT } from "@/lib/server/tiktok-pedidos";
-import { atribuir, ehContaPropria, lerEntrada, listaDe, primeiro, teveVenda, texto, type Entrada, type PedidoAfiliado, type Resultado } from "@/lib/atribuicao-criador";
-import { lerCriador, textoCriador } from "@/lib/criador";
+import { atribuir, ehContaPropria, lerEntrada, listaDe, primeiro, teveVenda, texto, type Entrada, type Fonte, type PedidoAfiliado, type Resultado } from "@/lib/atribuicao-criador";
+import { lerCriador, rotuloCriador, textoCriador } from "@/lib/criador";
 
 // Identifica o criador (@) das vendas de afiliado da TikTok Shop.
-// O pedido e o extrato da TikTok não trazem o criador. Os relatórios de vídeos e de LIVEs da loja (Analytics, permissão que o app já tem)
-// trazem o @, o que cada um vendeu no dia e, às vezes, os produtos: o cruzamento com os pedidos do dia está em lib/atribuicao-criador.
-// Tudo aqui é leitura da TikTok; só grava na venda o @ do criador (e de onde veio: vídeo ou LIVE).
+// O pedido e o extrato da TikTok não trazem o criador. Há dois caminhos:
+//  1) Lista oficial de pedidos de afiliado (API "Search Seller Affiliate Orders"): traz o @ EXATO de cada pedido e se veio de LIVE,
+//     vídeo ou vitrine. Precisa da permissão de afiliados no app; sem ela, o app cai no caminho 2.
+//  2) Relatórios de vídeos e de LIVEs da loja (Analytics): trazem o @ e o que cada um vendeu no dia; o cruzamento com os pedidos do
+//     dia está em lib/atribuicao-criador. Só vale se os dois relatórios foram lidos por inteiro; se os números não fecham, o pedido
+//     fica sem @ (o app não chuta).
+// Tudo aqui é leitura da TikTok; só grava na venda o @ do criador (e de onde veio: vídeo, LIVE ou vitrine).
 
 type Acesso = { token: string; cipher: string | null };
 type Bruto = Record<string, unknown>;
@@ -28,12 +32,16 @@ const janela = (dia: string): Consulta => ({ start_date_ge: dia, end_date_lt: ma
 
 // ---------- Contexto de uma rodada (guarda o que já foi lido e o relatório técnico) ----------
 
+export type Exato = { criadores: string[]; tipos: string[] }; // @ e formato do conteúdo (LIVE, VIDEO, SHOP...) de cada SKU do pedido
+
 export type Ctx = {
   ac: Acesso;
   prazo: number;
   relato: string[];
   memo: Map<string, { v: number; q: number }>;
   dias: Map<string, Promise<DiaAnalytics>>;
+  exatos: Map<string, Promise<Map<string, Exato> | null>>;
+  exatoErro: string; // preenchido quando a lista oficial de afiliados não pôde ser lida (não tenta de novo nesta rodada)
   produtos: Map<string, Promise<Set<string> | null>>;
   falhasProdutos: number;
   produtosOk: boolean;
@@ -42,7 +50,16 @@ export type Ctx = {
   detalhar: boolean;
   detalhado: boolean;
 };
-export type DiaAnalytics = { dia: string; entradas: Entrada[]; disponivelAte: string; videos: number; lives: number; proprias: number };
+export type DiaAnalytics = {
+  dia: string;
+  entradas: Entrada[];
+  disponivelAte: string;
+  videos: number;
+  lives: number;
+  proprias: number;
+  completo: boolean; // os dois relatórios (vídeos e LIVEs) foram lidos por inteiro
+  motivoIncompleto: string;
+};
 
 export function novoContexto(ac: Acesso, o: { orcamentoMs?: number; detalhar?: boolean } = {}): Ctx {
   return {
@@ -51,6 +68,8 @@ export function novoContexto(ac: Acesso, o: { orcamentoMs?: number; detalhar?: b
     relato: [],
     memo: new Map(),
     dias: new Map(),
+    exatos: new Map(),
+    exatoErro: "",
     produtos: new Map(),
     falhasProdutos: 0,
     produtosOk: false,
@@ -110,24 +129,32 @@ async function consultar(
 
 // ---------- Relatórios de vídeos e LIVEs do dia ----------
 
-async function listar(ctx: Ctx, dia: string, tipo: "video" | "live"): Promise<{ entradas: Entrada[]; disponivelAte: string; total: number }> {
+async function listar(ctx: Ctx, dia: string, tipo: "video" | "live"): Promise<{ entradas: Entrada[]; disponivelAte: string; total: number; ok: boolean; erro: string }> {
   const w = janela(dia);
   const ordem = { sort_field: "gmv", sort_order: "DESC" };
   const video = tipo === "video";
   const rota = (v: string) => `/analytics/${v}/${video ? "shop_videos" : "shop_lives"}/performance`;
-  const versoes = video ? ["202509", "202605", "202405"] : ["202509", "202512", "202605"];
+  // Versões: a LIVE mais nova é a 202609; as outras ficam de reserva
+  const versoes = video ? ["202509", "202605", "202405"] : ["202609", "202509", "202512", "202605"];
+  // Tipo de conta da documentação da TikTok: AFFILIATE_ACCOUNTS (criadores afiliados). "AFFILIATE" não existe lá: só de reserva.
   // LIVE exige o tipo de conta (não aceita "todas"); vídeo aceita sem filtro
   const variantes: Consulta[] = video
-    ? [{ ...w, ...ordem, account_type: "AFFILIATE" }, { ...w, ...ordem, account_type: "AFFILIATE_ACCOUNTS" }, { ...w, ...ordem }, { ...w }]
-    : [{ ...w, ...ordem, account_type: "AFFILIATE" }, { ...w, account_type: "AFFILIATE" }, { ...w, ...ordem, account_type: "AFFILIATE_ACCOUNTS" }];
+    ? [{ ...w, ...ordem, account_type: "AFFILIATE_ACCOUNTS" }, { ...w, account_type: "AFFILIATE_ACCOUNTS" }, { ...w, ...ordem }, { ...w }]
+    : [{ ...w, ...ordem, account_type: "AFFILIATE_ACCOUNTS" }, { ...w, account_type: "AFFILIATE_ACCOUNTS" }, { ...w, ...ordem, account_type: "AFFILIATE" }];
   const chave = video ? "videos" : "lives";
   const entradas: Entrada[] = [];
   let disponivelAte = "";
   let token = "";
   let total = 0;
+  let ok = true;
+  let erro = "";
   for (let pg = 0; pg < 6; pg++) {
     const r = await consultar(ctx, chave, rota, versoes, variantes, token ? { page_token: token } : {});
-    if (!r) break;
+    if (!r) {
+      ok = false;
+      erro = (ctx.erros.get(chave) ?? "sem resposta").replace(/^TikTok Shop:\s*/, "").slice(0, 200);
+      break;
+    }
     const linhas = listaDe(r.d, video ? ["videos", "video_performances"] : ["live_stream_sessions", "lives", "live_sessions", "sessions", "live_performances"]);
     total += linhas.length;
     entradas.push(...linhas.map((x) => lerEntrada(tipo, x)));
@@ -138,8 +165,12 @@ async function listar(ctx: Ctx, dia: string, tipo: "video" | "live"): Promise<{ 
       );
     token = texto(r.d.next_page_token);
     if (!token) break;
+    if (pg === 5) {
+      ok = false;
+      erro = "mais de 300 itens no dia: a lista veio cortada";
+    }
   }
-  return { entradas, disponivelAte, total };
+  return { entradas, disponivelAte, total, ok, erro };
 }
 
 // Produtos que um vídeo divulga (null = a TikTok não deixou ler)
@@ -198,7 +229,10 @@ export function diaAnalytics(ctx: Ctx, dia: string): Promise<DiaAnalytics> {
             .join("; ") || "nenhum"
         }`
       );
-      return { dia, entradas: todas, disponivelAte: v.disponivelAte || l.disponivelAte, videos: v.total, lives: l.total, proprias };
+      const motivoIncompleto = [!v.ok ? `vídeos (${v.erro})` : "", !l.ok ? `LIVEs (${l.erro})` : ""].filter(Boolean).join(" e ");
+      if (motivoIncompleto) ctx.relato.push(`⚠ Dia ${dataBR(dia)}: relatório incompleto: ${motivoIncompleto}`);
+      const disponivelAte = [v.disponivelAte, l.disponivelAte].filter(Boolean).sort()[0] ?? "";
+      return { dia, entradas: todas, disponivelAte, videos: v.total, lives: l.total, proprias, completo: v.ok && l.ok, motivoIncompleto };
     })();
     ctx.dias.set(dia, p);
   }
@@ -249,6 +283,112 @@ export function paraAfiliado(p: PedidoTT): PedidoAfiliado {
   };
 }
 
+// ---------- Lista oficial de pedidos de afiliado (o @ exato de cada pedido) ----------
+
+// Formato do conteúdo do criador -> de onde veio a venda na tela do app
+const CONTEUDO: Record<string, { fonte: Fonte; nome: string }> = {
+  LIVE: { fonte: "live", nome: "LIVE" },
+  PRE_LIVE: { fonte: "live", nome: "pré-LIVE" },
+  VIDEO: { fonte: "video", nome: "vídeo" },
+  SHOP: { fonte: "vitrine", nome: "vitrine" },
+  PROMOTION_PAGE: { fonte: "", nome: "página de promoção" },
+  LINKSHARE: { fonte: "", nome: "link compartilhado" },
+};
+
+// API "Search Seller Affiliate Orders" da TikTok: cada SKU do pedido traz o @ do criador e o formato do conteúdo (LIVE, VIDEO...).
+// Precisa da permissão de afiliados no app. Sem ela (ou com qualquer erro) devolve null e o app cruza os relatórios de vídeos e LIVEs.
+async function exatosDoDia(ctx: Ctx, dia: string): Promise<Map<string, Exato> | null> {
+  if (ctx.exatoErro) return null;
+  let p = ctx.exatos.get(dia);
+  if (!p) {
+    p = (async () => {
+      const ge = Math.floor(Date.parse(`${dia}T00:00:00-03:00`) / 1000);
+      const mapa = new Map<string, Exato>();
+      let token = "";
+      for (let pg = 0; pg < 8; pg++) {
+        if (Date.now() > ctx.prazo) {
+          ctx.exatoErro = "o tempo da rodada acabou";
+          return null;
+        }
+        let d: Bruto;
+        try {
+          ctx.chamadas++;
+          d = await ttsRequest<Bruto>("POST", "/affiliate_seller/202410/orders/search", ctx.ac.token, {
+            query: { page_size: 50, ...(token ? { page_token: token } : {}) },
+            body: { create_time_ge: ge, create_time_lt: ge + 86400 },
+            shopCipher: ctx.ac.cipher,
+          });
+        } catch (e) {
+          const m = e instanceof Error ? e.message : String(e);
+          ctx.exatoErro = m;
+          ctx.relato.push(`✗ POST /affiliate_seller/202410/orders/search: ${m.slice(0, 240)} (sem essa permissão a TikTok não diz o criador de cada pedido; o app cruza os relatórios de vídeos e LIVEs)`);
+          return null;
+        }
+        const pedidos = listaDe(d, ["orders"]);
+        for (const ped of pedidos) {
+          const id = texto(ped.id);
+          if (!id) continue;
+          const e = mapa.get(id) ?? { criadores: [], tipos: [] };
+          for (const sku of Array.isArray(ped.skus) ? (ped.skus as Bruto[]) : []) {
+            const h = texto(sku.creator_username).replace(/^@/, "");
+            if (h && !e.criadores.some((x) => x.toLowerCase() === h.toLowerCase())) e.criadores.push(h);
+            const t = texto(sku.content_type).toUpperCase();
+            if (t && !e.tipos.includes(t)) e.tipos.push(t);
+          }
+          mapa.set(id, e);
+        }
+        if (pg === 0) ctx.relato.push(`✓ POST /affiliate_seller/202410/orders/search ${dataBR(dia)}: ${pedidos.length} pedidos${d.total_count !== undefined ? ` (${n(d.total_count)} SKUs no dia)` : ""}${pedidos[0] ? `; 1º: ${exemplo(pedidos[0], 700)}` : ""}`);
+        token = texto(d.next_page_token);
+        if (!token) break;
+        if (pg === 7) ctx.relato.push(`⚠ Lista oficial de afiliados de ${dataBR(dia)} cortada em 400 SKUs: pedidos que ficaram de fora aparecem como "não listados".`);
+      }
+      return mapa;
+    })();
+    ctx.exatos.set(dia, p);
+  }
+  return p;
+}
+
+function resultadoExato(id: string, e: Exato | undefined): Resultado {
+  if (!e) return { pedido: id, certeza: "nenhuma", criadores: [], fonte: "", motivo: "A lista oficial de afiliados da TikTok não tem este pedido (não é venda de criador, ou a TikTok ainda não atualizou)." };
+  if (!e.criadores.length) return { pedido: id, certeza: "nenhuma", criadores: [], fonte: "", motivo: "A TikTok lista o pedido como de afiliado, mas sem o @ do criador." };
+  const fontes = new Set(e.tipos.map((t) => CONTEUDO[t]?.fonte ?? ""));
+  const fonte: Fonte = fontes.size === 1 ? Array.from(fontes)[0] : "";
+  const onde = e.tipos.map((t) => CONTEUDO[t]?.nome ?? t.toLowerCase()).join(" e ");
+  return {
+    pedido: id,
+    certeza: e.criadores.length === 1 ? "certa" : "provavel",
+    criadores: e.criadores,
+    fonte,
+    motivo: e.criadores.length === 1 ? `A lista oficial de afiliados da TikTok informa o criador deste pedido${onde ? ` (${onde})` : ""}.` : `A TikTok informa mais de um criador neste pedido (${e.criadores.map((h) => `@${h}`).join(", ")}).`,
+  };
+}
+
+// ---------- Cruzamento com os relatórios de vídeos e LIVEs (quando a lista oficial não está disponível) ----------
+
+async function porRelatorios(ctx: Ctx, ac: Acesso, dia: string, ids: string[], resp: RespostaDia): Promise<{ resultados: Resultado[]; lido: boolean }> {
+  const detalhes = await detalhesPedidosTT(ac.token, ac.cipher, ids);
+  const dados = detalhes.map(paraAfiliado);
+  for (const d of dados.slice(0, 15)) {
+    const hora = new Date((d.criadoEm - 3 * 3600) * 1000).toISOString().slice(11, 16);
+    ctx.relato.push(`Pedido ${d.id} (${hora}): ${d.itens} un., R$ ${d.valorVendedor} (comprador pagou R$ ${d.valorComprador}), produtos ${d.produtos.join(",") || "?"}${d.salaLive ? `, sala da LIVE ${d.salaLive}` : ""}`);
+  }
+  const nenhuma = (d: PedidoAfiliado, motivo: string): Resultado => ({ pedido: d.id, certeza: "nenhuma", criadores: [], fonte: "", motivo });
+
+  const doDia = await diaAnalytics(ctx, dia);
+  resp.disponivelAte = doDia.disponivelAte;
+  // Relatório ainda não atualizado até este dia
+  if (doDia.disponivelAte && doDia.disponivelAte < dia) {
+    return { resultados: dados.map((d) => nenhuma(d, `A TikTok só atualizou os relatórios de vídeos e LIVEs até ${dataBR(doDia.disponivelAte)}. Tente de novo depois.`)), lido: false };
+  }
+  // Um dos relatórios não veio por inteiro (erro, tempo ou lista cortada): sem ele não dá para saber se a venda foi de uma LIVE ou de
+  // um vídeo, e o app acabaria apontando o criador errado. Melhor deixar sem @ e tentar de novo.
+  if (!doDia.completo) {
+    return { resultados: dados.map((d) => nenhuma(d, `A TikTok não entregou por inteiro o relatório de ${doDia.motivoIncompleto}. Sem ele o app não arrisca o criador. Tente de novo.`)), lido: false };
+  }
+  return { resultados: atribuir(dados, doDia.entradas), lido: doDia.entradas.length > 0 };
+}
+
 // ---------- Rodada de um dia: lê as vendas de afiliado do dia, descobre o criador e grava ----------
 
 export type ResultadoPedido = Resultado & { gravado: string };
@@ -259,6 +399,7 @@ export type RespostaDia = {
   certos: number;
   provaveis: number;
   semDado: number;
+  limpos: number; // @ gravados antes que os dados da TikTok não confirmam mais (foram apagados)
   disponivelAte: string;
   resultados: ResultadoPedido[];
   relato: string[];
@@ -275,7 +416,7 @@ export async function identificarCriadoresDoDia(
 ): Promise<RespostaDia> {
   const admin = supabaseAdmin();
   const ctx = o.ctx ?? novoContexto(ac, { orcamentoMs: o.orcamentoMs, detalhar: o.detalhar });
-  const resp: RespostaDia = { dia, afiliados: 0, analisados: 0, certos: 0, provaveis: 0, semDado: 0, disponivelAte: "", resultados: [], relato: ctx.relato, parou: "" };
+  const resp: RespostaDia = { dia, afiliados: 0, analisados: 0, certos: 0, provaveis: 0, semDado: 0, limpos: 0, disponivelAte: "", resultados: [], relato: ctx.relato, parou: "" };
 
   if ((await admin.from("sales").select("affiliate_handle").limit(1)).error) throw new Error("Falta rodar a migração 20261216_afiliados_vendas.sql no Supabase (colunas de afiliado das vendas).");
 
@@ -308,7 +449,7 @@ export async function identificarCriadoresDoDia(
     return resp;
   }
 
-  // Quais pedidos esta rodada precisa resolver
+  // Quais pedidos esta rodada precisa resolver: sem @, com @ só provável, ou todos quando o usuário manda refazer
   const alvo = new Set(
     Array.from(porPedido.entries())
       .filter(([id, v]) => (o.pedido ? id === o.pedido : o.refazer || !v.handle || !!lerCriador(v.handle)?.provavel))
@@ -317,66 +458,62 @@ export async function identificarCriadoresDoDia(
   resp.analisados = alvo.size;
   if (!alvo.size) return resp;
 
-  // Todos os pedidos de afiliado do dia entram no cruzamento (cada um consome o que um criador vendeu)
-  const ids = Array.from(porPedido.keys()).slice(0, 150);
-  const detalhes = await detalhesPedidosTT(ac.token, ac.cipher, ids);
-  const dados = detalhes.map(paraAfiliado);
-  for (const d of dados.slice(0, 15)) {
-    const hora = new Date((d.criadoEm - 3 * 3600) * 1000).toISOString().slice(11, 16);
-    ctx.relato.push(`Pedido ${d.id} (${hora}): ${d.itens} un., R$ ${d.valorVendedor} (comprador pagou R$ ${d.valorComprador}), produtos ${d.produtos.join(",") || "?"}${d.salaLive ? `, sala da LIVE ${d.salaLive}` : ""}`);
+  // 1º a lista oficial de pedidos de afiliado (@ exato); sem ela, o cruzamento com os relatórios de vídeos e LIVEs
+  let resultados: Resultado[];
+  let lido: boolean; // a TikTok entregou dados que valem para este dia (só então um @ antigo sem confirmação pode ser apagado)
+  const exatos = await exatosDoDia(ctx, dia);
+  if (exatos && exatos.size > 0) {
+    resultados = Array.from(alvo).map((id) => resultadoExato(id, exatos.get(id)));
+    lido = true;
+  } else {
+    if (exatos) ctx.relato.push(`A lista oficial de afiliados veio vazia em ${dataBR(dia)}; usando os relatórios de vídeos e LIVEs.`);
+    // Todos os pedidos de afiliado do dia entram no cruzamento (cada um consome o que um criador vendeu)
+    ({ resultados, lido } = await porRelatorios(ctx, ac, dia, Array.from(porPedido.keys()).slice(0, 150), resp));
   }
-
-  const doDia = await diaAnalytics(ctx, dia);
-  resp.disponivelAte = doDia.disponivelAte;
-  let resultados = atribuir(dados, doDia.entradas);
-
-  // Pedido na virada do dia: o relatório pode contar no dia vizinho (fuso). Só serve como "provável".
-  const vizinho = new Map<string, DiaAnalytics>();
-  for (let i = 0; i < resultados.length; i++) {
-    const r = resultados[i];
-    const d = dados[i];
-    if (r.certeza !== "nenhuma" || !d) continue;
-    const hora = Math.floor(((d.criadoEm - 3 * 3600) % 86400) / 3600);
-    const dv = hora < 4 ? maisDias(dia, -1) : hora >= 20 ? maisDias(dia, 1) : "";
-    if (!dv) continue;
-    if (!vizinho.has(dv)) vizinho.set(dv, await diaAnalytics(ctx, dv));
-    const rv = atribuir([d], vizinho.get(dv)!.entradas)[0];
-    if (rv && rv.certeza !== "nenhuma") resultados[i] = { ...rv, certeza: "provavel", motivo: `Pedido feito perto da meia-noite; o relatório da TikTok do dia ${dataBR(dv)} tem esta venda. ${rv.motivo}` };
-  }
-
-  // Sem dados: explica o porquê (erro da TikTok ou relatório ainda não atualizado)
-  const erroLista = ctx.erros.get("videos") || ctx.erros.get("lives") || "";
-  const atrasado = !!resp.disponivelAte && resp.disponivelAte < dia;
-  resultados = resultados.map((r) => {
-    if (r.certeza !== "nenhuma") return r;
-    if (atrasado) return { ...r, motivo: `A TikTok só atualizou os relatórios de vídeos e LIVEs até ${dataBR(resp.disponivelAte)}. Tente de novo depois.` };
-    if (!doDia.entradas.length && erroLista) return { ...r, motivo: `A TikTok não deixou ler os relatórios de vídeos/LIVEs: ${erroLista.replace(/^TikTok Shop:\s*/, "").slice(0, 200)}` };
-    return r;
-  });
 
   // Grava só o que a rodada tinha de resolver
   const porId = new Map(resultados.map((r) => [r.pedido, r]));
   for (const id of Array.from(alvo)) {
     const r = porId.get(id);
     if (!r) continue;
+    const atual = porPedido.get(id)!;
     let gravado = "";
+    let apagou = false;
     if (r.certeza !== "nenhuma" && r.criadores.length) {
       const txt = textoCriador(r.criadores, r.certeza === "certa");
-      const atual = porPedido.get(id)!;
+      // A origem (vídeo/LIVE/vitrine) só muda quando está vazia ou genérica ("afiliado"); ao refazer, também troca a que o app deduziu antes
+      const trocaOrigem = r.certeza === "certa" && !!r.fonte && (!atual.origem || atual.origem === "afiliado" || (!!o.refazer && ["video", "live", "vitrine"].includes(atual.origem)));
       const { error: erroGravar } = await admin
         .from("sales")
-        .update({ affiliate_handle: txt, ...(r.certeza === "certa" && r.fonte && (!atual.origem || atual.origem === "afiliado") ? { sale_origin: r.fonte } : {}) })
+        .update({ affiliate_handle: txt, ...(trocaOrigem ? { sale_origin: r.fonte } : {}) })
         .eq("store_id", storeId)
         .eq("marketplace_id", MARKETPLACE_TT)
         .eq("order_number", id);
       if (erroGravar) ctx.relato.push(`✗ Não consegui gravar o criador do pedido ${id}: ${erroGravar.message}`);
       else gravado = txt;
+    } else if (lido && atual.handle && (!!lerCriador(atual.handle)?.provavel || !!o.refazer)) {
+      // O @ gravado antes (um palpite "provável", ou qualquer um ao refazer) não se confirma com os dados da TikTok: apaga em vez de
+      // deixar um criador possivelmente errado no pedido
+      const { error: erroApagar } = await admin
+        .from("sales")
+        .update({ affiliate_handle: null })
+        .eq("store_id", storeId)
+        .eq("marketplace_id", MARKETPLACE_TT)
+        .eq("order_number", id);
+      if (erroApagar) ctx.relato.push(`✗ Não consegui apagar o @ antigo do pedido ${id}: ${erroApagar.message}`);
+      else {
+        apagou = true;
+        resp.limpos++;
+      }
     }
     resp.resultados.push({ ...r, gravado });
     if (r.certeza === "certa") resp.certos++;
     else if (r.certeza === "provavel") resp.provaveis++;
     else resp.semDado++;
-    ctx.relato.push(`Pedido ${id}: ${r.certeza === "nenhuma" ? "criador não identificado" : `${r.certeza === "certa" ? "certo" : "provável"} ${r.criadores.map((h) => `@${h}`).join(" ou ")}${r.fonte ? ` (${r.fonte === "live" ? "LIVE" : "vídeo"})` : ""}`} — ${r.motivo}`);
+    const nomeFonte = r.fonte === "live" ? "LIVE" : r.fonte === "video" ? "vídeo" : r.fonte === "vitrine" ? "vitrine" : "";
+    ctx.relato.push(
+      `Pedido ${id}: ${r.certeza === "nenhuma" ? "criador não identificado" : `${r.certeza === "certa" ? "certo" : "provável"} ${r.criadores.map((h) => `@${h}`).join(" ou ")}${nomeFonte ? ` (${nomeFonte})` : ""}`} — ${r.motivo}${apagou ? ` O @ gravado antes (${rotuloCriador(atual.handle)}) foi apagado.` : ""}`
+    );
   }
   if (Date.now() > ctx.prazo) resp.parou = "O tempo da rodada acabou antes de ler todos os relatórios.";
   return resp;
@@ -385,11 +522,12 @@ export async function identificarCriadoresDoDia(
 // Rodada para vários dias de uma loja (usada pela rotina diária): do mais recente para o mais antigo
 export async function identificarPendentesTT(storeId: string, shopId: string, ac: Acesso, o: { dias: string[]; orcamentoMs: number }) {
   const inicio = Date.now();
+  const ctx = novoContexto(ac, { orcamentoMs: o.orcamentoMs }); // um só contexto: a combinação de parâmetros que a TikTok aceitou serve para todos os dias
   const soma = { dias: 0, certos: 0, provaveis: 0, semDado: 0 };
   for (const dia of o.dias) {
     const restante = o.orcamentoMs - (Date.now() - inicio);
     if (restante < 6_000) break;
-    const r = await identificarCriadoresDoDia(storeId, shopId, ac, dia, { orcamentoMs: restante });
+    const r = await identificarCriadoresDoDia(storeId, shopId, ac, dia, { ctx });
     soma.dias++;
     soma.certos += r.certos;
     soma.provaveis += r.provaveis;
@@ -397,4 +535,3 @@ export async function identificarPendentesTT(storeId: string, shopId: string, ac
   }
   return soma;
 }
-

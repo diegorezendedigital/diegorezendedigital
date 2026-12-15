@@ -6,7 +6,7 @@ import { apiFetch, supabase } from "@/lib/supabase/client";
 import { sincronizarVendas } from "@/lib/sincronizar";
 import MarcaMP from "@/components/MarcaMP";
 import IdentificarCriadores from "@/components/IdentificarCriadores";
-import { lerCriador, pendentesDeCriador, rotuloCriador } from "@/lib/criador";
+import { diasDeAfiliado, lerCriador, pendentesDeCriador, rotuloCriador } from "@/lib/criador";
 import { Sale, brl, mensagemErro, pct } from "@/lib/types";
 import {
   NOME_ORDEM,
@@ -247,6 +247,7 @@ export default function AfiliadosTikTokPage() {
   const criadores = useMemo(() => rankingCriadores(pedidos, ordem), [pedidos, ordem]);
   const produtos = useMemo(() => rankingProdutos(filtradas, ordem), [filtradas, ordem]);
   const pendentes = useMemo(() => pendentesDeCriador(afiliadasLoja), [afiliadasLoja]);
+  const todosDias = useMemo(() => diasDeAfiliado(afiliadasLoja), [afiliadasLoja]);
   const mostrarLoja = (lojas?.length ?? 0) > 1 && !lojaEfetiva;
 
   const alternar = (chave: string) =>
@@ -389,19 +390,13 @@ export default function AfiliadosTikTokPage() {
               titulo="Criadores"
               valor={String(resumo.criadores)}
               sub={
-                resumo.semCriador > 0 ? (
-                  <span className="text-amber-700">{plural(resumo.semCriador, "pedido sem @", "pedidos sem @")}</span>
-                ) : resumo.provaveis > 0 ? (
-                  <span className="text-amber-700">{plural(resumo.provaveis, "pedido provável", "pedidos prováveis")}</span>
-                ) : (
-                  "todos identificados"
-                )
+                resumo.semCriador > 0 ? <span className="text-amber-700">{plural(resumo.semCriador, "pedido sem @", "pedidos sem @")}</span> : "todos identificados"
               }
             />
             {amostras.pedidos > 0 && <Cartao titulo="Amostras enviadas" valor={plural(amostras.unidades, "peça", "peças")} sub={`custo ${brl(amostras.custo)} · ${plural(amostras.pedidos, "pedido", "pedidos")}`} tom={amostras.custo > 0 ? "text-violet-700" : "text-slate-900"} />}
           </div>
 
-          <IdentificarCriadores pendentes={pendentes} nomeLoja={nomeLoja} aoTerminar={() => carregarRef.current()} />
+          <IdentificarCriadores pendentes={pendentes} todos={todosDias} nomeLoja={nomeLoja} aoTerminar={() => carregarRef.current()} />
 
           {pedidos.length === 0 ? (
             <div className="card text-sm text-slate-600">
@@ -448,11 +443,11 @@ export default function AfiliadosTikTokPage() {
                           <button type="button" className="flex w-full items-start gap-3 text-left" aria-expanded={aberto} onClick={() => alternar(chave)}>
                             <span className="w-5 shrink-0 pt-0.5 text-xs text-slate-400">{c.semArroba ? "" : i + 1}</span>
                             <span className="min-w-0 flex-1">
-                              <span className={`block truncate font-semibold ${c.semArroba ? "text-slate-500" : ""}`}>
-                                {c.nome}
-                                {c.provaveis > 0 && <span className="ml-1.5 text-[11px] font-normal text-amber-700">({c.provaveis} {c.provaveis === 1 ? "provável" : "prováveis"})</span>}
+                              <span className={`block truncate font-semibold ${c.semArroba ? "text-slate-500" : ""}`}>{c.nome}</span>
+                              <span className="block text-xs text-slate-500">
+                                {plural(c.pedidos.length, "pedido", "pedidos")} · comissão {brl(c.afiliado)}
+                                {c.provaveis > 0 && <span className="text-amber-700"> · {c.provaveis} com palpite</span>}
                               </span>
-                              <span className="block text-xs text-slate-500">{plural(c.pedidos.length, "pedido", "pedidos")} · comissão {brl(c.afiliado)}</span>
                             </span>
                             <span className="shrink-0 text-right">
                               <span className="block font-semibold">{brl(c.venda)}</span>
@@ -493,7 +488,7 @@ export default function AfiliadosTikTokPage() {
                                 <td className="td text-slate-400">{c.semArroba ? "" : i + 1}</td>
                                 <td className={`td font-medium ${c.semArroba ? "text-slate-500" : ""}`}>
                                   {c.nome}
-                                  {c.provaveis > 0 && <span className="ml-1.5 text-[11px] font-normal text-amber-700">({c.provaveis} {c.provaveis === 1 ? "provável" : "prováveis"})</span>}
+                                  {c.provaveis > 0 && <span className="ml-1.5 text-[11px] font-normal text-amber-700">({c.provaveis} com palpite)</span>}
                                 </td>
                                 <td className="td text-right">{c.pedidos.length}</td>
                                 <td className="td text-right">{brl(c.venda)}</td>

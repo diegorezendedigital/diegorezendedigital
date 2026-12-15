@@ -9,7 +9,7 @@ import FaixaMarketplaces from "@/components/FaixaMarketplaces";
 import { filtrarPorCusto, passaBusca, totaisPorMarketplace } from "@/lib/pedidos-filtros";
 import { CANAIS, faixaDoPreco } from "@/lib/taxas-publicas";
 import IdentificarCriadores from "@/components/IdentificarCriadores";
-import { lerCriador, pendentesDeCriador, rotuloCriador } from "@/lib/criador";
+import { diasDeAfiliado, lerCriador, pendentesDeCriador, rotuloCriador } from "@/lib/criador";
 import { Sale, brl, mensagemErro, pct } from "@/lib/types";
 
 type Linha = {
@@ -761,10 +761,12 @@ export default function PedidosPage() {
     const m = new Map<string, { criador: string; pedidos: Set<string>; fat: number; afil: number; lucro: number; live: number; provaveis: number }>();
     for (const l of visiveis) {
       if (!l.criador && l.afiliado <= 0 && l.origem !== "live" && l.origem !== "afiliado") continue;
-      const c = lerCriador(l.criador);
+      const palpite = lerCriador(l.criador);
+      // Só o @ certo leva a venda para um criador; o palpite "provável" fica em "(@ não identificado)"
+      const c = palpite && !palpite.provavel ? palpite : null;
       const chave = c ? c.principal.toLowerCase() : "(@ não identificado)";
       const r = m.get(chave) ?? { criador: c ? `@${c.principal}` : "(@ não identificado)", pedidos: new Set<string>(), fat: 0, afil: 0, lucro: 0, live: 0, provaveis: 0 };
-      if (c?.provavel) r.provaveis += 1;
+      if (palpite?.provavel) r.provaveis += 1;
       r.pedidos.add(String(l.pedido));
       r.fat += l.preco;
       r.afil += l.afiliado;
@@ -777,6 +779,7 @@ export default function PedidosPage() {
 
   // Vendas de afiliado da TikTok sem @ (ou só com @ provável): o botão "Identificar criadores" trabalha em cima delas
   const pendentesCriador = useMemo(() => pendentesDeCriador(visiveis), [visiveis]);
+  const diasCriador = useMemo(() => diasDeAfiliado(visiveis), [visiveis]);
   const totalFrete = soma(visiveis, "frete");
   const totalFreteComprador = soma(visiveis, "freteComprador");
   const totalImpostos = soma(visiveis, "impostos");
@@ -996,7 +999,7 @@ export default function PedidosPage() {
           <span>Ranking de criadores ({ranking.length}) <span className="font-normal text-slate-500">· quem mais vendeu nos pedidos filtrados</span></span>
           <span className="text-slate-400">{verRanking ? "▲" : "▼"}</span>
         </button>
-        <IdentificarCriadores className="mt-3" pendentes={pendentesCriador} nomeLoja={nomeLoja} aoTerminar={() => carregarRef.current()} />
+        <IdentificarCriadores className="mt-3" pendentes={pendentesCriador} todos={diasCriador} nomeLoja={nomeLoja} aoTerminar={() => carregarRef.current()} />
         {verRanking && (ranking.length === 0 ? (
           <p className="mt-3 text-sm text-slate-500">Nenhum pedido com afiliado/criador nos filtros atuais.</p>
         ) : (
@@ -1007,7 +1010,7 @@ export default function PedidosPage() {
                 {ranking.map((r, i) => (
                   <tr key={r.criador} className="border-t border-slate-100">
                     <td className="py-1.5 pr-3 text-slate-400">{i + 1}</td>
-                    <td className="pr-3 font-medium">{r.criador}{r.provaveis > 0 && <span className="ml-1.5 text-[11px] font-normal text-amber-700">({r.provaveis === 1 ? "1 venda provável" : `${r.provaveis} vendas prováveis`})</span>}</td>
+                    <td className="pr-3 font-medium">{r.criador}{r.provaveis > 0 && <span className="ml-1.5 text-[11px] font-normal text-amber-700">({r.provaveis === 1 ? "1 venda com palpite" : `${r.provaveis} vendas com palpite`})</span>}</td>
                     <td className="pr-3 text-right">{r.pedidos.size}</td>
                     <td className="pr-3 text-right">{brl(r.fat)}</td>
                     <td className="pr-3 text-right">{r.afil > 0 ? brl(r.afil) : "—"}</td>

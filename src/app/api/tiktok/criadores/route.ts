@@ -6,9 +6,11 @@ import { identificarCriadoresDoDia } from "@/lib/server/tiktok-criadores";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-// Descobre o criador (@) das vendas de afiliado de UM dia da TikTok Shop, cruzando os pedidos do dia com os relatórios de vídeos
-// e LIVEs da loja (a TikTok não informa o criador no pedido). Só lê da TikTok; grava o @ na venda (campo do afiliado).
+// Descobre o criador (@) das vendas de afiliado de UM dia da TikTok Shop (a TikTok não informa o criador no pedido): usa a lista
+// oficial de pedidos de afiliado da TikTok e, sem essa permissão, cruza os pedidos do dia com os relatórios de vídeos e LIVEs da loja.
+// Se não tiver certeza, deixa o pedido sem @. Só lê da TikTok; grava o @ na venda (campo do afiliado).
 // A tela chama dia a dia. Corpo: { shop_id, dia: "AAAA-MM-DD", pedido?: "id do pedido", refazer?: boolean }
+// "refazer" confere de novo todos os pedidos de afiliado do dia e apaga o @ gravado que a TikTok não confirma.
 export async function POST(req: Request) {
   const user = await userFromRequest(req);
   if (!user) return NextResponse.json({ error: "Não autenticado" }, { status: 401 });

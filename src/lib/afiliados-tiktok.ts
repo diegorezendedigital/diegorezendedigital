@@ -144,9 +144,9 @@ export type Resumo = {
   pctComissao: number; // comissão ÷ venda, em %
   margem: number; // sobra ÷ venda, em %
   pctDaLoja: number | null; // venda de afiliado ÷ venda total da loja no período, em %
-  criadores: number; // criadores diferentes (certos e prováveis)
-  semCriador: number; // pedidos sem @
-  provaveis: number; // pedidos com @ só provável
+  criadores: number; // criadores diferentes (só os identificados com certeza)
+  semCriador: number; // pedidos sem @ certo (inclui os que só têm palpite)
+  provaveis: number; // desses, os que têm um palpite "provável"
   negativos: number; // pedidos que deram prejuízo
 };
 
@@ -159,11 +159,11 @@ export function resumir(pedidos: PedidoAfil[], vendaTotalDaLoja: number): Resumo
   let provaveis = 0;
   for (const p of pedidos) {
     const c = lerCriador(p.criador);
-    if (!c) semCriador++;
-    else {
-      nomes.add(c.principal.toLowerCase());
-      if (c.provavel) provaveis++;
-    }
+    // Palpite "provável" não vale como criador: o pedido continua sem @ (só mostra o palpite)
+    if (!c || c.provavel) {
+      semCriador++;
+      if (c) provaveis++;
+    } else nomes.add(c.principal.toLowerCase());
   }
   return {
     pedidos: pedidos.length,
@@ -196,7 +196,7 @@ export type Criador = {
   afiliado: number;
   sobra: number;
   margem: number;
-  provaveis: number; // pedidos em que o @ é só provável
+  provaveis: number; // pedidos sem @ certo que têm um palpite "provável"
   origens: Record<string, number>; // pedidos por origem
 };
 
@@ -208,14 +208,17 @@ const valorOrdem = (x: { venda: number; pedidos: number; afiliado: number; sobra
 export function rankingCriadores(pedidos: PedidoAfil[], ordem: ChaveOrdem = "venda"): Criador[] {
   const mapa = new Map<string, Criador>();
   for (const p of pedidos) {
-    const c = lerCriador(p.criador);
+    const palpite = lerCriador(p.criador);
+    // Só o @ certo leva o pedido para um criador. O "provável" (a TikTok não disse qual dos criadores fechou) fica em "Sem @ identificado"
+    // com o palpite na linha do pedido: creditar o palpite ao 1º candidato inflaria as vendas de quem talvez nem vendeu.
+    const c = palpite && !palpite.provavel ? palpite : null;
     const chave = c ? c.principal.toLowerCase() : "";
     const r = mapa.get(chave) ?? { chave, nome: c ? `@${c.principal}` : "Sem @ identificado", semArroba: !c, pedidos: [], venda: 0, afiliado: 0, sobra: 0, margem: 0, provaveis: 0, origens: {} };
     r.pedidos.push(p);
     r.venda += p.preco;
     r.afiliado += p.afiliado;
     r.sobra += p.sobra;
-    if (c?.provavel) r.provaveis++;
+    if (palpite?.provavel) r.provaveis++;
     r.origens[p.origem] = (r.origens[p.origem] ?? 0) + 1;
     mapa.set(chave, r);
   }
@@ -240,9 +243,12 @@ export type ProdutoAfil = {
 };
 
 export function rankingProdutos(vendas: VendaTT[], ordem: ChaveOrdem = "venda"): ProdutoAfil[] {
-  // O @ é do pedido: todos os produtos do pedido saem para o mesmo criador
+  // O @ é do pedido: todos os produtos do pedido saem para o mesmo criador (só vale o @ certo, não o palpite "provável")
   const criadorDoPedido = new Map<string, string>();
-  for (const v of vendas) if (lerCriador(v.criador) && !criadorDoPedido.has(v.pedido)) criadorDoPedido.set(v.pedido, v.criador);
+  for (const v of vendas) {
+    const c = lerCriador(v.criador);
+    if (c && !c.provavel && !criadorDoPedido.has(v.pedido)) criadorDoPedido.set(v.pedido, v.criador);
+  }
   const mapa = new Map<string, { p: ProdutoAfil; pedidos: Set<string>; cri: Map<string, { nome: string; semArroba: boolean; qtd: number; venda: number }> }>();
   for (const v of vendas) {
     const chave = (v.sku || v.produto).toLowerCase();
