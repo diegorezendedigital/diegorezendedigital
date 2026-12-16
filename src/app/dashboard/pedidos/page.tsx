@@ -11,6 +11,7 @@ import { CANAIS, faixaDoPreco } from "@/lib/taxas-publicas";
 import IdentificarCriadores from "@/components/IdentificarCriadores";
 import EtiquetaAfiliado from "@/components/EtiquetaAfiliado";
 import { diasDeAfiliado, lerCriador, origemDoGrupo, pendentesDeCriador, situacaoAfiliado } from "@/lib/criador";
+import SeletorPeriodo from "@/components/SeletorPeriodo";
 import { Sale, brl, mensagemErro, pct } from "@/lib/types";
 
 type Linha = {
@@ -524,7 +525,11 @@ export default function PedidosPage() {
     }
   }
 
+  // Só a consulta mais recente vale: o calendário único troca as datas duas vezes seguidas (data inicial e depois a final), e a primeira,
+  // se terminasse por último, apagaria o resultado da segunda.
+  const seqCarga = useRef(0);
   const carregar = useCallback(async () => {
+    const minha = ++seqCarga.current;
     setErro("");
     try {
       const inicio = new Date(`${de}T00:00:00-03:00`).toISOString();
@@ -542,6 +547,7 @@ export default function PedidosPage() {
           ? consulta.or(`order_number.ilike.%${buscaAtiva}%,pack_id.ilike.%${buscaAtiva}%,title.ilike.%${buscaAtiva}%,sku.ilike.%${buscaAtiva}%,external_id.ilike.%${buscaAtiva}%,buyer_state.ilike.${buscaAtiva}`)
           : consulta.gte("sold_at", inicio).lte("sold_at", fim);
         const r = await consulta.order("sold_at", { ascending: false }).range(de0, de0 + 999);
+        if (minha !== seqCarga.current) return; // já pediram outro período
         if (r.error) throw new Error(r.error.message);
         vendas.push(...((r.data ?? []) as Sale[]));
         if ((r.data ?? []).length < 1000) break;
@@ -550,6 +556,7 @@ export default function PedidosPage() {
         supabase.from("listings").select("id, title, ml_user_id"),
         supabase.from("products").select("id, sku"),
       ]);
+      if (minha !== seqCarga.current) return;
       const titulos = new Map<string, string>((a.data ?? []).map((x: { id: string; title: string }) => [x.id, x.title]));
       const skus = new Map<string, string>((pr.data ?? []).map((x: { id: string; sku: string }) => [x.id, x.sku]));
       // Venda antiga sem a conta gravada: usa a conta do anúncio
@@ -590,6 +597,7 @@ export default function PedidosPage() {
         })
       );
     } catch (e) {
+      if (minha !== seqCarga.current) return;
       setErro(mensagemErro(e));
       setLinhas([]);
     }
@@ -955,26 +963,31 @@ export default function PedidosPage() {
       })()}
 
       <div className="card flex flex-wrap items-end gap-4">
-        <div>
-          <label className="label">De</label>
-          <input type="date" className="input" value={de} max={ate} onChange={(e) => setDe(e.target.value)} />
-        </div>
-        <div>
-          <label className="label">Até</label>
-          <input type="date" className="input" value={ate} min={de} max={hoje} onChange={(e) => setAte(e.target.value)} />
-        </div>
-        <div className="flex flex-wrap gap-1.5">
-          {[
-            ["Hoje", hoje, hoje],
-            ["Ontem", somarDias(hoje, -1), somarDias(hoje, -1)],
-            ["7 dias", somarDias(hoje, -6), hoje],
-            ["30 dias", somarDias(hoje, -29), hoje],
-            ["Este mês", primeiroDoMes(), hoje],
-          ].map(([nome, a, b]) => (
-            <button key={nome} className={`rounded-md border px-3 py-2 text-sm ${de === a && ate === b ? "border-brand bg-brand-light text-brand" : "border-slate-200 text-slate-700 hover:bg-slate-100"}`} onClick={() => atalho(a, b)}>
-              {nome}
-            </button>
-          ))}
+        <div className="w-full">
+          <label className="label">Datas</label>
+          {/* Um calendário só (igual ao dos Afiliados): toca na data inicial e depois na final. Os atalhos ficam ao lado do campo; o calendário abre embaixo dos dois */}
+          <SeletorPeriodo
+            className="w-full lg:w-[38rem]"
+            de={de}
+            ate={ate}
+            max={hoje}
+            onChange={atalho}
+            acao={
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  ["Hoje", hoje, hoje],
+                  ["Ontem", somarDias(hoje, -1), somarDias(hoje, -1)],
+                  ["7 dias", somarDias(hoje, -6), hoje],
+                  ["30 dias", somarDias(hoje, -29), hoje],
+                  ["Este mês", primeiroDoMes(), hoje],
+                ].map(([nome, a, b]) => (
+                  <button key={nome} type="button" className={`whitespace-nowrap rounded-md border px-1.5 py-2 text-[13px] min-[380px]:px-2 sm:px-3 sm:text-sm ${de === a && ate === b ? "border-brand bg-brand-light text-brand" : "border-slate-200 text-slate-700 hover:bg-slate-100"}`} onClick={() => atalho(a, b)}>
+                    {nome}
+                  </button>
+                ))}
+              </div>
+            }
+          />
         </div>
         {lojas.length > 0 && <SeletorLoja lojas={lojas} valor={lojaSel} onChange={escolherLoja} textoTodas={mpSel ? `Todas (${NOME_MP[mpSel] ?? mpSel})` : "Todas as lojas"} />}
         <div>
