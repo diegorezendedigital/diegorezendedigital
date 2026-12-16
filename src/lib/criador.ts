@@ -45,16 +45,53 @@ export const ORIGENS_VENDA: Record<string, string> = { live: "LIVE", video: "Ví
 export type SituacaoAfiliado = {
   tom: string; // cor da etiqueta: live | video | vitrine | anuncio | afiliado | amostra | outro ("" = venda sem afiliado)
   origem: string; // texto da etiqueta ("LIVE", "Vídeo", "Afiliado"...) ou "" quando a venda não é de afiliado
-  criador: string; // texto curto: "@fulano", "provável @a +1" ou "sem @" ("" quando não vale mostrar)
-  criadorTipo: "certo" | "provavel" | "sem" | "";
-  criadorCompleto: string; // "@fulano", "provável @a ou @b" ou "não identificado"
+  criador: string; // texto curto: "@fulano", "provável @a +1", "aguardando" ou "sem @" ("" quando não vale mostrar)
+  criadorTipo: "certo" | "provavel" | "aguardando" | "sem" | "";
+  criadorCompleto: string; // "@fulano", "provável @a ou @b", "aguardando (identifica de manhã)" ou "não identificado"
+  dica: string; // explicação curta para a dica ao tocar na etiqueta ("" quando não há o que explicar)
 };
 
-type VendaAfiliado = { mp?: string; origem: string; afiliado: number; criador: string };
+type VendaAfiliado = { mp?: string; origem: string; afiliado: number; criador: string; data?: string };
+
+// A TikTok não manda o criador dentro do pedido. O app descobre cruzando os pedidos do dia com os relatórios de vídeos e LIVEs da loja, e a
+// TikTok só fecha esses relatórios no dia seguinte. O robô da madrugada (~5h50, ver /api/cron/tiktok-criadores) olha 1, 2 e 3 dias atrás, uma
+// vez por madrugada, e nunca o dia de hoje. Então:
+//  - "aguardando": pedido de hoje, ou de ontem antes das 6h (o robô ainda não passou nele)
+//  - "sem @ por enquanto": já passou pelo robô, os números não fecharam, mas ele ainda tenta de novo (até 3 dias depois da venda)
+//  - "sem @": passou do prazo do robô; só o botão "Reprocessar todos sem @" tenta de novo
+export const HORA_DO_ROBO_DOS_CRIADORES = 6; // hora de Brasília a partir da qual o robô da madrugada já rodou
+
+const horaBrasilia = (agora: number) => new Date(agora - 3 * 3600_000).getUTCHours();
+
+// Há quantos dias (no calendário de Brasília) foi a venda: 0 = hoje. null quando a data não vale.
+function idadeEmDias(data: string | undefined, agora: number): number | null {
+  const dia = data ? diaBrasilia(data) : "";
+  if (!dia) return null;
+  const hoje = diaBrasilia(new Date(agora).toISOString());
+  return Math.round((Date.parse(`${hoje}T12:00:00Z`) - Date.parse(`${dia}T12:00:00Z`)) / 86_400_000);
+}
+
+export function aguardandoRelatorio(data: string | undefined, agora: number = Date.now()): boolean {
+  const d = idadeEmDias(data, agora);
+  return d !== null && (d <= 0 || (d === 1 && horaBrasilia(agora) < HORA_DO_ROBO_DOS_CRIADORES));
+}
+
+// O robô ainda vai tentar este pedido (de novo)? Hoje de manhã ele ainda alcança quem tem até 3 dias; depois das 6h só quem tem até 2.
+export function roboAindaTenta(data: string | undefined, agora: number = Date.now()): boolean {
+  const d = idadeEmDias(data, agora);
+  return d !== null && (d <= 2 || (d === 3 && horaBrasilia(agora) < HORA_DO_ROBO_DOS_CRIADORES));
+}
+
+const DICA_CERTO = "Criador identificado.";
+const DICA_PROVAVEL = "Provável: mais de um criador vendeu nesse dia e a TikTok não diz qual fechou este pedido.";
+const DICA_AGUARDANDO = "Aguardando: a TikTok só fecha os relatórios de vídeos e LIVEs no dia seguinte. O app identifica o criador sozinho de manhã (por volta das 6h).";
+const DICA_SEM_RECENTE = "Sem @ por enquanto: os números da TikTok ainda não fecham com certeza e o app não chuta. Ele tenta de novo sozinho de manhã, até 3 dias depois da venda. Para tentar agora, use “Reprocessar todos sem @” no painel acima da lista.";
+const DICA_SEM = "Sem @: a TikTok não manda o criador no pedido e os relatórios não fecharam com certeza, então o app não chuta (e já passou do prazo da tentativa automática). Use “Reprocessar todos sem @” no painel acima da lista.";
 
 // O que a lista de pedidos mostra de uma venda: de onde veio (LIVE, vídeo, vitrine ou só "Afiliado", quando a TikTok não diz) e quem é o
-// criador. Venda da TikTok com comissão de afiliado e nenhum @ gravado aparece como "sem @", para ninguém achar que o dado sumiu.
-export function situacaoAfiliado(v: VendaAfiliado): SituacaoAfiliado {
+// criador. Venda da TikTok com comissão de afiliado e nenhum @ gravado aparece como "aguardando" (o robô da madrugada ainda não passou nela)
+// ou "sem @" (os relatórios não fecharam), para ninguém achar que o dado sumiu.
+export function situacaoAfiliado(v: VendaAfiliado, agora: number = Date.now()): SituacaoAfiliado {
   const c = lerCriador(v.criador);
   const amostra = v.origem === "amostra";
   const comAfiliado = v.afiliado > 0 || !!c || v.origem === "live" || v.origem === "video" || v.origem === "vitrine" || v.origem === "afiliado";
@@ -63,11 +100,15 @@ export function situacaoAfiliado(v: VendaAfiliado): SituacaoAfiliado {
   if (c) {
     const mais = c.candidatos.length > 1 ? ` +${c.candidatos.length - 1}` : "";
     return c.provavel
-      ? { tom, origem, criador: `provável @${c.principal}${mais}`, criadorTipo: "provavel", criadorCompleto: rotuloCriador(v.criador) }
-      : { tom, origem, criador: `@${c.principal}`, criadorTipo: "certo", criadorCompleto: `@${c.principal}` };
+      ? { tom, origem, criador: `provável @${c.principal}${mais}`, criadorTipo: "provavel", criadorCompleto: rotuloCriador(v.criador), dica: DICA_PROVAVEL }
+      : { tom, origem, criador: `@${c.principal}`, criadorTipo: "certo", criadorCompleto: `@${c.principal}`, dica: DICA_CERTO };
   }
   const semArroba = v.mp === "tiktok_shop" && comAfiliado && !amostra && v.origem !== "anuncio";
-  return { tom, origem, criador: semArroba ? "sem @" : "", criadorTipo: semArroba ? "sem" : "", criadorCompleto: semArroba ? "não identificado" : "" };
+  if (!semArroba) return { tom, origem, criador: "", criadorTipo: "", criadorCompleto: "", dica: "" };
+  if (aguardandoRelatorio(v.data, agora)) {
+    return { tom, origem, criador: "aguardando", criadorTipo: "aguardando", criadorCompleto: "aguardando (identifica de manhã)", dica: DICA_AGUARDANDO };
+  }
+  return { tom, origem, criador: "sem @", criadorTipo: "sem", criadorCompleto: "não identificado", dica: roboAindaTenta(v.data, agora) ? DICA_SEM_RECENTE : DICA_SEM };
 }
 
 // Origem de um pedido com vários itens: a mais específica (LIVE, vídeo, vitrine) vale mais que o "Afiliado" genérico

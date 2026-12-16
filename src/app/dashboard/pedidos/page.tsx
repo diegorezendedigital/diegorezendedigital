@@ -76,15 +76,15 @@ const NOME_COLUNA: Record<ColOrdem, string> = {
 const sentido = (o: Ordem) =>
   o.col === "data" ? (o.dir === "desc" ? "mais recentes primeiro" : "mais antigos primeiro") : COLUNAS_TEXTO.has(o.col) ? (o.dir === "asc" ? "A → Z" : "Z → A") : o.dir === "desc" ? "maior para o menor" : "menor para o maior";
 // Filtro de origem: "afiliado" pega tudo que teve comissão de afiliado ou criador identificado; "sem_arroba" pega as vendas de afiliado
-// da TikTok em que o @ do criador não está confirmado (nenhum @ ou só palpite)
-const passaOrigem = (l: { mp: string; origem: string; afiliado: number; criador: string }, f: string) =>
+// da TikTok em que o @ do criador não está confirmado (nenhum @, aguardando a TikTok fechar o dia, ou só palpite)
+const passaOrigem = (l: { mp: string; origem: string; afiliado: number; criador: string; data?: string }, f: string) =>
   f === "todas" ||
   (f === "loja"
     ? l.afiliado <= 0 && !l.criador && !l.origem
     : f === "afiliado"
       ? l.afiliado > 0 || !!l.criador
       : f === "sem_arroba"
-        ? ["sem", "provavel"].includes(situacaoAfiliado(l).criadorTipo)
+        ? ["sem", "aguardando", "provavel"].includes(situacaoAfiliado(l).criadorTipo)
         : l.origem === f);
 const soma = (l: Linha[], k: Chave) => l.reduce((a, x) => a + x[k], 0);
 
@@ -992,7 +992,7 @@ export default function PedidosPage() {
             <option value="todas">Todas</option>
             <option value="loja">Loja normal (sem afiliado)</option>
             <option value="afiliado">Com afiliado / criador</option>
-            <option value="sem_arroba">Afiliado sem @ (ou só palpite)</option>
+            <option value="sem_arroba">Afiliado sem @ (aguardando ou palpite)</option>
             <option value="live">LIVE</option>
             <option value="video">Vídeo</option>
             <option value="anuncio">Anúncio</option>
@@ -1315,7 +1315,7 @@ export default function PedidosPage() {
                                       ["Origem", situacaoAfiliado(l).origem || "não informada"],
                                       ["Criador", situacaoAfiliado(l).criadorCompleto || "não identificado"],
                                     ]}
-                                    nota={`Parte da comissão total que foi paga ao afiliado/criador. Já está dentro do que o marketplace cobrou (Repasse e Sobrou não mudam).${l.mp === "tiktok_shop" && !l.criador ? " A TikTok não informa o criador no pedido: use “Reprocessar todos sem @”, no painel acima da lista." : ""}${lerCriador(l.criador)?.provavel ? " “Provável”: mais de um criador vendeu nesse dia e a TikTok não diz qual fechou este pedido." : ""}`}
+                                    nota={`Parte da comissão total que foi paga ao afiliado/criador. Já está dentro do que o marketplace cobrou (Repasse e Sobrou não mudam).${situacaoAfiliado(l).criadorTipo === "certo" || !situacaoAfiliado(l).dica ? "" : ` ${situacaoAfiliado(l).dica}`}`}
                                   >
                                     {l.afiliado > 0 ? brl(l.afiliado) : "—"}
                                     {l.afiliado > 0 && <Pc v={f(l.afiliado)} />}

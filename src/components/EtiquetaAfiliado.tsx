@@ -1,7 +1,8 @@
 import { situacaoAfiliado } from "@/lib/criador";
 
 // Etiqueta de uma venda de afiliado na lista de Pedidos: de onde veio (LIVE, Vídeo, Vitrine ou só "Afiliado") e o @ do criador.
-// Quando a TikTok ainda não disse quem foi, mostra "sem @" em vez de deixar em branco.
+// Quando o criador ainda não foi descoberto, mostra "aguardando" (pedido de hoje: a TikTok só fecha os relatórios no dia seguinte) ou
+// "sem @" (o prazo passou e os números da TikTok não fecham), em vez de deixar em branco.
 
 const COR: Record<string, string> = {
   live: "bg-rose-100 text-rose-700",
@@ -14,7 +15,7 @@ const COR: Record<string, string> = {
 };
 
 type Props = {
-  venda: { mp?: string; origem: string; afiliado: number; criador: string };
+  venda: { mp?: string; origem: string; afiliado: number; criador: string; data?: string };
   parte?: "tudo" | "origem" | "criador"; // só a etiqueta da origem, só o @ ou os dois
   className?: string;
 };
@@ -34,8 +35,8 @@ export default function EtiquetaAfiliado({ venda, parte = "tudo", className = ""
       )}
       {mostraCriador && (
         <span
-          className={`min-w-0 truncate ${s.criadorTipo === "certo" ? "font-semibold text-slate-700" : "font-medium text-amber-700"}`}
-          title={s.criadorTipo === "certo" ? "Criador identificado" : s.criadorTipo === "provavel" ? "Provável: mais de um criador vendeu nesse dia e a TikTok não diz qual fechou este pedido" : "A TikTok não disse quem foi o criador deste pedido"}
+          className={`min-w-0 truncate ${s.criadorTipo === "certo" ? "font-semibold text-slate-700" : s.criadorTipo === "aguardando" ? "font-medium text-slate-500" : "font-medium text-amber-700"}`}
+          title={s.dica}
         >
           {s.criador}
         </span>
