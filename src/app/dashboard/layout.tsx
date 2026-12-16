@@ -24,6 +24,7 @@ const menus: Menu[] = [
   { label: "Pedidos", href: "/dashboard/pedidos" },
   { label: "Perguntas", href: "/dashboard/perguntas" },
   { label: "Afiliados", href: "/dashboard/afiliados-tiktok" },
+  { label: "ADS", href: "/dashboard/ads-tiktok" },
   { label: "Devoluções", href: "/dashboard/devolucoes" },
   {
     label: "Nota Fiscal",
@@ -219,7 +220,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           <nav className="hidden min-w-0 flex-1 items-center gap-0.5 py-0 lg:flex">
             {todos.map((m) => {
               const on = ativo(m);
-              const base = `flex items-center gap-1 whitespace-nowrap rounded-full px-3 py-2 text-sm ${
+              const base = `flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-2 text-sm ${
                 on ? "bg-brand font-semibold text-white" : "font-medium text-slate-500 hover:bg-slate-100 hover:text-slate-900"
               }`;
               if (!m.filhos) {
