@@ -140,7 +140,8 @@ async function listar(ctx: Ctx, dia: string, tipo: "video" | "live"): Promise<{ 
   // LIVE exige o tipo de conta (não aceita "todas"); vídeo aceita sem filtro
   const variantes: Consulta[] = video
     ? [{ ...w, ...ordem, account_type: "AFFILIATE_ACCOUNTS" }, { ...w, account_type: "AFFILIATE_ACCOUNTS" }, { ...w, ...ordem }, { ...w }]
-    : [{ ...w, ...ordem, account_type: "AFFILIATE_ACCOUNTS" }, { ...w, account_type: "AFFILIATE_ACCOUNTS" }, { ...w, ...ordem, account_type: "AFFILIATE" }];
+    : // A LIVE (202609) não aceita ordenar por gmv (erro 28001022 em 15/12/2026): a lista sem ordem vem primeiro, para não gastar uma chamada à toa
+      [{ ...w, account_type: "AFFILIATE_ACCOUNTS" }, { ...w, ...ordem, account_type: "AFFILIATE_ACCOUNTS" }, { ...w, ...ordem, account_type: "AFFILIATE" }];
   const chave = video ? "videos" : "lives";
   const entradas: Entrada[] = [];
   let disponivelAte = "";
@@ -382,16 +383,46 @@ async function porRelatorios(ctx: Ctx, ac: Acesso, dia: string, ids: string[], r
 
   const doDia = await diaAnalytics(ctx, dia);
   resp.disponivelAte = doDia.disponivelAte;
-  // Relatório ainda não atualizado até este dia
-  if (doDia.disponivelAte && doDia.disponivelAte < dia) {
-    return { resultados: dados.map((d) => nenhuma(d, `A TikTok só atualizou os relatórios de vídeos e LIVEs até ${dataBR(doDia.disponivelAte)}. Tente de novo depois.`)), lido: false };
+  const comVenda = doDia.entradas.filter((e) => teveVenda(e) && !ehContaPropria(e));
+  // A TikTok escreve "dados até <dia anterior>" nos relatórios, mas em geral já traz as vendas do dia: em 15/12/2026 o relatório de LIVEs dizia
+  // "até 14/12" e já listava a LIVE das 18h do dia 15 com as vendas certas. Esperar pelo aviso deixava o dia inteiro sem @ (e o robô da
+  // madrugada tentava e desistia). Só espera quando o relatório está atrasado E não trouxe nenhuma venda do dia.
+  const atrasado = !!doDia.disponivelAte && doDia.disponivelAte < dia;
+  if (atrasado && !comVenda.length) {
+    return { resultados: dados.map((d) => nenhuma(d, `A TikTok só atualizou os relatórios de vídeos e LIVEs até ${dataBR(doDia.disponivelAte)} e ainda não trouxe vendas de ${dataBR(dia)}. Tente de novo depois.`)), lido: false };
   }
   // Um dos relatórios não veio por inteiro (erro, tempo ou lista cortada): sem ele não dá para saber se a venda foi de uma LIVE ou de
   // um vídeo, e o app acabaria apontando o criador errado. Melhor deixar sem @ e tentar de novo.
   if (!doDia.completo) {
     return { resultados: dados.map((d) => nenhuma(d, `A TikTok não entregou por inteiro o relatório de ${doDia.motivoIncompleto}. Sem ele o app não arrisca o criador. Tente de novo.`)), lido: false };
   }
-  return { resultados: atribuir(dados, doDia.entradas), lido: doDia.entradas.length > 0 };
+
+  // Conferência para o relatório: o pedido só informa a sala da LIVE quando a venda veio de uma LIVE?
+  const comSala = dados.filter((d) => d.salaLive);
+  const lives = comVenda.filter((e) => e.tipo === "live");
+  ctx.relato.push(
+    `Conferência das LIVEs: ${comSala.length} de ${dados.length} pedidos informam a sala da LIVE (${comSala.filter((d) => lives.some((e) => e.id === d.salaLive)).length} com a LIVE no relatório); os relatórios de LIVEs somam ${lives.reduce((t, e) => t + e.pedidos, 0)} pedido(s) e ${lives.reduce((t, e) => t + e.itens, 0)} un.`
+  );
+  const resultados = atribuir(dados, doDia.entradas);
+  if (!atrasado) return { resultados, lido: doDia.entradas.length > 0 };
+
+  // Relatório atrasado ("dados até" antes do dia): vale o que já chegou, mas
+  //  - nada que já estava gravado é apagado (lido: false), porque o relatório pode estar incompleto;
+  //  - se os relatórios não cobrem todos os pedidos do dia (o criador de algum pedido pode ainda não ter aparecido), o que não tem prova
+  //    direta (sala da LIVE ou @ confirmado) fica só como "provável". As próximas rodadas refazem os prováveis e confirmam quando a TikTok fechar o dia.
+  const pedidosRel = comVenda.reduce((t, e) => t + e.pedidos, 0);
+  const itensRel = comVenda.reduce((t, e) => t + e.itens, 0);
+  const cobre = pedidosRel >= dados.reduce((t, d) => t + Math.max(1, d.skus), 0) && itensRel >= dados.reduce((t, d) => t + Math.max(1, d.itens), 0);
+  ctx.relato.push(
+    cobre
+      ? `Os relatórios dizem "dados até ${dataBR(doDia.disponivelAte)}", mas já trazem ${pedidosRel} pedido(s) e ${itensRel} un. de criadores em ${dataBR(dia)}, o bastante para os ${dados.length} pedidos de afiliado: usei o que já chegou.`
+      : `Os relatórios dizem "dados até ${dataBR(doDia.disponivelAte)}" e trazem só ${pedidosRel} pedido(s) e ${itensRel} un. de criadores em ${dataBR(dia)} para ${dados.length} pedidos de afiliado: o que não tem prova direta fica como provável até a TikTok fechar o dia.`
+  );
+  const aviso = ` Os relatórios da TikTok ainda dizem "dados até ${dataBR(doDia.disponivelAte)}" e não cobrem todos os pedidos do dia; confirmo na próxima rodada.`;
+  return {
+    resultados: resultados.map((r) => (cobre || r.direto || r.certeza !== "certa" ? r : { ...r, certeza: "provavel" as const, motivo: r.motivo + aviso })),
+    lido: false,
+  };
 }
 
 // ---------- Rodada de um dia: lê as vendas de afiliado do dia, descobre o criador e grava ----------
@@ -484,10 +515,16 @@ export async function identificarCriadoresDoDia(
 
   // Grava só o que a rodada tinha de resolver
   const porId = new Map(resultados.map((r) => [r.pedido, r]));
+  const atrasado = !!resp.disponivelAte && resp.disponivelAte < dia; // relatórios de vídeos/LIVEs ainda "até" um dia antes deste
   for (const id of Array.from(alvo)) {
     const r = porId.get(id);
     if (!r) continue;
     const atual = porPedido.get(id)!;
+    // Com o relatório atrasado (pode estar incompleto), um @ certo que já estava gravado não é trocado nem rebaixado, nem ao refazer
+    if (atrasado && atual.handle && !lerCriador(atual.handle)?.provavel) {
+      resp.analisados--;
+      continue;
+    }
     let gravado = "";
     let apagou = false;
     if (r.certeza !== "nenhuma" && r.criadores.length) {

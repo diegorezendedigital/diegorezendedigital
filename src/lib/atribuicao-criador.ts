@@ -40,7 +40,9 @@ export type PedidoAfiliado = {
 
 export type Certeza = "certa" | "provavel" | "nenhuma";
 export type Fonte = "video" | "live" | "vitrine" | "";
-export type Resultado = { pedido: string; certeza: Certeza; criadores: string[]; fonte: Fonte; motivo: string; oficial?: boolean }; // oficial: o @ veio da própria TikTok (lista oficial), não de um cruzamento
+// oficial: o @ veio da própria TikTok (lista oficial), não de um cruzamento
+// direto: a ligação não depende de a TikTok ter fechado o dia (sala da LIVE no pedido, ou criador já confirmado)
+export type Resultado = { pedido: string; certeza: Certeza; criadores: string[]; fonte: Fonte; motivo: string; oficial?: boolean; direto?: boolean };
 
 // ---------- Leitura tolerante das respostas da TikTok (o nome dos campos muda entre versões) ----------
 
@@ -59,7 +61,11 @@ export function epoch(v: unknown): number {
   if (v === undefined || v === null || v === "") return 0;
   const num = Number(v);
   if (Number.isFinite(num) && num > 0) return num > 1e12 ? Math.floor(num / 1000) : Math.floor(num);
-  const t = Date.parse(String(v));
+  // Os relatórios da TikTok trazem a data/hora sem fuso ("2026-12-15 18:51:14") no horário de Brasília (o código da sala da LIVE confere:
+  // a sala nasceu 25 s antes dessa hora, em Brasília). Sem isto, o servidor (UTC) lia 3 horas a menos e a janela de horário da LIVE ficava errada.
+  const texto = String(v).trim();
+  const semFuso = /^\d{4}-\d{2}-\d{2}(?:[ T]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?)?$/.test(texto);
+  const t = Date.parse(semFuso ? `${texto.slice(0, 10)}T${texto.length > 10 ? texto.slice(11) : "00:00:00"}-03:00` : texto);
   return Number.isFinite(t) ? Math.floor(t / 1000) : 0;
 }
 
@@ -432,7 +438,7 @@ export function atribuir(pedidosEntrada: PedidoAfiliado[], todas: Entrada[]): Re
     if (!p.salaLive) continue;
     const i = entradas.findIndex((e) => e.tipo === "live" && e.id === p.salaLive && e.criador);
     if (i < 0) continue;
-    saida.set(p.id, { pedido: p.id, certeza: "certa", criadores: [entradas[i].criador], fonte: "live", motivo: "O pedido informa a sala da LIVE e a TikTok diz quem transmitiu." });
+    saida.set(p.id, { pedido: p.id, certeza: "certa", criadores: [entradas[i].criador], fonte: "live", motivo: "O pedido informa a sala da LIVE e a TikTok diz quem transmitiu.", direto: true });
     const s = ests[i];
     if (s.I !== null) s.I = Math.max(0, s.I - p.itens);
     if (s.P !== null) s.P = Math.max(0, s.P - p.skus);
@@ -443,7 +449,7 @@ export function atribuir(pedidosEntrada: PedidoAfiliado[], todas: Entrada[]): Re
   }
   // Venda de vitrine já confirmada não faz parte de nenhum vídeo/LIVE do relatório: fica fora da conta
   for (const p of pedidos) {
-    if (!saida.has(p.id) && p.fixo?.tipo === "vitrine") saida.set(p.id, { pedido: p.id, certeza: "certa", criadores: [p.fixo.criador], fonte: "vitrine", motivo: "O criador já foi confirmado (vitrine)." });
+    if (!saida.has(p.id) && p.fixo?.tipo === "vitrine") saida.set(p.id, { pedido: p.id, certeza: "certa", criadores: [p.fixo.criador], fonte: "vitrine", motivo: "O criador já foi confirmado (vitrine).", direto: true });
   }
   // Criador já confirmado pela TikTok (lista oficial ou arquivo do Seller Center): o pedido é dele. Se só um vídeo/LIVE desse criador pode ter
   // vendido o pedido, gasta uma parte dele (como na sala da LIVE) e o pedido sai da conta, para os outros pedidos não disputarem o que já foi
@@ -459,7 +465,7 @@ export function atribuir(pedidosEntrada: PedidoAfiliado[], todas: Entrada[]): Re
       cand.push(i);
     });
     if (cand.length > 1) continue;
-    saida.set(p.id, { pedido: p.id, certeza: "certa", criadores: [p.fixo.criador], fonte: p.fixo.tipo, motivo: "O criador deste pedido já foi confirmado pela TikTok." });
+    saida.set(p.id, { pedido: p.id, certeza: "certa", criadores: [p.fixo.criador], fonte: p.fixo.tipo, motivo: "O criador deste pedido já foi confirmado pela TikTok.", direto: true });
     if (cand.length === 1) {
       const s = ests[cand[0]];
       if (s.I !== null) s.I = Math.max(0, s.I - p.itens);
