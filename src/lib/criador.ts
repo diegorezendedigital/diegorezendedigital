@@ -1,32 +1,40 @@
 // Criador (@) de uma venda de afiliado, como fica guardado em sales.affiliate_handle (texto):
-//   "@fulano"              identificado com certeza
+//   "=@fulano"             CONFIRMADO: veio da própria TikTok (lista oficial de afiliados ou arquivo "Pedidos de afiliados" do Seller Center).
+//                          O cruzamento automático nunca troca nem apaga um @ confirmado.
+//   "@fulano"              identificado com certeza pelo cruzamento dos relatórios
 //   "~@fulano"             provável (um só candidato)
 //   "~@fulano|@outro"      provável: candidatos, o mais provável primeiro
 // Sem nova coluna no banco: quem lê usa lerCriador(); quem grava usa textoCriador().
 
-export type CriadorVenda = { principal: string; provavel: boolean; candidatos: string[] };
+export type CriadorVenda = { principal: string; provavel: boolean; confirmado: boolean; candidatos: string[] };
 
-const limpa = (h: string) => h.trim().replace(/^[~@\s]+/, "");
+const limpa = (h: string) => h.trim().replace(/^[~=@\s]+/, "");
 
 export function lerCriador(bruto: unknown): CriadorVenda | null {
   const t = String(bruto ?? "").trim();
   if (!t) return null;
   const provavel = t.startsWith("~");
+  const confirmado = t.startsWith("=");
   const candidatos = t
-    .replace(/^~/, "")
+    .replace(/^[~=]/, "")
     .split("|")
     .map(limpa)
     .filter(Boolean);
-  return candidatos.length ? { principal: candidatos[0], provavel, candidatos } : null;
+  return candidatos.length ? { principal: candidatos[0], provavel, confirmado: confirmado && !provavel, candidatos } : null;
 }
 
-export function textoCriador(handles: string[], certo: boolean): string {
+// confirmado = o @ veio da TikTok (não de um cruzamento); só vale com um único criador
+export function textoCriador(handles: string[], certo: boolean, confirmado = false): string {
   const lista = Array.from(new Set(handles.map(limpa).filter(Boolean)))
     .slice(0, 6)
     .map((h) => `@${h}`);
   if (!lista.length) return "";
-  return certo && lista.length === 1 ? lista[0] : `~${lista.join("|")}`;
+  if (certo && lista.length === 1) return confirmado ? `=${lista[0]}` : lista[0];
+  return `~${lista.join("|")}`;
 }
+
+// O @ gravado veio da TikTok (lista oficial ou arquivo do Seller Center)? Esse não se mexe.
+export const criadorConfirmado = (bruto: unknown): boolean => !!lerCriador(bruto)?.confirmado;
 
 export const arroba = (h: string) => `@${limpa(h)}`;
 
@@ -83,10 +91,11 @@ export function roboAindaTenta(data: string | undefined, agora: number = Date.no
 }
 
 const DICA_CERTO = "Criador identificado.";
-const DICA_PROVAVEL = "Provável: mais de um criador vendeu nesse dia e a TikTok não diz qual fechou este pedido.";
+const DICA_CONFIRMADO = "Criador confirmado pela própria TikTok (lista oficial ou arquivo do Seller Center).";
+const DICA_PROVAVEL = "Provável: mais de um criador vendeu nesse dia e a TikTok não diz qual fechou este pedido. Para o @ exato, importe o arquivo de pedidos de afiliados do Seller Center (painel acima da lista).";
 const DICA_AGUARDANDO = "Aguardando: a TikTok só fecha os relatórios de vídeos e LIVEs no dia seguinte. O app identifica o criador sozinho de manhã (por volta das 6h).";
-const DICA_SEM_RECENTE = "Sem @ por enquanto: os números da TikTok ainda não fecham com certeza e o app não chuta. Ele tenta de novo sozinho de manhã, até 3 dias depois da venda. Para tentar agora, use “Reprocessar todos sem @” no painel acima da lista.";
-const DICA_SEM = "Sem @: a TikTok não manda o criador no pedido e os relatórios não fecharam com certeza, então o app não chuta (e já passou do prazo da tentativa automática). Use “Reprocessar todos sem @” no painel acima da lista.";
+const DICA_SEM_RECENTE = "Sem @ por enquanto: os números da TikTok ainda não fecham com certeza e o app não chuta. Ele tenta de novo sozinho de manhã, até 3 dias depois da venda. Para tentar agora, use “Reprocessar todos sem @” no painel acima da lista; para o @ exato, importe o arquivo do Seller Center.";
+const DICA_SEM = "Sem @: a TikTok não manda o criador no pedido e os relatórios não fecharam com certeza, então o app não chuta (e já passou do prazo da tentativa automática). Use “Reprocessar todos sem @” no painel acima da lista, ou importe o arquivo de pedidos de afiliados do Seller Center para o @ exato.";
 
 // O que a lista de pedidos mostra de uma venda: de onde veio (LIVE, vídeo, vitrine ou só "Afiliado", quando a TikTok não diz) e quem é o
 // criador. Venda da TikTok com comissão de afiliado e nenhum @ gravado aparece como "aguardando" (o robô da madrugada ainda não passou nela)
@@ -101,7 +110,7 @@ export function situacaoAfiliado(v: VendaAfiliado, agora: number = Date.now()): 
     const mais = c.candidatos.length > 1 ? ` +${c.candidatos.length - 1}` : "";
     return c.provavel
       ? { tom, origem, criador: `provável @${c.principal}${mais}`, criadorTipo: "provavel", criadorCompleto: rotuloCriador(v.criador), dica: DICA_PROVAVEL }
-      : { tom, origem, criador: `@${c.principal}`, criadorTipo: "certo", criadorCompleto: `@${c.principal}`, dica: DICA_CERTO };
+      : { tom, origem, criador: `@${c.principal}`, criadorTipo: "certo", criadorCompleto: `@${c.principal}`, dica: c.confirmado ? DICA_CONFIRMADO : DICA_CERTO };
   }
   const semArroba = v.mp === "tiktok_shop" && comAfiliado && !amostra && v.origem !== "anuncio";
   if (!semArroba) return { tom, origem, criador: "", criadorTipo: "", criadorCompleto: "", dica: "" };

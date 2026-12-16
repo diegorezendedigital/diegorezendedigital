@@ -4,6 +4,7 @@ import { calcularLucro } from "@/lib/pricing";
 import { CANAIS, faixaDoPreco } from "@/lib/taxas-publicas";
 import type { Company, Product } from "@/lib/types";
 import { IndiceSku } from "@/lib/sku";
+import { criadorConfirmado } from "@/lib/criador";
 
 // Importação (somente leitura) dos pedidos da TikTok Shop como vendas, no mesmo molde da Shopee:
 // uma linha por produto do pedido; custo do produto do armazém ligado ao anúncio (na data da venda);
@@ -38,7 +39,7 @@ export type PedidoTT = {
   update_time?: number;
   is_sample_order?: boolean;
   line_items?: ItemTT[];
-  payment?: { shipping_fee?: string };
+  payment?: { shipping_fee?: string; total_amount?: string };
   recipient_address?: EnderecoTT;
 };
 export type Financeiro = { taxas: number; frete: number; real: boolean; afiliado?: number };
@@ -466,8 +467,10 @@ export async function importarPedidosTT(admin: Admin, storeId: string, shopId: s
         const e = jaMap.get(v.external_id);
         const vv = v as { affiliate_handle?: string | null; sale_origin?: string | null };
         if (!e) continue;
-        if (!vv.affiliate_handle && e.affiliate_handle) vv.affiliate_handle = e.affiliate_handle;
-        if (e.sale_origin && e.sale_origin !== "afiliado" && e.sale_origin !== "amostra" && (!vv.sale_origin || vv.sale_origin === "afiliado")) vv.sale_origin = e.sale_origin;
+        // @ confirmado pela TikTok (lista oficial ou arquivo do Seller Center) e a origem dele valem mais que qualquer coisa que a importação deduza
+        const confirmado = criadorConfirmado(e.affiliate_handle);
+        if (e.affiliate_handle && (!vv.affiliate_handle || confirmado)) vv.affiliate_handle = e.affiliate_handle;
+        if (e.sale_origin && e.sale_origin !== "afiliado" && e.sale_origin !== "amostra" && (!vv.sale_origin || vv.sale_origin === "afiliado" || confirmado)) vv.sale_origin = e.sale_origin;
       }
     }
     const novas = vendas.filter((v) => {

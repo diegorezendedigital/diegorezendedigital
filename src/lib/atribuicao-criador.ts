@@ -31,13 +31,16 @@ export type PedidoAfiliado = {
   skus: number; // SKUs diferentes
   valorVendedor: number; // preço original − desconto do vendedor
   valorComprador: number; // preço pago pelo comprador pelos produtos
+  frete?: number; // frete que o comprador pagou (a TikTok pode somar no valor do relatório)
+  pago?: number; // total que o comprador pagou no pedido (produtos, frete e impostos, menos descontos), quando a TikTok informa
   produtos: string[]; // product_id da TikTok
   salaLive: string; // sala da LIVE, quando o pedido informa
+  fixo?: { criador: string; tipo: Fonte }; // criador já confirmado (lista oficial ou arquivo do Seller Center): vale como dado e só pode ser de um vídeo/LIVE dele
 };
 
 export type Certeza = "certa" | "provavel" | "nenhuma";
 export type Fonte = "video" | "live" | "vitrine" | "";
-export type Resultado = { pedido: string; certeza: Certeza; criadores: string[]; fonte: Fonte; motivo: string };
+export type Resultado = { pedido: string; certeza: Certeza; criadores: string[]; fonte: Fonte; motivo: string; oficial?: boolean }; // oficial: o @ veio da própria TikTok (lista oficial), não de um cruzamento
 
 // ---------- Leitura tolerante das respostas da TikTok (o nome dos campos muda entre versões) ----------
 
@@ -114,89 +117,297 @@ export const ehContaPropria = (e: Entrada) => /^(OFFICIAL|MARKETING|SELF|OWN|SEL
 export const teveVenda = (e: Entrada) => e.pedidos > 0 || e.itens > 0 || e.gmv > 0;
 
 // ---------- Cruzamento ----------
+//
+// Como a conta é feita:
+//  1. Pedidos iguais (mesmos itens, valores, produtos e horário) viram uma "classe". A conta é feita com classes, não com pedidos
+//     soltos: 20 pedidos de R$ 59,90 não viram 20! combinações.
+//  2. Para cada vídeo/LIVE do relatório, procura "pacotes": conjuntos de pedidos do dia cuja soma de unidades, de SKUs e de valor bate com
+//     o que a TikTok diz que ele vendeu. Níveis de evidência: 4 = quantidade e valor batem ao centavo; 3 = quantidade bate e o valor
+//     quase; 2 = só a quantidade (a TikTok não informou o valor, ou o valor do dia não bate com nenhum vídeo/LIVE); 1 = faltam poucas
+//     unidades (a TikTok conta o pedido cancelado depois; o app não tem esse pedido na lista). LIVE só fica com pedido feito durante ela
+//     ou logo depois.
+//  3. Escolhe um pacote (ou nenhum) para cada vídeo/LIVE, de modo a explicar o maior número de pedidos com a evidência mais forte. Pedido
+//     que sobra (venda de vitrine ou link, criador que a TikTok não listou) fica sem @ e NÃO derruba o resto do dia.
+//  4. Vale o que aparece em TODAS as melhores combinações, e "certa" só quando nenhum outro criador poderia ter fechado o pedido:
+//     o mesmo criador em todas as combinações e nenhum outro com pacote que use esse pedido; senão "provável", com os candidatos; sem
+//     encaixe = sem @.
+// A conta é dividida em grupos independentes (vídeos/LIVEs que disputam os mesmos pedidos) e tem limites de passos: se um grupo ficar
+// grande demais, os pedidos dele ficam sem @ em vez de arriscar um criador errado.
 
-const tolerancia = (g: number) => Math.max(0.5, g * 0.02);
-const LIMITE_NOS = 300_000;
+const tolerancia = (g: number) => Math.max(0.5, g * 0.02); // "quase": 2%
+const toleranciaExata = (ordens: number) => 0.03 + 0.01 * ordens; // "ao centavo" (a soma de vários pedidos arredonda cada um)
+const MAX_PACOTES = 300; // mais pacotes que isso: o vídeo/LIVE é ambíguo demais para apontar pedidos
+const LIMITE_ESTADOS = 200_000; // estados da conta de cada grupo
+const LIMITE_SOLUCOES = 3_000; // melhores combinações que se examinam por grupo
+const ANTES_LIVE = 10 * 60; // pedido feito até 10 min antes do início ainda pode ser da LIVE
+const DEPOIS_LIVE = 90 * 60; // e até 1h30 depois do fim
+const PESO = [0, 1, 1_000, 1_000_000, 1_000_000_000]; // peso de cada pedido explicado, por nível de evidência
+const NV = 5; // formas de somar o valor de um pedido (a TikTok pode contar o valor de jeitos diferentes)
+// Ajustes da conta (os testes mexem aqui para medir o que cada regra rende)
+export const ajustes = { nivelMinimo: 1, contestarNaoExplicadas: true, limiteNos: 80_000 };
 
-type Enumeracao = { melhores: number[][]; melhorPontos: number; total: number; viavel: Map<number, number>[]; cortado: boolean };
+type Classe = {
+  ids: string[];
+  n: number;
+  itens: number;
+  skus: number;
+  v: number[]; // valor do pedido de cada forma: comprador, vendedor, comprador+frete, vendedor+frete, total pago (NaN quando não informado)
+  produtos: string[];
+  sala: string;
+  fixo: { criador: string; tipo: Fonte } | null;
+  janela: boolean[]; // por vídeo/LIVE: o horário do pedido cabe na janela dele (sempre true para vídeo)
+};
 
-function enumerar(pedidos: PedidoAfiliado[], entradas: Entrada[], compat: boolean[][]): Enumeracao {
-  const m = pedidos.length;
-  const k = entradas.length;
-  const atrib = new Array<number>(m).fill(-1);
-  const itens = new Array<number>(k).fill(0);
-  const skus = new Array<number>(k).fill(0);
-  const vV = new Array<number>(k).fill(0);
-  const vC = new Array<number>(k).fill(0);
-  const viavel: Map<number, number>[] = pedidos.map(() => new Map());
-  let melhorPontos = -Infinity;
-  let melhores: number[][] = [];
-  let total = 0;
-  let nos = 0;
-  let cortado = false;
+type Pacote = {
+  q: [number, number][]; // [classe, unidades]
+  ordens: number;
+  nivel: 1 | 2 | 3 | 4;
+  forte: boolean; // quantidade e valor batem ao centavo e nenhum produto foi ignorado
+  peso: number;
+};
 
-  const pontuar = () => {
-    let s = 0;
-    for (let e = 0; e < k; e++) {
-      if (itens[e] === 0) continue;
-      const en = entradas[e];
-      if (en.itens > 0 && itens[e] === en.itens) s += 2;
-      if (en.pedidos > 0 && skus[e] === en.pedidos) s += 1;
-      if (en.gmv > 0 && (Math.abs(vC[e] - en.gmv) <= tolerancia(en.gmv) || Math.abs(vV[e] - en.gmv) <= tolerancia(en.gmv))) s += 3;
+type Estado = { e: Entrada; I: number | null; P: number | null; g: number[] | null; pacotes: Pacote[]; motivo: string };
+
+const valoresDe = (p: PedidoAfiliado): number[] => {
+  const f = p.frete ?? 0;
+  const pago = p.pago ?? 0;
+  return [p.valorComprador, p.valorVendedor, p.valorComprador + f, p.valorVendedor + f, pago > 0 ? pago : NaN];
+};
+
+function janelaLive(e: Entrada): [number, number] | null {
+  if (e.tipo !== "live" || e.inicio <= 0) return null;
+  const fim = e.fim > e.inicio ? e.fim : e.inicio + 4 * 3600;
+  return [e.inicio - ANTES_LIVE, fim + DEPOIS_LIVE];
+}
+
+function agrupar(pedidos: PedidoAfiliado[], entradas: Entrada[]): Classe[] {
+  const janelas = entradas.map(janelaLive);
+  const mapa = new Map<string, Classe>();
+  for (const p of pedidos) {
+    const dentro = janelas.map((j) => !j || !p.criadoEm || (p.criadoEm >= j[0] && p.criadoEm <= j[1]));
+    const prods = [...p.produtos].sort();
+    const v = valoresDe(p);
+    const chave = [p.skus, p.itens, v.map((x) => (Number.isNaN(x) ? "x" : Math.round(x * 100))).join(","), prods.join(","), p.salaLive, p.fixo ? `${p.fixo.criador.toLowerCase()}/${p.fixo.tipo}` : "", dentro.map((d) => (d ? 1 : 0)).join("")].join("|");
+    let c = mapa.get(chave);
+    if (!c) {
+      c = { ids: [], n: 0, itens: p.itens, skus: p.skus, v, produtos: prods, sala: p.salaLive, fixo: p.fixo ?? null, janela: dentro };
+      mapa.set(chave, c);
     }
-    for (let j = 0; j < m; j++) {
-      const en = entradas[atrib[j]];
-      if (en.produtos && en.produtos.size && pedidos[j].produtos.some((x) => en.produtos!.has(x))) s += 1;
-      if (en.tipo === "live" && en.inicio > 0) {
-        const fim = en.fim > 0 ? en.fim : en.inicio + 4 * 3600;
-        if (pedidos[j].criadoEm >= en.inicio - 300 && pedidos[j].criadoEm <= fim + 2 * 3600) s += 1;
+    c.ids.push(p.id);
+    c.n++;
+  }
+  return Array.from(mapa.values());
+}
+
+// A classe pode ser deste vídeo/LIVE? (horário da LIVE, sala informada no pedido e produtos que o vídeo divulga)
+function serve(c: Classe, e: Entrada, i: number, ignorarProduto: boolean): boolean {
+  if (!c.janela[i]) return false;
+  if (c.sala && !(e.tipo === "live" && e.id === c.sala)) return false;
+  if (c.fixo && (e.criador.toLowerCase() !== c.fixo.criador.toLowerCase() || (c.fixo.tipo && c.fixo.tipo !== e.tipo))) return false;
+  if (!ignorarProduto && e.produtos && e.produtos.size && c.produtos.length && !c.produtos.some((x) => e.produtos!.has(x))) return false;
+  return true;
+}
+
+type Faixa = { min: number; max: number };
+
+// Todos os pacotes (conjuntos de pedidos) que fecham com o que o vídeo/LIVE vendeu. Só guarda o nível mais forte que existir.
+function montarPacotes(st: Estado, classes: Classe[], compat: number[], soltas: Set<number>, preco: Faixa): { pacotes: Pacote[]; estouro: boolean } {
+  const { I, P, g } = st;
+  if (I === null && P === null) return { pacotes: [], estouro: false };
+  const lista = compat.slice().sort((a, b) => classes[b].itens - classes[a].itens || classes[b].v[0] - classes[a].v[0]);
+  const m = lista.length;
+  const sufI = new Array<number>(m + 1).fill(0);
+  const sufS = new Array<number>(m + 1).fill(0);
+  for (let t = m - 1; t >= 0; t--) {
+    const c = classes[lista[t]];
+    sufI[t] = sufI[t + 1] + c.itens * c.n;
+    sufS[t] = sufS[t + 1] + c.skus * c.n;
+  }
+  // Pedido cancelado depois conta no relatório e não está na lista: em vídeo/LIVE grande aceita faltar um pouco
+  const folga = I !== null && P !== null && I >= 4 ? Math.min(3, Math.ceil(I * 0.12)) : 0;
+  const plausivel = (falta: number, deficit: number) => deficit >= falta * preco.min * 0.7 - 1 && deficit <= falta * preco.max * 1.3 + 1;
+  const excede = (s: number[]) => g !== null && s.every((x, v) => Number.isNaN(x) || Number.isNaN(g[v]) || x > g[v] + tolerancia(g[v]));
+
+  const brutos: { x: [number, number][]; ordens: number; solta: boolean }[][] = [[], [], [], [], []]; // por nível de evidência
+  const cheio = [false, false, false, false, false]; // nível com candidatos demais
+  const x = new Array<number>(m).fill(0);
+  let nos = 0;
+  let estouro = false;
+
+  const folha = (itens: number, skus: number, s: number[], ordens: number, solta: boolean) => {
+    if (ordens === 0) return;
+    const exato = (I === null || itens === I) && (P === null || skus === P);
+    let nivel = 0;
+    if (exato) {
+      if (g === null) nivel = 2;
+      else if (s.some((val, v) => Math.abs(val - g[v]) <= toleranciaExata(ordens))) nivel = 4;
+      else if (s.some((val, v) => Math.abs(val - g[v]) <= tolerancia(g[v]))) nivel = 3;
+      else nivel = 2;
+    } else if (folga > 0 && I !== null && itens >= I - folga && itens < I && (P === null || (skus < P && P - skus <= I - itens))) {
+      const falta = I - itens;
+      nivel = g === null || s.some((val, v) => plausivel(falta, g[v] - val)) ? 1 : 0;
+    }
+    if (nivel === 0) return;
+    if (brutos[nivel].length >= (nivel === 4 ? MAX_PACOTES : 1500)) {
+      cheio[nivel] = true;
+      return;
+    }
+    const sel: [number, number][] = [];
+    for (let t = 0; t < m; t++) if (x[t] > 0) sel.push([lista[t], x[t]]);
+    brutos[nivel].push({ x: sel, ordens, solta });
+  };
+
+  const rec = (pos: number, itens: number, skus: number, s: number[], ordens: number, solta: boolean) => {
+    if (estouro) return;
+    if (++nos > ajustes.limiteNos) {
+      estouro = true;
+      return;
+    }
+    if (I !== null && itens + sufI[pos] < I - folga) return;
+    if (I === null && P !== null && skus + sufS[pos] < P) return;
+    if (excede(s)) return;
+    // Já fechou a quantidade: qualquer pedido a mais passaria do que o vídeo/LIVE vendeu
+    if ((I !== null && itens === I && (P === null || skus === P)) || (I === null && P !== null && skus === P) || pos === m) {
+      folha(itens, skus, s, ordens, solta);
+      return;
+    }
+    const c = classes[lista[pos]];
+    for (let q = 0; q <= c.n; q++) {
+      const it = itens + q * c.itens;
+      const sk = skus + q * c.skus;
+      if (I !== null && it > I) break;
+      if (P !== null && sk > P) break;
+      x[pos] = q;
+      rec(pos + 1, it, sk, q === 0 ? s : s.map((val, v) => val + q * c.v[v]), ordens + q, solta || (q > 0 && soltas.has(lista[pos])));
+    }
+    x[pos] = 0;
+  };
+  rec(0, 0, 0, new Array<number>(NV).fill(0), 0, false);
+  if (estouro) return { pacotes: [], estouro: true };
+
+  for (const nivel of [4, 3, 2, 1] as const) {
+    if (!brutos[nivel].length && !cheio[nivel]) continue;
+    if (cheio[nivel] || brutos[nivel].length > MAX_PACOTES) return { pacotes: [], estouro: true };
+    return { pacotes: brutos[nivel].map((b) => ({ q: b.x, ordens: b.ordens, nivel, forte: nivel === 4 && !b.solta, peso: b.ordens * PESO[nivel] })), estouro: false };
+  }
+  return { pacotes: [], estouro: false };
+}
+
+type ResumoClasse = {
+  soma: Map<string, number>; // criador -> fração média (entre as melhores combinações) dos pedidos da classe que ele explica
+  fraco: number; // fração das melhores combinações em que a classe só tem evidência fraca
+  tipos: Map<string, Set<string>>; // criador -> "live" / "video"
+  exemplo: Map<string, Entrada>;
+};
+type Grupo = { ok: boolean; combinacoes: number; porClasse: Map<number, ResumoClasse> };
+
+// Conta de um grupo de vídeos/LIVEs que disputam os mesmos pedidos: acha o maior número de pedidos explicados (programação dinâmica,
+// lembrando estados repetidos: só importam as classes que as entradas seguintes ainda podem usar) e conta quantas das melhores
+// combinações passam por cada escolha. Assim se sabe, sem listar uma a uma, quem aparece em todas.
+function resolverGrupo(ents: Estado[], classes: Classe[], cls: number[]): Grupo {
+  const local = new Map<number, number>();
+  cls.forEach((c, i) => local.set(c, i));
+  const n = ents.length;
+  const pacs = ents.map((s) => s.pacotes.map((p) => ({ p, q: p.q.map(([c, u]) => [local.get(c)!, u] as [number, number]) })));
+  // Classes que ainda interessam a partir da entrada i
+  const relev: number[][] = new Array(n + 1);
+  relev[n] = [];
+  for (let i = n - 1; i >= 0; i--) {
+    const conj = new Set<number>(relev[i + 1]);
+    pacs[i].forEach(({ q }) => q.forEach(([c]) => conj.add(c)));
+    relev[i] = Array.from(conj).sort((a, b) => a - b);
+  }
+  const chave = (i: number, rem: number[]) => `${i}|${relev[i].map((c) => rem[c]).join(",")}`;
+  const memo = new Map<string, { melhor: number; qtd: number }>();
+  let estouro = false;
+
+  const cabe = (q: [number, number][], rem: number[]) => q.every(([c, u]) => rem[c] >= u);
+  const tira = (q: [number, number][], rem: number[]) => q.forEach(([c, u]) => (rem[c] -= u));
+  const devolve = (q: [number, number][], rem: number[]) => q.forEach(([c, u]) => (rem[c] += u));
+
+  // Do estado (entrada i, o que resta de cada classe) para a frente: melhor total de pedidos explicados e quantas combinações chegam nele
+  const depois = (i: number, rem: number[]): { melhor: number; qtd: number } => {
+    if (i === n) return { melhor: 1 - 1, qtd: 1 };
+    const k = chave(i, rem);
+    const m = memo.get(k);
+    if (m) return m;
+    if (memo.size >= LIMITE_ESTADOS) {
+      estouro = true;
+      return { melhor: 0, qtd: 1 };
+    }
+    let melhor = -1;
+    let qtd = 0;
+    const tenta = (peso: number, prox: { melhor: number; qtd: number }) => {
+      const v = peso + prox.melhor;
+      if (v > melhor) {
+        melhor = v;
+        qtd = prox.qtd;
+      } else if (v === melhor) qtd += prox.qtd;
+    };
+    tenta(0, depois(i + 1, rem));
+    for (const { p, q } of pacs[i]) {
+      if (!cabe(q, rem)) continue;
+      tira(q, rem);
+      tenta(p.peso, depois(i + 1, rem));
+      devolve(q, rem);
+    }
+    const r = { melhor, qtd };
+    memo.set(k, r);
+    return r;
+  };
+
+  const rem0 = cls.map((c) => classes[c].n);
+  const topo = depois(0, rem0.slice());
+  const porClasse = new Map<number, ResumoClasse>();
+  const g: Grupo = { ok: !estouro, combinacoes: topo.qtd, porClasse };
+  if (estouro) return g;
+
+  // Para a frente: só os estados que estão em alguma melhor combinação; cada escolha recebe o número de melhores combinações que passam por ela
+  type Camada = Map<string, { rem: number[]; qtd: number }>;
+  let atual: Camada = new Map([[chave(0, rem0), { rem: rem0.slice(), qtd: 1 }]]);
+  for (let i = 0; i < n; i++) {
+    const prox: Camada = new Map();
+    const alvo = new Map<string, number>();
+    for (const { rem, qtd } of atual.values()) {
+      const aqui = depois(i, rem).melhor;
+      const opcoes: ({ p: Pacote; q: [number, number][] } | null)[] = [null, ...pacs[i].filter(({ q }) => cabe(q, rem))];
+      for (const o of opcoes) {
+        if (o) tira(o.q, rem);
+        const seguinte = depois(i + 1, rem);
+        const k2 = chave(i + 1, rem);
+        const rem2 = rem.slice();
+        if (o) devolve(o.q, rem);
+        if ((o ? o.p.peso : 0) + seguinte.melhor !== aqui) continue; // esta escolha não leva a uma das melhores combinações
+        const passam = qtd * seguinte.qtd; // combinações (melhores) que passam por esta escolha
+        if (o) {
+          const peso = passam / topo.qtd;
+          for (const [c, u] of o.q) {
+            const global = cls[c];
+            const r = porClasse.get(global) ?? { soma: new Map(), fraco: 0, tipos: new Map(), exemplo: new Map() };
+            const nome = ents[i].e.criador;
+            r.soma.set(nome, (r.soma.get(nome) ?? 0) + (peso * u) / classes[global].n);
+            if (!o.p.forte) r.fraco += peso;
+            const t = r.tipos.get(nome) ?? new Set<string>();
+            t.add(ents[i].e.tipo);
+            r.tipos.set(nome, t);
+            if (!r.exemplo.has(nome)) r.exemplo.set(nome, ents[i].e);
+            porClasse.set(global, r);
+          }
+        }
+        const ja = prox.get(k2);
+        if (ja) ja.qtd += qtd;
+        else prox.set(k2, { rem: rem2, qtd });
+        alvo.set(k2, 1);
       }
     }
-    return s;
-  };
-
-  const rec = (i: number) => {
-    if (cortado) return;
-    if (++nos > LIMITE_NOS) {
-      cortado = true;
-      return;
-    }
-    if (i === m) {
-      total++;
-      for (let j = 0; j < m; j++) viavel[j].set(atrib[j], (viavel[j].get(atrib[j]) ?? 0) + 1);
-      const s = pontuar();
-      if (s > melhorPontos) {
-        melhorPontos = s;
-        melhores = [atrib.slice()];
-      } else if (s === melhorPontos && melhores.length < 500) melhores.push(atrib.slice());
-      return;
-    }
-    const p = pedidos[i];
-    for (let e = 0; e < k; e++) {
-      if (!compat[i][e]) continue;
-      const en = entradas[e];
-      // Cada vídeo/LIVE vendeu no máximo o que o relatório diz (os pedidos do dia nunca passam disso)
-      if (en.itens > 0 && itens[e] + p.itens > en.itens) continue;
-      if (en.pedidos > 0 && skus[e] + p.skus > en.pedidos) continue;
-      atrib[i] = e;
-      itens[e] += p.itens;
-      skus[e] += p.skus;
-      vV[e] += p.valorVendedor;
-      vC[e] += p.valorComprador;
-      rec(i + 1);
-      itens[e] -= p.itens;
-      skus[e] -= p.skus;
-      vV[e] -= p.valorVendedor;
-      vC[e] -= p.valorComprador;
-    }
-    atrib[i] = -1;
-  };
-  rec(0);
-  return { melhores, melhorPontos, total, viavel, cortado };
+    atual = prox;
+  }
+  return g;
 }
 
 const arroba = (h: string) => `@${h}`;
 const lista = (hs: string[]) => hs.map(arroba).join(", ");
+const reais = (v: number) => `R$ ${v.toFixed(2).replace(".", ",")}`;
 
 // Resumo dos números do dia, para explicar por que não fecha
 function resumoDia(ped: PedidoAfiliado[], ent: Entrada[]): string {
@@ -212,87 +423,190 @@ export function atribuir(pedidosEntrada: PedidoAfiliado[], todas: Entrada[]): Re
   const entradas = todas.filter((e) => teveVenda(e) && !ehContaPropria(e));
   if (!entradas.length) return pedidos.map((p) => nenhuma(p, "A TikTok não listou vídeo nem LIVE de criador com venda nesse dia (os relatórios podem demorar até o dia seguinte)."));
 
+  const saida = new Map<string, Resultado>();
+  // O que cada vídeo/LIVE ainda tem para explicar (a sala da LIVE informada no pedido liga direto e já gasta uma parte)
+  const ests: Estado[] = entradas.map((e) => ({ e, I: e.itens > 0 ? e.itens : null, P: e.pedidos > 0 ? e.pedidos : null, g: e.gmv > 0 ? new Array<number>(NV).fill(e.gmv) : null, pacotes: [], motivo: "" }));
+
   // Sala da LIVE informada no pedido: ligação direta
-  const direto = new Map<string, Resultado>();
   for (const p of pedidos) {
     if (!p.salaLive) continue;
-    const live = entradas.find((e) => e.tipo === "live" && e.id === p.salaLive && e.criador);
-    if (live) direto.set(p.id, { pedido: p.id, certeza: "certa", criadores: [live.criador], fonte: "live", motivo: "O pedido informa a sala da LIVE e a TikTok diz quem transmitiu." });
+    const i = entradas.findIndex((e) => e.tipo === "live" && e.id === p.salaLive && e.criador);
+    if (i < 0) continue;
+    saida.set(p.id, { pedido: p.id, certeza: "certa", criadores: [entradas[i].criador], fonte: "live", motivo: "O pedido informa a sala da LIVE e a TikTok diz quem transmitiu." });
+    const s = ests[i];
+    if (s.I !== null) s.I = Math.max(0, s.I - p.itens);
+    if (s.P !== null) s.P = Math.max(0, s.P - p.skus);
+    if (s.g) {
+      const v = valoresDe(p);
+      s.g = s.g.map((x, k) => Math.max(0, x - v[k]));
+    }
   }
-  const restantes = pedidos.filter((p) => !direto.has(p.id));
-  const saida = new Map<string, Resultado>(direto);
+  // Venda de vitrine já confirmada não faz parte de nenhum vídeo/LIVE do relatório: fica fora da conta
+  for (const p of pedidos) {
+    if (!saida.has(p.id) && p.fixo?.tipo === "vitrine") saida.set(p.id, { pedido: p.id, certeza: "certa", criadores: [p.fixo.criador], fonte: "vitrine", motivo: "O criador já foi confirmado (vitrine)." });
+  }
+  // Criador já confirmado pela TikTok (lista oficial ou arquivo do Seller Center): o pedido é dele. Se só um vídeo/LIVE desse criador pode ter
+  // vendido o pedido, gasta uma parte dele (como na sala da LIVE) e o pedido sai da conta, para os outros pedidos não disputarem o que já foi
+  // usado. Se houver mais de um, o pedido continua na conta, preso aos vídeos/LIVEs desse criador.
+  for (const p of pedidos) {
+    if (saida.has(p.id) || !p.fixo) continue;
+    const nome = p.fixo.criador.toLowerCase();
+    const cand: number[] = [];
+    entradas.forEach((e, i) => {
+      if (e.criador.toLowerCase() !== nome || (p.fixo!.tipo && p.fixo!.tipo !== e.tipo)) return;
+      const j = janelaLive(e);
+      if (j && p.criadoEm && (p.criadoEm < j[0] || p.criadoEm > j[1])) return;
+      cand.push(i);
+    });
+    if (cand.length > 1) continue;
+    saida.set(p.id, { pedido: p.id, certeza: "certa", criadores: [p.fixo.criador], fonte: p.fixo.tipo, motivo: "O criador deste pedido já foi confirmado pela TikTok." });
+    if (cand.length === 1) {
+      const s = ests[cand[0]];
+      if (s.I !== null) s.I = Math.max(0, s.I - p.itens);
+      if (s.P !== null) s.P = Math.max(0, s.P - p.skus);
+      if (s.g) {
+        const v = valoresDe(p);
+        s.g = s.g.map((x, k) => Math.max(0, x - v[k])); // total pago desconhecido (NaN): essa forma de somar deixa de valer para o vídeo/LIVE
+      }
+    }
+  }
+  const restantes = pedidos.filter((p) => !saida.has(p.id));
 
   if (restantes.length) {
-    // Compatibilidade por produto (só quando o vídeo informa os produtos). Se nenhum vídeo serve, ignora o produto.
-    let compat = restantes.map((p) => entradas.map((e) => !e.produtos || !e.produtos.size || p.produtos.some((x) => e.produtos!.has(x))));
-    const semProduto = compat.map((linha) => !linha.some(Boolean));
-    compat = compat.map((linha, i) => (semProduto[i] ? linha.map(() => true) : linha));
-    // Pedidos maiores primeiro: a busca corta mais cedo
-    const ordem = restantes.map((_, i) => i).sort((a, b) => restantes[b].valorVendedor - restantes[a].valorVendedor);
-    const ped = ordem.map((i) => restantes[i]);
-    const comp = ordem.map((i) => compat[i]);
+    const classes = agrupar(restantes, entradas);
+    // Preço por unidade mais baixo e mais alto do dia (para saber se um pedido cancelado "cabe" na diferença de valor)
+    const preco: Faixa = { min: Infinity, max: 0 };
+    for (const c of classes) {
+      preco.min = Math.min(preco.min, Math.min(c.v[0], c.v[1]) / c.itens);
+      preco.max = Math.max(preco.max, Math.max(c.v[0], c.v[1]) / c.itens);
+    }
+    if (!Number.isFinite(preco.min)) preco.min = 0;
 
-    const r = enumerar(ped, entradas, comp);
-    if (r.total === 0) {
-      // Não existe jeito de repartir os pedidos do dia entre os vídeos/LIVEs sem estourar o que cada um vendeu: ou falta venda nos
-      // relatórios (LIVE, venda indireta, relatório atrasado) ou sobra pedido (cancelado, virada de dia). Apontar alguém seria chute.
-      const motivo = r.cortado
-        ? "A conta ficou grande demais (muitos pedidos e vídeos/LIVEs no mesmo dia) e o app não conseguiu confirmar quem vendeu."
-        : `Os números dos relatórios da TikTok não fecham com os pedidos do dia (${resumoDia(ped, entradas)}). Sem certeza de quem vendeu, o app não chuta o criador.`;
-      for (const p of ped) saida.set(p.id, nenhuma(p, motivo));
-    } else {
-      const contar = (sols: number[][], j: number) => {
-        const c = new Map<string, number>();
-        for (const s of sols) {
-          const h = entradas[s[j]].criador;
-          c.set(h, (c.get(h) ?? 0) + 1);
-        }
-        return c;
-      };
-      const porCriador = (mapa: Map<number, number>) => {
-        const c = new Map<string, number>();
-        for (const [e, q] of mapa) c.set(entradas[e].criador, (c.get(entradas[e].criador) ?? 0) + q);
-        return c;
-      };
-      const criadoresDoDia = new Set(entradas.map((e) => e.criador));
+    // Classe que nenhum vídeo divulga (pelos produtos): o produto é ignorado para ela, mas o pacote deixa de ser "forte"
+    const soltas = new Set<number>();
+    const compat: number[][] = entradas.map(() => []);
+    classes.forEach((c, k) => {
+      const estrito = entradas.map((e, i) => serve(c, e, i, false));
+      if (estrito.some(Boolean)) {
+        estrito.forEach((ok, i) => ok && compat[i].push(k));
+        return;
+      }
+      const solto = entradas.map((e, i) => serve(c, e, i, true));
+      if (solto.some(Boolean)) {
+        soltas.add(k);
+        solto.forEach((ok, i) => ok && compat[i].push(k));
+      }
+    });
 
-      ped.forEach((p, j) => {
-        const viaveis = porCriador(r.viavel[j]);
-        if (!viaveis.size) {
-          saida.set(p.id, nenhuma(p, "Os números dos vídeos/LIVEs do dia não fecham com este pedido."));
-          return;
-        }
-        const nosMelhores = contar(r.melhores, j);
-        const unanime = nosMelhores.size === 1;
-        const evidencia = r.melhorPontos >= 3;
-        const certa = !r.cortado && (viaveis.size === 1 || (unanime && evidencia));
-        const ordemCriadores = [
-          ...Array.from(nosMelhores.entries()).sort((a, b) => b[1] - a[1]).map(([h]) => h),
-          ...Array.from(viaveis.entries()).sort((a, b) => b[1] - a[1]).map(([h]) => h).filter((h) => !nosMelhores.has(h)),
-        ];
-        const nomeados = ordemCriadores.filter(Boolean);
-        if (!nomeados.length) {
-          saida.set(p.id, nenhuma(p, "A TikTok informou o criador só por código, sem o @."));
-          return;
-        }
-        // De onde veio a venda (vídeo ou LIVE) só vale quando todas as possibilidades do criador são do mesmo tipo
-        const tipos = new Set<string>();
-        for (const e of r.viavel[j].keys()) if (entradas[e].criador === nomeados[0]) tipos.add(entradas[e].tipo);
-        const fonte: Fonte = tipos.size === 1 ? (tipos.has("live") ? "live" : "video") : "";
-        let motivo: string;
-        if (certa && criadoresDoDia.size === 1) motivo = `Foi o único criador com venda nesse dia (@${nomeados[0]}).`;
-        else if (certa && viaveis.size === 1) motivo = `Só @${nomeados[0]} pode ter feito esta venda (quantidade, valor e produto do dia).`;
-        else if (certa) motivo = `A quantidade e o valor vendidos por @${nomeados[0]} no dia batem com este pedido.`;
-        else {
-          motivo =
-            nomeados.length === 1
-              ? `Os relatórios da TikTok apontam @${nomeados[0]}, mas o app não conseguiu confirmar (conta grande demais ou venda de criador sem @ no relatório).`
-              : `Mais de um criador vendeu nesse dia (${lista(nomeados)}) e a TikTok não diz qual deles fechou este pedido.`;
-          if (semProduto[ordem[j]]) motivo += " Nenhum vídeo do dia divulga este produto, então o produto foi ignorado no cruzamento.";
-        }
-        saida.set(p.id, { pedido: p.id, certeza: certa ? "certa" : "provavel", criadores: certa ? [nomeados[0]] : nomeados.slice(0, 6), fonte: certa ? fonte : "", motivo });
+    ests.forEach((s, i) => {
+      if ((s.I === 0 && s.P === 0) || !compat[i].length) return; // tudo já foi ligado direto, ou nenhum pedido serve a este vídeo/LIVE
+      const r = montarPacotes(s, classes, compat[i], soltas, preco);
+      if (r.estouro) s.motivo = `${s.e.tipo === "live" ? "a LIVE" : "o vídeo"} de @${s.e.criador || "?"} tem combinações demais com os pedidos do dia`;
+      s.pacotes = r.pacotes.length && r.pacotes[0].nivel < ajustes.nivelMinimo ? [] : r.pacotes;
+    });
+    // Se algum vídeo/LIVE fechou com o valor, o valor do relatório vale: quem só bate a quantidade, com valor diferente, é coincidência.
+    // Se nenhum fechou o valor, o relatório pode contar o valor de outro jeito: então a quantidade sozinha ainda serve (como "provável").
+    if (ests.some((s) => s.pacotes.length && s.pacotes[0].nivel >= 3)) {
+      ests.forEach((s) => {
+        if (s.g && s.pacotes.length && s.pacotes[0].nivel === 2) s.pacotes = [];
       });
     }
+
+    // Quem pode ter vendido cada classe (qualquer vídeo/LIVE com pacote que a use, ou que ficou grande demais para a conta)
+    const donos = new Map<number, Set<string>>();
+    const marcar = (k: number, h: string) => {
+      const d = donos.get(k) ?? new Set<string>();
+      d.add(h);
+      donos.set(k, d);
+    };
+    ests.forEach((s, i) => {
+      s.pacotes.forEach((p) => p.q.forEach(([k]) => marcar(k, s.e.criador)));
+      if (s.motivo) compat[i].forEach((k) => marcar(k, s.e.criador));
+      // Vídeo/LIVE sem nenhum pacote (algo no relatório dele não bate: pedido cancelado, por exemplo) também pode ser o dono de um pedido que caiba nele
+      if (ajustes.contestarNaoExplicadas && !s.pacotes.length && !s.motivo) {
+        compat[i].forEach((k) => {
+          const c = classes[k];
+          if ((s.I === null || c.itens <= s.I) && (s.P === null || c.skus <= s.P) && (!s.g || c.v.some((val, v) => val <= s.g![v] + tolerancia(s.g![v])))) marcar(k, s.e.criador);
+        });
+      }
+    });
+
+    // Grupos independentes: vídeos/LIVEs ligados pelos mesmos pedidos
+    const pai = new Map<string, string>();
+    const raiz = (a: string): string => {
+      const p = pai.get(a) ?? a;
+      if (p === a) return a;
+      const r = raiz(p);
+      pai.set(a, r);
+      return r;
+    };
+    const une = (a: string, b: string) => pai.set(raiz(a), raiz(b));
+    ests.forEach((s, i) => s.pacotes.forEach((p) => p.q.forEach(([k]) => une(`e${i}`, `c${k}`))));
+    const grupos = new Map<string, { ents: number[]; cls: Set<number> }>();
+    ests.forEach((s, i) => {
+      if (!s.pacotes.length) return;
+      const r = raiz(`e${i}`);
+      const g = grupos.get(r) ?? { ents: [], cls: new Set<number>() };
+      g.ents.push(i);
+      s.pacotes.forEach((p) => p.q.forEach(([k]) => g.cls.add(k)));
+      grupos.set(r, g);
+    });
+
+    const resumos = new Map<number, ResumoClasse>();
+    const estourou = new Set<number>();
+    const combinacoes = new Map<number, number>(); // quantas melhores combinações o grupo da classe tem
+    for (const g of grupos.values()) {
+      const ordem = g.ents.slice().sort((a, b) => ests[a].pacotes.length - ests[b].pacotes.length);
+      const r = resolverGrupo(ordem.map((i) => ests[i]), classes, Array.from(g.cls));
+      if (!r.ok) {
+        g.cls.forEach((k) => estourou.add(k));
+        continue;
+      }
+      r.porClasse.forEach((v, k) => resumos.set(k, v));
+      g.cls.forEach((k) => combinacoes.set(k, r.combinacoes));
+    }
+
+    const motivoSem = `Os números dos relatórios da TikTok não fecham com este pedido (${resumoDia(restantes, entradas)}). Pode ser venda de vitrine ou link, de criador que a TikTok não listou, ou pedido cancelado. Sem certeza de quem vendeu, o app não chuta o criador.`;
+    classes.forEach((c, k) => {
+      const r = resumos.get(k);
+      let res: (id: string) => Resultado;
+      if (estourou.has(k)) {
+        res = (id) => ({ pedido: id, certeza: "nenhuma", criadores: [], fonte: "", motivo: "A conta ficou grande demais (muitos vídeos/LIVEs com os mesmos pedidos) e o app não conseguiu confirmar quem vendeu." });
+      } else if (!r) {
+        const livePerdida = c.sala ? ` A LIVE do pedido (sala ${c.sala}) não está no relatório de LIVEs do dia.` : "";
+        const grandes = ests.filter((s) => s.motivo).map((s) => s.motivo);
+        res = (id) => ({ pedido: id, certeza: "nenhuma", criadores: [], fonte: "", motivo: `${motivoSem}${livePerdida}${grandes.length ? ` (${grandes.slice(0, 2).join("; ")}.)` : ""}` });
+      } else {
+        const nomes = Array.from(r.soma.entries()).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+        const cobertura = nomes.reduce((t, [, f]) => t + f, 0); // fração média dos pedidos da classe que alguém explica
+        const nomeados = nomes.filter(([h]) => h);
+        const possiveis = donos.get(k) ?? new Set<string>();
+        const dono = nomeados.find(([, f]) => f >= 1 - 1e-9); // explica a classe inteira em todas as melhores combinações
+        const disputado = Array.from(possiveis).some((h) => !dono || h !== dono[0]); // outro vídeo/LIVE também poderia ter vendido
+        const muitas = (combinacoes.get(k) ?? 0) > 1_000_000; // tantas combinações que a conta não garante que o criador seja sempre o mesmo
+        if (dono && r.fraco < 1e-12 && !disputado && !muitas) {
+          const h = dono[0];
+          const tipos = r.tipos.get(h) ?? new Set<string>();
+          const fonte: Fonte = tipos.size === 1 ? (tipos.has("live") ? "live" : "video") : "";
+          const e = r.exemplo.get(h)!;
+          res = (id) => ({ pedido: id, certeza: "certa", criadores: [h], fonte, motivo: `Fecha exato com ${e.tipo === "live" ? "a LIVE" : "o vídeo"} de @${h} (${e.itens} un. e ${reais(e.gmv)} no dia): nenhum outro vídeo/LIVE do dia serve a este pedido.` });
+        } else if (cobertura >= 0.5 && nomeados.length) {
+          const hs = [...nomeados.map(([h]) => h), ...Array.from(possiveis).filter((h) => h && !r.soma.has(h)).sort()].slice(0, 6);
+          const motivo =
+            hs.length > 1
+              ? `Mais de um criador pode ter fechado este pedido (${lista(hs)}): os números do dia batem com mais de um e a TikTok não diz qual foi.`
+              : dono
+                ? `Os relatórios apontam @${hs[0]}, mas a conta não fecha exata (pedido cancelado depois, valor diferente ou produto que o vídeo não lista), então fica como provável.`
+                : `Os relatórios apontam @${hs[0]}, mas a conta não garante qual dos pedidos parecidos do dia é dele, então fica como provável.`;
+          res = (id) => ({ pedido: id, certeza: "provavel", criadores: hs, fonte: "", motivo });
+        } else if (!nomeados.length && cobertura >= 0.5) {
+          res = (id) => ({ pedido: id, certeza: "nenhuma", criadores: [], fonte: "", motivo: "A TikTok informou o criador só por código, sem o @." });
+        } else {
+          res = (id) => ({ pedido: id, certeza: "nenhuma", criadores: [], fonte: "", motivo: motivoSem });
+        }
+      }
+      for (const id of c.ids) saida.set(id, res(id));
+    });
   }
   return pedidosEntrada.map((p) => saida.get(p.id) ?? nenhuma(p, "Sem dados para cruzar."));
 }

@@ -5,10 +5,12 @@ import { apiFetch } from "@/lib/supabase/client";
 import { mensagemErro } from "@/lib/types";
 import { diaBrasilia, type PendenteCriador } from "@/lib/criador";
 import SeletorPeriodo from "@/components/SeletorPeriodo";
+import ImportarAfiliados from "@/components/ImportarAfiliados";
 
 // Botões que descobrem o @ do criador das vendas de afiliado da TikTok. O servidor usa a lista oficial de pedidos de afiliado da TikTok
 // (traz o @ exato) e, sem essa permissão, cruza os pedidos de cada dia com os relatórios de vídeos e LIVEs da loja (ver
 // /api/tiktok/criadores). O que não der para confirmar fica sem @: o app não chuta. Aqui a tela chama dia a dia.
+// Além dos botões, dá para importar o arquivo "Pedidos de afiliados" do Seller Center (@ exato, fica confirmado): ver ImportarAfiliados.
 // Três jeitos de rodar, cada um em um clique só (dá para parar no meio):
 //  - "Reprocessar todos sem @": os dias de todos os pedidos sem @ (ou só com palpite); mexe só nesses pedidos
 //  - "Refazer todos": todos os dias de afiliado do período da tela; confere de novo inclusive os já identificados
@@ -141,7 +143,7 @@ export function useIdentificarCriadores({ pendentes, todos = [], lojas = [], nom
     }
   }
 
-  return { rodando, progresso, fracao, resultado, copiou, de, ate, escolherPeriodo, vendas, pendentes, todos, lojasDia, hoje, pararAgora: () => { parar.current = true; }, reprocessarSemArroba, refazerTodos, reprocessarIntervalo, copiar };
+  return { rodando, progresso, fracao, resultado, copiou, de, ate, escolherPeriodo, vendas, pendentes, todos, lojasDia, hoje, recarregar: aoTerminar, pararAgora: () => { parar.current = true; }, reprocessarSemArroba, refazerTodos, reprocessarIntervalo, copiar };
 }
 
 export type ControleCriadores = ReturnType<typeof useIdentificarCriadores>;
@@ -219,8 +221,9 @@ export function PainelCriadores({ controle: c, className = "" }: { controle: Con
             <span className="text-xs text-slate-600">{c.progresso}</span>
           </div>
         )}
-        {!c.rodando && !r && <span className="hidden self-center text-xs text-slate-500 sm:inline">A TikTok não informa o criador no pedido: o app usa a lista oficial de afiliados (quando liberada) ou cruza os pedidos do dia com os vídeos e LIVEs da loja. Sem certeza, deixa sem @. Também roda sozinho toda manhã.</span>}
+        {!c.rodando && !r && <span className="hidden self-center text-xs text-slate-500 sm:inline">A TikTok não informa o criador no pedido: o app usa a lista oficial de afiliados (quando liberada) ou cruza os pedidos do dia com os vídeos e LIVEs da loja. Sem certeza, deixa sem @. Também roda sozinho toda manhã. Para o @ exato, importe o arquivo do Seller Center.</span>}
       </div>
+      {!c.rodando && <ImportarAfiliados aoTerminar={c.recarregar} />}
       {r && !c.rodando && (
         <div className="space-y-1">
           <p>

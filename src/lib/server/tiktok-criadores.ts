@@ -2,7 +2,7 @@ import { supabaseAdmin } from "@/lib/server/supabase-admin";
 import { ttsRequest } from "@/lib/server/tiktok";
 import { detalhesPedidosTT, MARKETPLACE_TT, type PedidoTT } from "@/lib/server/tiktok-pedidos";
 import { atribuir, ehContaPropria, lerEntrada, listaDe, primeiro, teveVenda, texto, type Entrada, type Fonte, type PedidoAfiliado, type Resultado } from "@/lib/atribuicao-criador";
-import { lerCriador, rotuloCriador, textoCriador } from "@/lib/criador";
+import { criadorConfirmado, lerCriador, rotuloCriador, textoCriador } from "@/lib/criador";
 
 // Identifica o criador (@) das vendas de afiliado da TikTok Shop.
 // O pedido e o extrato da TikTok não trazem o criador. Há dois caminhos:
@@ -262,7 +262,7 @@ function salaDaLive(v: unknown, nivel = 0): string {
   return "";
 }
 
-export function paraAfiliado(p: PedidoTT): PedidoAfiliado {
+export function paraAfiliado(p: PedidoTT, fixo?: { criador: string; tipo: Fonte }): PedidoAfiliado {
   const itens = (p.line_items ?? []).filter((it) => !it.is_gift && String(it.display_status ?? "").toUpperCase() !== "CANCELLED");
   let valorVendedor = 0;
   let valorComprador = 0;
@@ -280,6 +280,9 @@ export function paraAfiliado(p: PedidoTT): PedidoAfiliado {
     valorComprador: arredonda(valorComprador),
     produtos: Array.from(new Set(itens.map((i) => String(i.product_id ?? "")).filter(Boolean))),
     salaLive: salaDaLive(p),
+    frete: arredonda(n(p.payment?.shipping_fee)), // o relatório da TikTok pode contar o frete no valor vendido
+    pago: arredonda(n(p.payment?.total_amount)), // total que o comprador pagou (produtos + frete - descontos)
+    ...(fixo ? { fixo } : {}),
   };
 }
 
@@ -358,6 +361,7 @@ function resultadoExato(id: string, e: Exato | undefined): Resultado {
   return {
     pedido: id,
     certeza: e.criadores.length === 1 ? "certa" : "provavel",
+    oficial: true,
     criadores: e.criadores,
     fonte,
     motivo: e.criadores.length === 1 ? `A lista oficial de afiliados da TikTok informa o criador deste pedido${onde ? ` (${onde})` : ""}.` : `A TikTok informa mais de um criador neste pedido (${e.criadores.map((h) => `@${h}`).join(", ")}).`,
@@ -366,9 +370,10 @@ function resultadoExato(id: string, e: Exato | undefined): Resultado {
 
 // ---------- Cruzamento com os relatórios de vídeos e LIVEs (quando a lista oficial não está disponível) ----------
 
-async function porRelatorios(ctx: Ctx, ac: Acesso, dia: string, ids: string[], resp: RespostaDia): Promise<{ resultados: Resultado[]; lido: boolean }> {
+async function porRelatorios(ctx: Ctx, ac: Acesso, dia: string, ids: string[], resp: RespostaDia, fixos: Map<string, { criador: string; tipo: Fonte }>): Promise<{ resultados: Resultado[]; lido: boolean }> {
   const detalhes = await detalhesPedidosTT(ac.token, ac.cipher, ids);
-  const dados = detalhes.map(paraAfiliado);
+  const dados = detalhes.map((p) => paraAfiliado(p, fixos.get(p.id)));
+  if (fixos.size) ctx.relato.push(`${fixos.size} pedido(s) deste dia já têm o criador confirmado pela TikTok: entram na conta como ponto fixo e não são alterados.`);
   for (const d of dados.slice(0, 15)) {
     const hora = new Date((d.criadoEm - 3 * 3600) * 1000).toISOString().slice(11, 16);
     ctx.relato.push(`Pedido ${d.id} (${hora}): ${d.itens} un., R$ ${d.valorVendedor} (comprador pagou R$ ${d.valorComprador}), produtos ${d.produtos.join(",") || "?"}${d.salaLive ? `, sala da LIVE ${d.salaLive}` : ""}`);
@@ -435,6 +440,7 @@ export async function identificarCriadoresDoDia(
 
   type Venda = { id: string; order_number: string | null; affiliate_fee: number | null; sale_origin: string | null; affiliate_handle: string | null };
   const porPedido = new Map<string, { handle: string; origem: string }>();
+  const fixos = new Map<string, { criador: string; tipo: Fonte }>(); // pedidos com o @ confirmado pela TikTok
   for (const v of (data ?? []) as Venda[]) {
     const id = String(v.order_number ?? "");
     if (!id) continue;
@@ -442,6 +448,10 @@ export async function identificarCriadoresDoDia(
     if (!(Number(v.affiliate_fee) > 0 || v.sale_origin === "afiliado" || !!lerCriador(v.affiliate_handle))) continue;
     const atual = porPedido.get(id) ?? { handle: "", origem: "" };
     porPedido.set(id, { handle: atual.handle || String(v.affiliate_handle ?? ""), origem: atual.origem || String(v.sale_origin ?? "") });
+  }
+  for (const [id, v] of Array.from(porPedido.entries())) {
+    const c = lerCriador(v.handle);
+    if (c?.confirmado) fixos.set(id, { criador: c.principal, tipo: (["live", "video", "vitrine"].includes(v.origem) ? v.origem : "") as Fonte });
   }
   resp.afiliados = porPedido.size;
   if (!porPedido.size) {
@@ -452,6 +462,7 @@ export async function identificarCriadoresDoDia(
   // Quais pedidos esta rodada precisa resolver: sem @, com @ só provável, ou todos quando o usuário manda refazer
   const alvo = new Set(
     Array.from(porPedido.entries())
+      .filter(([id, v]) => !criadorConfirmado(v.handle)) // @ confirmado pela TikTok não se mexe, nem ao refazer
       .filter(([id, v]) => (o.pedido ? id === o.pedido : o.refazer || !v.handle || !!lerCriador(v.handle)?.provavel))
       .map(([id]) => id)
   );
@@ -468,7 +479,7 @@ export async function identificarCriadoresDoDia(
   } else {
     if (exatos) ctx.relato.push(`A lista oficial de afiliados veio vazia em ${dataBR(dia)}; usando os relatórios de vídeos e LIVEs.`);
     // Todos os pedidos de afiliado do dia entram no cruzamento (cada um consome o que um criador vendeu)
-    ({ resultados, lido } = await porRelatorios(ctx, ac, dia, Array.from(porPedido.keys()).slice(0, 150), resp));
+    ({ resultados, lido } = await porRelatorios(ctx, ac, dia, Array.from(porPedido.keys()).slice(0, 150), resp, fixos));
   }
 
   // Grava só o que a rodada tinha de resolver
@@ -480,9 +491,10 @@ export async function identificarCriadoresDoDia(
     let gravado = "";
     let apagou = false;
     if (r.certeza !== "nenhuma" && r.criadores.length) {
-      const txt = textoCriador(r.criadores, r.certeza === "certa");
-      // A origem (vídeo/LIVE/vitrine) só muda quando está vazia ou genérica ("afiliado"); ao refazer, também troca a que o app deduziu antes
-      const trocaOrigem = r.certeza === "certa" && !!r.fonte && (!atual.origem || atual.origem === "afiliado" || (!!o.refazer && ["video", "live", "vitrine"].includes(atual.origem)));
+      const txt = textoCriador(r.criadores, r.certeza === "certa", !!r.oficial);
+      // A origem (vídeo/LIVE/vitrine) só muda quando está vazia ou genérica ("afiliado"); ao refazer, também troca a que o app deduziu antes.
+      // Quando o @ veio da lista oficial da TikTok, a origem dela vale sempre.
+      const trocaOrigem = r.certeza === "certa" && !!r.fonte && (!!r.oficial || !atual.origem || atual.origem === "afiliado" || (!!o.refazer && ["video", "live", "vitrine"].includes(atual.origem)));
       const { error: erroGravar } = await admin
         .from("sales")
         .update({ affiliate_handle: txt, ...(trocaOrigem ? { sale_origin: r.fonte } : {}) })
