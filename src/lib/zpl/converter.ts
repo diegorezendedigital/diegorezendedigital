@@ -138,8 +138,14 @@ export async function converterZpl(
     const { rotulo, arquivo, dpmm } = rotulos[k];
     let escala = dpmm <= 8 ? 2 : 1;
     while (escala > 1 && rotulo.largura * rotulo.altura * escala * escala > 26_000_000) escala--;
-    const larguraMm = rotulo.largura / dpmm;
-    const alturaMm = rotulo.altura / dpmm;
+    let larguraMm = rotulo.largura / dpmm;
+    let alturaMm = rotulo.altura / dpmm;
+    // etiqueta deitada (mais larga que alta): gira 90° para o sentido horário e fica em pé na página
+    const deitada = larguraMm > alturaMm * 1.1;
+    if (deitada) {
+      [larguraMm, alturaMm] = [alturaMm, larguraMm];
+      avisos.add("Havia etiqueta deitada: ela foi girada 90° (sentido horário) para ficar em pé na página.");
+    }
     if (opc.formato === "100x150" && !ehTamanhoPadrao(larguraMm, alturaMm)) {
       avisos.add(
         `Uma etiqueta mede ${mm(larguraMm)} × ${mm(alturaMm)} mm, e não 100 × 150 mm. No PDF ela ficou do tamanho dela. ` +
@@ -152,7 +158,18 @@ export async function converterZpl(
         avisos.add(`Uma etiqueta mede ${mm(larguraMm)} × ${mm(alturaMm)} mm e foi reduzida para ${Math.round(esc * 100)}% para caber numa das 4 partes da folha A4.`);
       }
     }
-    const canvas = desenharRotulo(rotulo, escala);
+    let canvas = desenharRotulo(rotulo, escala);
+    if (deitada) {
+      const girado = document.createElement("canvas");
+      girado.width = canvas.height;
+      girado.height = canvas.width;
+      const g = girado.getContext("2d");
+      if (!g) throw new Error("Seu navegador não conseguiu girar a etiqueta.");
+      g.translate(girado.width, 0);
+      g.rotate(Math.PI / 2);
+      g.drawImage(canvas, 0, 0);
+      canvas = girado;
+    }
     const cinza = canvasParaCinza(canvas);
     const comp = await comprimirCinza(cinza);
     imagens.push({
