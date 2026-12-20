@@ -20,7 +20,13 @@ const MARKETPLACES = [
       { t: "Etiqueta de produto", d: "Leia o PDF do envio e gere o código de barras de cada produto.", href: "/etiqueta-produto-mercado-livre-full" },
     ],
   },
-  { nome: "Shopee", links: [] },
+  {
+    nome: "Shopee",
+    links: [
+      { t: "Etiqueta de volume (caixa)", d: "Converta o ZPL da etiqueta da caixa em PDF 100x150 mm ou A4.", href: "/etiqueta-zpl-shopee-para-pdf-volume" },
+      { t: "Etiqueta de produto", d: "Leia o PDF FBSIN e gere a etiqueta com QR Code de cada produto.", href: "/etiqueta-produto-shopee-full" },
+    ],
+  },
   { nome: "Amazon", links: [] },
   { nome: "Magalu", links: [] },
 ];

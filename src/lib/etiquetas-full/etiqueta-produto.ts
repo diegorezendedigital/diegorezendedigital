@@ -2,6 +2,7 @@
 // Gera o PDF direto no navegador (A4 com 18 por folha ou rolo térmico de 2 colunas 40 × 25 mm).
 
 import { codificarCode128 } from "@/lib/zpl/codigos";
+import { gerarQr } from "@/lib/zpl/qr";
 
 export interface EtiquetaProduto {
   codigo: string;
@@ -10,9 +11,11 @@ export interface EtiquetaProduto {
   copias: number;
 }
 
-export type Modo = "a4" | "rolo";
+export type Modo = "a4" | "rolo" | "original";
+export type Marca = "ml" | "shopee";
 
 export interface Opcoes {
+  marca: Marca;
   modo: Modo;
   /** A4: número da primeira etiqueta livre na folha (1 a 18). */
   a4Inicio: number;
@@ -33,6 +36,7 @@ export interface Opcoes {
 }
 
 export const OPCOES_PADRAO: Opcoes = {
+  marca: "ml",
   modo: "a4",
   a4Inicio: 1,
   dx: 0,
@@ -193,18 +197,99 @@ function etiqueta(p: Pagina, e: EtiquetaProduto, n: number, frete: string, ox: n
   }
 }
 
+/** Título "Nome:variação" em até `linhas` linhas; corta o nome e preserva a variação no fim. */
+function tituloShopee(titulo: string, tam: number, max: number, linhas: number): string[] {
+  const t = limpar(titulo);
+  const i = t.lastIndexOf(":");
+  const variacao = i > 0 && t.length - i <= 13 ? t.slice(i) : "";
+  const nome = variacao ? t.slice(0, i) : t;
+  const palavras = nome.split(" ");
+  for (let k = palavras.length; k >= 1; k--) {
+    const cand = palavras.slice(0, k).join(" ") + (k < palavras.length ? "..." : "") + variacao;
+    const l = quebrar(cand, tam, max, linhas);
+    if (l.join(" ").endsWith(variacao) && !(variacao === "" && l[l.length - 1].endsWith("...") && k === palavras.length)) return l;
+  }
+  return quebrar(t, tam, max, linhas);
+}
+
+function qrNo(p: Pagina, texto: string, x: number, yTopo: number, lado: number, dpi: number) {
+  const q = gerarQr(texto, "M");
+  const passo = 25.4 / dpi;
+  const mq = Math.floor(lado / q.tamanho / passo) * passo || lado / q.tamanho;
+  const t = q.tamanho * mq;
+  const x0 = x + (lado - t) / 2;
+  for (let r = 0; r < q.tamanho; r++) {
+    let c = 0;
+    while (c < q.tamanho) {
+      if (!q.modulos[r * q.tamanho + c]) {
+        c++;
+        continue;
+      }
+      let d = c;
+      while (d < q.tamanho && q.modulos[r * q.tamanho + d]) d++;
+      p.barras.push({ x: x0 + c * mq, y: yTopo - (r + 1) * mq, w: (d - c) * mq, h: mq });
+      c = d;
+    }
+  }
+}
+
+/** Etiqueta de produto da Shopee: título, QR Code do Shopee SKU ID e as linhas seller sku / barcode / whs skuid. */
+function etiquetaShopee(p: Pagina, e: EtiquetaProduto, n: number, frete: string, ox: number, oy: number, w: number, h: number, modo: Modo, dpi: number) {
+  const num = (frete ? limpar(frete) + " · " : "") + n + "/" + e.copias;
+  const id = limpar(e.codigo);
+  const sku = "seller sku:" + limpar(e.sku);
+  const bc = "barcode:" + id;
+  const wh = "whs skuid:" + id;
+  const txt = (x: number, y: number, tam: number, t: string, cinza = false) => p.textos.push({ x, y: oy + y, tam, negrito: false, texto: t, cinza });
+  if (modo === "rolo") {
+    const m = 1.2;
+    tituloShopee(e.titulo, 5, w - 2 * m, 2).forEach((l, i) => txt(ox + m, h - m - 1.6 - i * 2.0, 5, l));
+    qrNo(p, e.codigo, ox + m, 18.6, 14, dpi);
+    const x = ox + m + 14.8;
+    const largura = w - m - (x - ox);
+    const fit = (t: string, tam: number) => {
+      let z = tam;
+      while (z > 2.6 && larg(t, z, false) > largura) z -= 0.2;
+      return [t, z] as const;
+    };
+    const [a1, z1] = fit(sku, 4.6);
+    const [a2, z2] = fit(bc, 3.8);
+    const [a3, z3] = fit(wh, 3.8);
+    txt(x, 14.6, z1, a1);
+    txt(x, 11.4, z2, a2);
+    txt(x, 8.8, z3, a3);
+    txt(x, 5.2, 3.6, num);
+    txt(x, 2.4, 3, CREDITO, true);
+    return;
+  }
+  // 60 × 40 mm (tamanho original da Shopee); na folha A4 ele fica centralizado na célula
+  const ox0 = ox + (w - 60) / 2;
+  const oy0 = oy + (h - 40) / 2;
+  const t = (x: number, y: number, tam: number, s: string, cinza = false) => p.textos.push({ x: ox0 + x, y: oy0 + y, tam, negrito: false, texto: s, cinza });
+  tituloShopee(e.titulo, 7, 55, 2).forEach((l, i) => t(2.5, 40 - 2.4 - 2.0 - i * 2.8, 7, l));
+  const lado = 19;
+  const qx = ox0 + (60 - lado) / 2;
+  qrNo(p, e.codigo, qx, oy0 + 31, lado, dpi);
+  t(4, 8.4, 6, sku);
+  t(4, 6.0, 6, bc);
+  t(4, 3.6, 6, wh);
+  t(2.5, 1.0, 4, num);
+  p.textos.push({ x: ox0 + 57.5 - larg(CREDITO, 3.5, false), y: oy0 + 1.0, tam: 3.5, negrito: false, texto: CREDITO, cinza: true });
+}
+
 const A4L = 63.5;
 const A4A = 46.6;
 
 export function montarPaginas(itens: EtiquetaProduto[], o: Opcoes): Pagina[] {
   const lista = itens.filter((i) => i.copias > 0 && i.codigo);
   const a4 = o.modo === "a4";
-  const porPagina = a4 ? 18 : 2;
+  const original = o.modo === "original";
+  const porPagina = a4 ? 18 : original ? 1 : 2;
   const slots: ({ e: EtiquetaProduto; n: number } | null)[] = [];
   if (a4) for (let i = 1; i < Math.min(18, Math.max(1, Math.round(o.a4Inicio))); i++) slots.push(null);
   for (const it of lista) {
     for (let c = 0; c < it.copias; c++) slots.push({ e: it, n: c + 1 });
-    const quebra = a4 ? o.folhaPorProduto : o.linhaPorProduto;
+    const quebra = a4 ? o.folhaPorProduto : original ? false : o.linhaPorProduto;
     while (quebra && slots.length % porPagina !== 0) slots.push(null);
   }
   const paginas: Pagina[] = [];
@@ -212,7 +297,9 @@ export function montarPaginas(itens: EtiquetaProduto[], o: Opcoes): Pagina[] {
   for (let n = 0; n < nPag; n++) {
     const p: Pagina = a4
       ? { largura: 210, altura: 297, barras: [], textos: [], contornos: [] }
-      : { largura: o.roloLargura, altura: 25, barras: [], textos: [], contornos: [] };
+      : original
+        ? { largura: 60, altura: 40, barras: [], textos: [], contornos: [] }
+        : { largura: o.roloLargura, altura: 25, barras: [], textos: [], contornos: [] };
     for (let k = 0; k < porPagina; k++) {
       const e = slots[n * porPagina + k];
       let ox: number, oy: number, w: number, h: number;
@@ -223,6 +310,11 @@ export function montarPaginas(itens: EtiquetaProduto[], o: Opcoes): Pagina[] {
         h = A4A;
         ox = 7.25 + col * 66 + o.dx;
         oy = 297 - 8.7 - (lin + 1) * A4A - o.dy;
+      } else if (original) {
+        w = 60;
+        h = 40;
+        ox = 0;
+        oy = 0;
       } else {
         w = 40;
         h = 25;
@@ -230,7 +322,10 @@ export function montarPaginas(itens: EtiquetaProduto[], o: Opcoes): Pagina[] {
         oy = 0;
       }
       if (o.contorno) p.contornos.push({ x: ox, y: oy, w, h });
-      if (e) etiqueta(p, e.e, e.n, o.frete, ox, oy, w, h, a4, o.dpi);
+      if (e) {
+        if (o.marca === "shopee") etiquetaShopee(p, e.e, e.n, o.frete, ox, oy, w, h, o.modo, o.dpi);
+        else etiqueta(p, e.e, e.n, o.frete, ox, oy, w, h, a4, o.dpi);
+      }
     }
     paginas.push(p);
   }
