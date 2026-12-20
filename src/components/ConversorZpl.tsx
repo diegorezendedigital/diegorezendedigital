@@ -110,7 +110,7 @@ export default function ConversorZpl() {
     setStatus("convertendo");
     setMensagem("");
     setProgresso({ feitas: 0, total: 0 });
-    converterZpl(entradas, { formato, dpmm, repetir, girar: true }, (feitas, total) => {
+    converterZpl(entradas, { formato, dpmm, repetir }, (feitas, total) => {
       if (id === rodada.current) setProgresso({ feitas, total });
     })
       .then((conv) => {
