@@ -16,6 +16,8 @@ export interface OpcoesConversao {
   dpmm: number;
   /** Repete a etiqueta conforme a quantidade pedida no ZPL (^PQ). */
   repetir: boolean;
+  /** Gira todas as etiquetas 90° no sentido horário (as deitadas sempre são giradas). */
+  girar?: boolean;
 }
 
 export interface Previa {
@@ -141,10 +143,10 @@ export async function converterZpl(
     let larguraMm = rotulo.largura / dpmm;
     let alturaMm = rotulo.altura / dpmm;
     // etiqueta deitada (mais larga que alta): gira 90° para o sentido horário e fica em pé na página
-    const deitada = larguraMm > alturaMm * 1.1;
+    const deitada = opc.girar === true || larguraMm > alturaMm * 1.1;
     if (deitada) {
       [larguraMm, alturaMm] = [alturaMm, larguraMm];
-      avisos.add("Havia etiqueta deitada: ela foi girada 90° (sentido horário) para ficar em pé na página.");
+      avisos.add(opc.girar ? "As etiquetas foram giradas 90° (sentido horário)." : "Havia etiqueta deitada: ela foi girada 90° (sentido horário) para ficar em pé na página.");
     }
     if (opc.formato === "100x150" && !ehTamanhoPadrao(larguraMm, alturaMm)) {
       avisos.add(
