@@ -60,12 +60,9 @@ export default function ConversorZplHub() {
         <div className="grid gap-5 md:grid-cols-2">
           {MARKETPLACES.map((m) => (
             <div key={m.nome} className={`rounded-2xl border border-line bg-white/60 p-6 ${m.links.length ? "" : "opacity-70"}`}>
-              <div className="mb-4 flex items-center gap-4">
-                <LogoMarketplace nome={m.nome} />
-                <div>
-                  <h2 className="font-display text-xl font-semibold">{m.nome}</h2>
-                  {!m.links.length && <p className="text-sm text-ink/60">Em breve</p>}
-                </div>
+              <div className="mb-4 flex h-16 items-center justify-between gap-4">
+                <LogoMarketplace nome={m.nome} altura={56} />
+                {!m.links.length && <span className="rounded-full border border-line px-3 py-1 text-xs text-ink/60">Em breve</span>}
               </div>
               {m.links.length > 0 && (
                 <ul className="space-y-2">
