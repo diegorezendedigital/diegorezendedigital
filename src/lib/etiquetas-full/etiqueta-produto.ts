@@ -28,6 +28,8 @@ export interface Opcoes {
   /** Rolo: cada produto começa numa linha nova. */
   linhaPorProduto: boolean;
   dpi: 203 | 300;
+  /** Número do envio, escrito pequeno em cada etiqueta. */
+  frete: string;
 }
 
 export const OPCOES_PADRAO: Opcoes = {
@@ -41,6 +43,7 @@ export const OPCOES_PADRAO: Opcoes = {
   roloEspaco: 3,
   linhaPorProduto: true,
   dpi: 203,
+  frete: "",
 };
 
 interface Ret {
@@ -141,7 +144,7 @@ function quebrar(t: string, tam: number, max: number, linhas: number): string[] 
 }
 
 /** Desenha uma etiqueta de w × h mm com o canto inferior esquerdo em (ox, oy). */
-function etiqueta(p: Pagina, e: EtiquetaProduto, ox: number, oy: number, w: number, h: number, a4: boolean, dpi: number) {
+function etiqueta(p: Pagina, e: EtiquetaProduto, n: number, frete: string, ox: number, oy: number, w: number, h: number, a4: boolean, dpi: number) {
   const margem = a4 ? 3 : 1.5;
   const util = w - 2 * margem;
   const lin = codificarCode128(e.codigo, false);
@@ -163,6 +166,7 @@ function etiqueta(p: Pagina, e: EtiquetaProduto, ox: number, oy: number, w: numb
   const cod = limpar(e.codigo);
   const sku = limpar(e.sku);
   const tit = limpar(e.titulo);
+  const num = (frete ? limpar(frete) + " · " : "") + n + "/" + e.copias;
   if (a4) {
     centro(cod, 12, true, 22.2);
     let y = 17.6;
@@ -172,13 +176,15 @@ function etiqueta(p: Pagina, e: EtiquetaProduto, ox: number, oy: number, w: numb
       y = 13.6;
     }
     quebrar(tit, 8, util, 3).forEach((l, i) => centro(l, 8, false, y - i * 3.1));
+    centro(num, 6, false, 2.4);
   } else {
     centro(cod, 9, true, 10.4);
-    let y = 3.9;
+    let y = 4.3;
     if (sku) {
       centro(quebrar("SKU: " + sku, 6, util, 1)[0], 6, false, 7.2);
     }
-    quebrar(tit, 5.5, util, 2).forEach((l, i) => centro(l, 5.5, false, y - i * 2.1));
+    quebrar(tit, 5.5, util, 2).forEach((l, i) => centro(l, 5.5, false, y - i * 2.0));
+    centro(num, 4, false, 0.8);
   }
 }
 
@@ -189,10 +195,10 @@ export function montarPaginas(itens: EtiquetaProduto[], o: Opcoes): Pagina[] {
   const lista = itens.filter((i) => i.copias > 0 && i.codigo);
   const a4 = o.modo === "a4";
   const porPagina = a4 ? 18 : 2;
-  const slots: (EtiquetaProduto | null)[] = [];
+  const slots: ({ e: EtiquetaProduto; n: number } | null)[] = [];
   if (a4) for (let i = 1; i < Math.min(18, Math.max(1, Math.round(o.a4Inicio))); i++) slots.push(null);
   for (const it of lista) {
-    for (let c = 0; c < it.copias; c++) slots.push(it);
+    for (let c = 0; c < it.copias; c++) slots.push({ e: it, n: c + 1 });
     const quebra = a4 ? o.folhaPorProduto : o.linhaPorProduto;
     while (quebra && slots.length % porPagina !== 0) slots.push(null);
   }
@@ -219,7 +225,7 @@ export function montarPaginas(itens: EtiquetaProduto[], o: Opcoes): Pagina[] {
         oy = 0;
       }
       if (o.contorno) p.contornos.push({ x: ox, y: oy, w, h });
-      if (e) etiqueta(p, e, ox, oy, w, h, a4, o.dpi);
+      if (e) etiqueta(p, e.e, e.n, o.frete, ox, oy, w, h, a4, o.dpi);
     }
     paginas.push(p);
   }

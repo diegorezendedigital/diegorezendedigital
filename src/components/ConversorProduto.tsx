@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
+import { criarZip } from "@/lib/zip-simples";
 import { lerInbound } from "@/lib/etiquetas-full/inbound-ml";
 import {
   gerarPdf,
@@ -43,6 +44,7 @@ export default function ConversorProduto() {
   const [arrastando, setArrastando] = useState(false);
   const [o, setO] = useState<Opcoes>(OPCOES_PADRAO);
   const [pagina, setPagina] = useState(0);
+  const [previa, setPrevia] = useState(0);
   const entrada = useRef<HTMLInputElement>(null);
 
   const mudar = (p: Partial<Opcoes>) => setO((a) => ({ ...a, ...p }));
@@ -84,20 +86,35 @@ export default function ConversorProduto() {
     [linhas, ],
   );
   const total = itens.reduce((a, i) => a + i.copias, 0);
-  const paginas = useMemo(() => (total ? montarPaginas(itens, o) : []), [itens, o, total]);
+  const grupos = useMemo(
+    () => itens.filter((i) => i.copias > 0).map((i) => ({ item: i, paginas: montarPaginas([i], { ...o, frete })})),
+    [itens, o, frete],
+  );
+  const iPrevia = Math.min(previa, Math.max(0, grupos.length - 1));
+  const paginas = grupos.length ? grupos[iPrevia].paginas : [];
   const atual = Math.min(pagina, Math.max(0, paginas.length - 1));
   const invalidas = linhas.filter((l) => l.marcar && !/^[A-Za-z0-9]{3,20}$/.test(l.codigo.trim())).length;
 
-  function baixar() {
-    const pdf = gerarPdf(paginas);
-    const url = URL.createObjectURL(new Blob([pdf as BlobPart], { type: "application/pdf" }));
+  const nomePdf = (i: EtiquetaProduto) => `etiquetas-${o.modo === "a4" ? "a4" : "rolo"}-${i.codigo}${frete ? "-" + frete : ""}.pdf`;
+
+  function salvar(dados: Uint8Array, nome: string, tipo: string) {
+    const url = URL.createObjectURL(new Blob([dados as BlobPart], { type: tipo }));
     const a = document.createElement("a");
     a.href = url;
-    a.download = `etiquetas-produto-${o.modo === "a4" ? "a4" : "rolo"}${frete ? "-" + frete : ""}.pdf`;
+    a.download = nome;
     document.body.appendChild(a);
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 2000);
+  }
+
+  function baixarUm(i: number) {
+    salvar(gerarPdf(grupos[i].paginas), nomePdf(grupos[i].item), "application/pdf");
+  }
+
+  function baixarZip() {
+    const arquivos = grupos.map((g) => ({ nome: nomePdf(g.item), dados: gerarPdf(g.paginas) }));
+    salvar(criarZip(arquivos), `etiquetas-produto-${o.modo === "a4" ? "a4" : "rolo"}${frete ? "-" + frete : ""}.zip`, "application/zip");
   }
 
   const campo = "w-full rounded-lg border border-line bg-white px-3 py-2 text-sm focus:border-ink focus:outline-none";
@@ -290,29 +307,46 @@ export default function ConversorProduto() {
         </section>
       )}
 
-      {paginas.length > 0 && (
+      {grupos.length > 0 && (
         <section>
           <h2 className="mb-3 font-display text-xl font-semibold">4. Baixe e imprima</h2>
           <div className="rounded-2xl border border-line bg-white/60 p-5">
             <p className="mb-4 text-sm text-ink/70">
-              {total} etiquetas em {paginas.length} {paginas.length === 1 ? "página" : "páginas"}.
+              {total} etiquetas em {grupos.length} {grupos.length === 1 ? "PDF" : "PDFs"}, um para cada produto. Cada etiqueta leva o número do envio e a sua numeração.
               {invalidas > 0 ? ` ${invalidas} produto(s) com Código ML inválido ficaram de fora.` : ""}
             </p>
+            <ul className="mb-5 space-y-2">
+              {grupos.map((g, i) => (
+                <li key={g.item.codigo + i} className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-paper px-4 py-3 ${i === iPrevia ? "border-ink" : "border-line"}`}>
+                  <button type="button" onClick={() => { setPrevia(i); setPagina(0); }} className="min-w-0 flex-1 text-left">
+                    <span className="block font-mono text-sm font-medium">{g.item.codigo}</span>
+                    <span className="block truncate text-xs text-ink/60">
+                      {g.item.copias} etiquetas, {g.paginas.length} {g.paginas.length === 1 ? "página" : "páginas"} · ver prévia
+                    </span>
+                  </button>
+                  <button type="button" onClick={() => baixarUm(i)} className="rounded-full bg-ink px-5 py-2 text-sm font-medium text-paper hover:bg-inkdeep">
+                    Baixar PDF
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {grupos.length > 1 && (
+              <div className="mb-5 text-center">
+                <button type="button" onClick={baixarZip} className="rounded-full bg-gold px-8 py-4 font-medium text-inkdeep transition-colors hover:bg-goldlight">
+                  Baixar todos em um .zip
+                </button>
+              </div>
+            )}
             <div className="mx-auto mb-4 max-w-md rounded-lg border border-line bg-white p-2 shadow-sm" dangerouslySetInnerHTML={{ __html: paginaSvg(paginas[atual]) }} />
-            <div className="mb-4 flex items-center justify-center gap-3 text-sm">
+            <div className="flex items-center justify-center gap-3 text-sm">
               <button type="button" disabled={atual === 0} onClick={() => setPagina(atual - 1)} className="rounded-full border border-ink px-4 py-1 disabled:opacity-30">
                 Anterior
               </button>
               <span>
-                Página {atual + 1} de {paginas.length}
+                {grupos[iPrevia].item.codigo}: página {atual + 1} de {paginas.length}
               </span>
               <button type="button" disabled={atual >= paginas.length - 1} onClick={() => setPagina(atual + 1)} className="rounded-full border border-ink px-4 py-1 disabled:opacity-30">
                 Próxima
-              </button>
-            </div>
-            <div className="text-center">
-              <button type="button" onClick={baixar} className="rounded-full bg-gold px-8 py-4 font-medium text-inkdeep transition-colors hover:bg-goldlight">
-                Baixar PDF das etiquetas
               </button>
             </div>
             <p className="mt-4 text-center text-xs text-ink/60">

@@ -20,6 +20,9 @@ export default function LandingPage() {
             <Link href="/calculadora-gratis" className="hover:text-gold transition-colors">
               Calculadora grátis
             </Link>
+            <Link href="/etiqueta-zpl-mercado-livre-para-pdf-volume" className="hover:text-gold transition-colors">
+              Conversor ZPL
+            </Link>
             <Link
               href="/login"
               className="rounded-full border border-ink px-4 py-2 hover:bg-ink hover:text-paper transition-colors"
