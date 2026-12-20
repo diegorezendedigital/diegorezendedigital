@@ -203,12 +203,12 @@ export function montarPdf(imagens: ImagemPdf[], sequencia: number[], formato: Fo
     const usadas = Array.from(new Set(pg.itens.map((i) => i.imagem)));
     const fluxo = pg.itens
       .map((i) => {
-        const tam = 3.5;
+        const tam = 6;
         const larg = CREDITO.length * tam * 0.5;
         const x = i.x + (i.w - larg) / 2;
         return (
           `q ${num(i.w)} 0 0 ${num(i.h)} ${num(i.x)} ${num(i.y)} cm /Im${i.imagem} Do Q\n` +
-          `BT 0.45 g /F1 ${tam} Tf ${num(x)} ${num(i.y + 1.5)} Td (${CREDITO}) Tj ET`
+          `BT 0.45 g /F1 ${tam} Tf ${num(x)} ${num(i.y + 3)} Td (${CREDITO}) Tj ET`
         );
       })
       .join("\n");
