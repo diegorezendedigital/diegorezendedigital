@@ -79,7 +79,7 @@ export default function ConversorZpl() {
   const [texto, setTexto] = useState("");
   const [formato, setFormato] = useState<FormatoPdf>("100x150");
   const [repetir, setRepetir] = useState(true);
-  const [girar, setGirar] = useState(false);
+  const [girar, setGirar] = useState(true);
   const [dpmm, setDpmm] = useState(0);
   const [status, setStatus] = useState<"parado" | "convertendo" | "pronto" | "erro">("parado");
   const [progresso, setProgresso] = useState({ feitas: 0, total: 0 });
@@ -308,7 +308,7 @@ export default function ConversorZpl() {
         <input type="checkbox" checked={girar} onChange={(e) => setGirar(e.target.checked)} className="mt-0.5 h-4 w-4 accent-[#2A1F85]" />
         <span>
           Girar a etiqueta 90° (sentido horário)
-          <span className="block text-xs text-ink/50">Etiquetas deitadas já são giradas sozinhas para ficar em pé. Marque para girar todas.</span>
+          <span className="block text-xs text-ink/50">Já vem marcado. Desmarque para manter a etiqueta como veio no arquivo.</span>
         </span>
       </label>
 
