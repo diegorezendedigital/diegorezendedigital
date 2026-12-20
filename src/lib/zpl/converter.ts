@@ -147,7 +147,7 @@ export async function converterZpl(
     if (deitada) {
       [larguraMm, alturaMm] = [alturaMm, larguraMm];
     }
-    if (opc.formato === "100x150" && !ehTamanhoPadrao(larguraMm, alturaMm)) {
+    if (opc.formato === "100x150" && !deitada && !ehTamanhoPadrao(larguraMm, alturaMm)) {
       avisos.add(
         `Uma etiqueta mede ${mm(larguraMm)} × ${mm(alturaMm)} mm, e não 100 × 150 mm. No PDF ela ficou do tamanho dela. ` +
           `Se a medida estiver errada, mude a resolução em "Opções avançadas".`,
@@ -180,6 +180,7 @@ export async function converterZpl(
       dados: comp.dados,
       larguraMm,
       alturaMm,
+      encaixar: deitada,
     });
     const vezes = opc.repetir ? rotulo.copias : 1;
     for (let v = 0; v < vezes; v++) sequencia.push(k);
