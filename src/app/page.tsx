@@ -20,7 +20,7 @@ export default function LandingPage() {
             <Link href="/calculadora-gratis" className="hover:text-gold transition-colors">
               Calculadora grátis
             </Link>
-            <Link href="/etiqueta-zpl-mercado-livre-para-pdf-volume" className="hover:text-gold transition-colors">
+            <Link href="/conversor-zpl" className="hover:text-gold transition-colors">
               Conversor ZPL
             </Link>
             <Link
@@ -186,7 +186,12 @@ export default function LandingPage() {
                     </li>
                   ))}
                 </ul>
-                <p className="text-sm text-ink/50">Amazon, Shopee e Magalu: em breve.</p>
+                <p className="text-sm text-ink/50">
+                  Amazon, Shopee e Magalu: em breve.{" "}
+                  <Link href="/conversor-zpl" className="underline">
+                    Ver todos os marketplaces
+                  </Link>
+                </p>
               </div>
             </div>
           </div>

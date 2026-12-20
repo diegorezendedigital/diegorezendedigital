@@ -63,7 +63,7 @@ export default function EtiquetaProdutoPage() {
             <Link href="/calculadora-gratis" className="hidden hover:underline sm:inline">
               Calculadora grátis
             </Link>
-            <Link href="/etiqueta-zpl-mercado-livre-para-pdf-volume" className="hover:underline">
+            <Link href="/conversor-zpl" className="hover:underline">
               Conversor ZPL
             </Link>
             <Link href="/login" className="rounded-full border border-ink px-4 py-2 transition-colors hover:bg-ink hover:text-paper">
