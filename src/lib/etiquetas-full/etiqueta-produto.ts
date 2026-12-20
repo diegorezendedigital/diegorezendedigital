@@ -58,6 +58,8 @@ interface Txt {
   tam: number;
   negrito: boolean;
   texto: string;
+  /** Texto discreto (cinza), como o crédito da ferramenta. */
+  cinza?: boolean;
 }
 export interface Pagina {
   largura: number;
@@ -75,6 +77,7 @@ const LARG = [
   556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584,
 ];
 const MM_PT = 25.4 / 72;
+export const CREDITO = "gerado por: diegorezendedigital.com.br";
 
 /** Deixa só caracteres que a fonte padrão do PDF (Latin-1) desenha. */
 export function limpar(t: string): string {
@@ -176,7 +179,8 @@ function etiqueta(p: Pagina, e: EtiquetaProduto, n: number, frete: string, ox: n
       y = 13.6;
     }
     quebrar(tit, 8, util, 3).forEach((l, i) => centro(l, 8, false, y - i * 3.1));
-    centro(num, 6, false, 2.4);
+    centro(num, 6, false, 3.6);
+    p.textos.push({ x: ox + (w - larg(CREDITO, 5, false)) / 2, y: oy + 1.3, tam: 5, negrito: false, texto: CREDITO, cinza: true });
   } else {
     centro(cod, 9, true, 10.4);
     let y = 4.3;
@@ -184,7 +188,8 @@ function etiqueta(p: Pagina, e: EtiquetaProduto, n: number, frete: string, ox: n
       centro(quebrar("SKU: " + sku, 6, util, 1)[0], 6, false, 7.2);
     }
     quebrar(tit, 5.5, util, 2).forEach((l, i) => centro(l, 5.5, false, y - i * 2.0));
-    centro(num, 4, false, 0.8);
+    p.textos.push({ x: ox + margem, y: oy + 0.8, tam: 4, negrito: false, texto: num });
+    p.textos.push({ x: ox + w - margem - larg(CREDITO, 3, false), y: oy + 0.8, tam: 3, negrito: false, texto: CREDITO, cinza: true });
   }
 }
 
@@ -253,7 +258,7 @@ export function gerarPdf(paginas: Pagina[]): Uint8Array {
     for (const b of p.barras) c += `${pt(b.x)} ${pt(b.y)} ${pt(b.w)} ${pt(b.h)} re\n`;
     if (p.barras.length) c += "f\n";
     for (const t of p.textos) {
-      c += `BT /${t.negrito ? "F2" : "F1"} ${f(t.tam)} Tf ${pt(t.x)} ${pt(t.y)} Td (${esc(t.texto)}) Tj ET\n`;
+      c += `BT ${t.cinza ? "0.45 g" : "0 g"} /${t.negrito ? "F2" : "F1"} ${f(t.tam)} Tf ${pt(t.x)} ${pt(t.y)} Td (${esc(t.texto)}) Tj ET\n`;
     }
     if (p.contornos.length) {
       c += "0.6 G 0.4 w\n";
@@ -294,7 +299,7 @@ export function paginaSvg(p: Pagina): string {
   for (const b of p.barras) d += `M${f(b.x)} ${f(H - b.y - b.h)}h${f(b.w)}v${f(b.h)}h${f(-b.w)}z`;
   if (d) s += `<path d="${d}" fill="#000"/>`;
   for (const t of p.textos) {
-    s += `<text x="${f(t.x)}" y="${f(H - t.y)}" font-family="Helvetica,Arial,sans-serif" font-size="${f(t.tam * MM_PT)}" ${t.negrito ? 'font-weight="bold"' : ""}>${xml(t.texto)}</text>`;
+    s += `<text x="${f(t.x)}" y="${f(H - t.y)}" font-family="Helvetica,Arial,sans-serif" font-size="${f(t.tam * MM_PT)}" ${t.negrito ? 'font-weight="bold"' : ""}${t.cinza ? ' fill="#777"' : ""}>${xml(t.texto)}</text>`;
   }
   return s + "</svg>";
 }

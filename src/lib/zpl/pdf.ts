@@ -93,6 +93,8 @@ function num(v: number): string {
   return (Math.round(v * 1000) / 1000).toString();
 }
 
+const CREDITO = "gerado por: diegorezendedigital.com.br";
+
 interface Colocada {
   imagem: number;
   x: number;
@@ -199,13 +201,23 @@ export function montarPdf(imagens: ImagemPdf[], sequencia: number[], formato: Fo
 
   paginas.forEach((pg, p) => {
     const usadas = Array.from(new Set(pg.itens.map((i) => i.imagem)));
-    const fluxo = pg.itens.map((i) => `q ${num(i.w)} 0 0 ${num(i.h)} ${num(i.x)} ${num(i.y)} cm /Im${i.imagem} Do Q`).join("\n");
+    const fluxo = pg.itens
+      .map((i) => {
+        const tam = 3.5;
+        const larg = CREDITO.length * tam * 0.5;
+        const x = i.x + (i.w - larg) / 2;
+        return (
+          `q ${num(i.w)} 0 0 ${num(i.h)} ${num(i.x)} ${num(i.y)} cm /Im${i.imagem} Do Q\n` +
+          `BT 0.45 g /F1 ${tam} Tf ${num(x)} ${num(i.y + 1.5)} Td (${CREDITO}) Tj ET`
+        );
+      })
+      .join("\n");
     objeto(idConteudo(p));
     texto(`<< /Length ${enc.encode(fluxo).length} >>\nstream\n${fluxo}\nendstream\nendobj\n`);
     objeto(idPagina(p));
     texto(
       `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${num(pg.largura)} ${num(pg.altura)}] /Contents ${idConteudo(p)} 0 R ` +
-        `/Resources << /XObject << ${usadas.map((k) => `/Im${k} ${idImagem(k)} 0 R`).join(" ")} >> >> >>\nendobj\n`,
+        `/Resources << /XObject << ${usadas.map((k) => `/Im${k} ${idImagem(k)} 0 R`).join(" ")} >> /Font << /F1 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >> >>\nendobj\n`,
     );
   });
 
