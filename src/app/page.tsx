@@ -157,6 +157,20 @@ export default function LandingPage() {
                   Abrir a calculadora
                 </Link>
               </div>
+              <div className="rounded-2xl border border-line bg-white/60 p-6">
+                <p className="font-mono text-xs uppercase tracking-widest text-clay mb-2">Ferramenta gratuita</p>
+                <h3 className="font-display text-xl font-medium mb-2">Etiqueta ZPL do Mercado Livre em PDF</h3>
+                <p className="text-ink/70 leading-relaxed mb-4">
+                  Converta a etiqueta de volume do Full, ou qualquer etiqueta ZPL, em PDF para imprimir. Direto no
+                  navegador, sem enviar o arquivo.
+                </p>
+                <Link
+                  href="/etiqueta-zpl-mercado-livre-para-pdf-volume"
+                  className="inline-block rounded-full bg-ink text-paper px-6 py-3 font-medium hover:bg-inkdeep transition-colors"
+                >
+                  Converter etiqueta
+                </Link>
+              </div>
             </div>
           </div>
         </div>

@@ -1,0 +1,144 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import ConversorZpl from "@/components/ConversorZpl";
+import RodapeLegal from "@/components/RodapeLegal";
+
+const URL_PAGINA = "https://www.diegorezendedigital.com.br/etiqueta-zpl-mercado-livre-para-pdf-volume";
+
+export const metadata: Metadata = {
+  title: "Etiqueta ZPL do Mercado Livre para PDF (volume do Full) — grátis | Diego Rezende Digital",
+  description:
+    "Converta a etiqueta ZPL do Mercado Livre, inclusive a etiqueta de volume do Full, em PDF para imprimir. Grátis, sem cadastro, e o arquivo não sai do seu navegador.",
+  alternates: { canonical: URL_PAGINA },
+};
+
+const PERGUNTAS = [
+  {
+    p: "O que é uma etiqueta ZPL?",
+    r: "É o formato de texto que as impressoras térmicas Zebra, e as compatíveis, entendem. Em vez de uma imagem, o arquivo traz comandos (^XA, ^FO, ^BC...) que dizem onde desenhar cada texto, código de barras e QR Code. O Mercado Livre e vários ERPs entregam a etiqueta nesse formato.",
+  },
+  {
+    p: "Meu arquivo fica salvo em algum lugar?",
+    r: "Não. A conversão acontece inteira no seu navegador: o arquivo não é enviado para o nosso servidor nem para nenhum outro serviço, e nada fica guardado.",
+  },
+  {
+    p: "O PDF fica igual ao que sairia na impressora?",
+    r: "Os códigos de barras e QR Codes são gerados a partir dos dados da etiqueta e devem ler normalmente. Os textos usam uma fonte parecida com a da impressora, então pode haver pequenas diferenças de letra. Imprima uma etiqueta e teste a leitura antes de imprimir um lote.",
+  },
+  {
+    p: "Quais códigos a ferramenta desenha?",
+    r: "Code 128, Code 39, Interleaved 2 of 5, EAN-13, EAN-8, UPC-A e QR Code, além de textos, caixas, linhas, círculos e imagens. Códigos Data Matrix e PDF417 ainda não são desenhados: se a etiqueta tiver um, o lugar dele aparece marcado e a ferramenta avisa.",
+  },
+  {
+    p: "Qual o tamanho do PDF?",
+    r: "Por padrão, cada página tem o tamanho da etiqueta (10 × 15 cm na maioria), pronta para a impressora térmica. Também dá para gerar em A4, com 1 ou 4 etiquetas por página.",
+  },
+  {
+    p: "Posso converter várias etiquetas de uma vez?",
+    r: "Sim. Um arquivo pode ter várias etiquetas, e dá para enviar vários arquivos ou um .zip. Todas entram no mesmo PDF, na ordem em que aparecem.",
+  },
+];
+
+const PASSOS = [
+  { t: "Baixe o arquivo ZPL", d: "Pegue a etiqueta em ZPL (arquivo .txt ou .zip) no Mercado Livre ou no seu ERP." },
+  { t: "Solte o arquivo na ferramenta", d: "O PDF fica pronto em segundos, com uma prévia de cada etiqueta." },
+  { t: "Baixe o PDF e imprima", d: "Use o tamanho da etiqueta na impressora térmica ou A4 em uma impressora comum." },
+];
+
+const DADOS_ESTRUTURADOS = {
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  mainEntity: PERGUNTAS.map((q) => ({
+    "@type": "Question",
+    name: q.p,
+    acceptedAnswer: { "@type": "Answer", text: q.r },
+  })),
+};
+
+export default function EtiquetaZplPage() {
+  return (
+    <main className="min-h-screen bg-paper font-body text-ink antialiased">
+      <header className="border-b border-line">
+        <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-5">
+          <Link href="/" className="font-display text-xl font-semibold tracking-tight">
+            Diego Rezende <span className="text-gold">Digital</span>
+          </Link>
+          <nav className="flex items-center gap-4 text-sm">
+            <Link href="/calculadora-gratis" className="hidden hover:underline sm:inline">
+              Calculadora grátis
+            </Link>
+            <Link href="/login" className="rounded-full border border-ink px-4 py-2 transition-colors hover:bg-ink hover:text-paper">
+              Entrar
+            </Link>
+          </nav>
+        </div>
+      </header>
+
+      <section className="mx-auto max-w-6xl px-6 pb-8 pt-12">
+        <p className="mb-4 font-mono text-xs uppercase tracking-[0.2em] text-clay">Ferramenta gratuita</p>
+        <h1 className="font-display text-4xl font-semibold leading-[1.05] tracking-tight md:text-5xl">
+          Etiqueta ZPL do Mercado Livre para PDF
+        </h1>
+        <p className="mt-4 max-w-2xl text-lg leading-relaxed text-ink/70">
+          Converta a etiqueta de volume do Full, ou qualquer etiqueta ZPL do Mercado Livre, em PDF para imprimir. Sem cadastro, e o
+          arquivo não sai do seu navegador.
+        </p>
+      </section>
+
+      <section className="mx-auto max-w-4xl px-6 pb-14">
+        <ConversorZpl />
+      </section>
+
+      <section className="border-t border-line">
+        <div className="mx-auto max-w-6xl px-6 py-14">
+          <h2 className="mb-8 font-display text-2xl font-semibold md:text-3xl">Como converter</h2>
+          <ol className="grid gap-6 md:grid-cols-3">
+            {PASSOS.map((s, i) => (
+              <li key={s.t} className="rounded-2xl border border-line bg-white/60 p-6">
+                <p className="mb-2 font-mono text-xs uppercase tracking-widest text-clay">Passo {i + 1}</p>
+                <h3 className="mb-2 font-display text-lg font-medium">{s.t}</h3>
+                <p className="leading-relaxed text-ink/70">{s.d}</p>
+              </li>
+            ))}
+          </ol>
+        </div>
+      </section>
+
+      <section className="border-t border-line">
+        <div className="mx-auto max-w-4xl px-6 py-14">
+          <h2 className="mb-8 font-display text-2xl font-semibold md:text-3xl">Perguntas frequentes</h2>
+          <div className="space-y-3">
+            {PERGUNTAS.map((q) => (
+              <details key={q.p} className="group rounded-2xl border border-line bg-white/60 p-5">
+                <summary className="cursor-pointer font-medium">{q.p}</summary>
+                <p className="mt-3 leading-relaxed text-ink/70">{q.r}</p>
+              </details>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section className="border-t border-line bg-inkdeep text-paper">
+        <div className="mx-auto max-w-6xl px-6 py-16 text-center">
+          <h2 className="mb-3 font-display text-3xl font-semibold">Vende em marketplace?</h2>
+          <p className="mx-auto mb-8 max-w-xl text-paper/70">
+            Use também a calculadora de lucro grátis e veja quanto sobra de verdade em cada venda.
+          </p>
+          <Link
+            href="/calculadora-gratis"
+            className="inline-block rounded-full bg-gold px-8 py-4 font-medium text-inkdeep transition-colors hover:bg-goldlight"
+          >
+            Abrir a calculadora
+          </Link>
+        </div>
+      </section>
+
+      <footer className="mx-auto max-w-6xl px-6 py-10 text-sm text-ink/50">
+        © {new Date().getFullYear()} Diego Rezende Digital · Conteúdo gratuito para e-commerce.
+        <RodapeLegal />
+      </footer>
+
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(DADOS_ESTRUTURADOS) }} />
+    </main>
+  );
+}

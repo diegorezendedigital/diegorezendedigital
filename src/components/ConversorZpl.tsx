@@ -1,0 +1,325 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { converterZpl, lerArquivos, type Conversao, type EntradaZpl } from "@/lib/zpl/converter";
+import type { FormatoPdf } from "@/lib/zpl/pdf";
+
+type Fonte = { tipo: "arquivos"; entradas: EntradaZpl[] } | { tipo: "texto"; texto: string };
+
+const TAMANHO_MAX = 40 * 1024 * 1024;
+const PREVIAS_VISIVEIS = 12;
+
+const EXEMPLO = `^XA
+^PW800
+^LL1200
+^CI28
+^FO20,20^GB760,1160,4^FS
+^FO40,40^A0N,60,60^FDEtiqueta de exemplo^FS
+^FO40,120^GB720,4,4^FS
+^FO40,140^A0N,36,36^FH\\^FDDestinat\\C3\\A1rio:^FS
+^FO40,190^A0N,44,44^FH\\^FDJo\\C3\\A3o da Silva^FS
+^FO40,250^A0N,36,36^FB720,4,6,L,0^FH\\^FDRua das Flores, 1234 - Apto 56\\&Bairro Jardim Primavera\\&S\\C3\\A3o Paulo - SP  CEP 01234-567^FS
+^FO40,420^GB720,4,4^FS
+^FO60,450^BQN,2,8^FDQA,exemplo-0001^FS
+^FO400,450^A0N,34,34^FDPedido: 2000001234567^FS
+^FO40,860^GB720,4,4^FS
+^BY3,3,160
+^FO80,900^BCN,160,Y,N,N,A^FD43887126055^FS
+^FO40,1100^GB720,60,60,B^FS
+^FO60,1108^FR^A0N,44,44^FDVolume 1/3^FS
+^XZ
+`;
+
+export default function ConversorZpl() {
+  const [fonte, setFonte] = useState<Fonte | null>(null);
+  const [texto, setTexto] = useState("");
+  const [formato, setFormato] = useState<FormatoPdf>("etiqueta");
+  const [repetir, setRepetir] = useState(true);
+  const [dpmm, setDpmm] = useState(0);
+  const [status, setStatus] = useState<"parado" | "convertendo" | "pronto" | "erro">("parado");
+  const [progresso, setProgresso] = useState({ feitas: 0, total: 0 });
+  const [resultado, setResultado] = useState<{ conv: Conversao; pdfUrl: string } | null>(null);
+  const [mensagem, setMensagem] = useState("");
+  const [ignorados, setIgnorados] = useState<string[]>([]);
+  const [arrastando, setArrastando] = useState(false);
+  const rodada = useRef(0);
+  const urls = useRef<string[]>([]);
+  const rolar = useRef(false);
+  const secaoResultado = useRef<HTMLElement | null>(null);
+
+  const liberar = useCallback(() => {
+    urls.current.forEach((u) => URL.revokeObjectURL(u));
+    urls.current = [];
+  }, []);
+
+  useEffect(() => () => liberar(), [liberar]);
+
+  useEffect(() => {
+    if (!fonte) return;
+    const id = ++rodada.current;
+    const entradas: EntradaZpl[] = fonte.tipo === "arquivos" ? fonte.entradas : [{ nome: "texto colado", texto: fonte.texto }];
+    setStatus("convertendo");
+    setMensagem("");
+    setProgresso({ feitas: 0, total: 0 });
+    converterZpl(entradas, { formato, dpmm, repetir }, (feitas, total) => {
+      if (id === rodada.current) setProgresso({ feitas, total });
+    })
+      .then((conv) => {
+        if (id !== rodada.current) {
+          conv.previas.forEach((p) => p.url && URL.revokeObjectURL(p.url));
+          return;
+        }
+        liberar();
+        const pdfUrl = URL.createObjectURL(conv.pdf);
+        urls.current = [pdfUrl, ...conv.previas.map((p) => p.url).filter(Boolean)];
+        setResultado({ conv, pdfUrl });
+        setStatus("pronto");
+        if (rolar.current) {
+          rolar.current = false;
+          setTimeout(() => {
+            const reduzir = typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+            secaoResultado.current?.scrollIntoView({ behavior: reduzir ? "auto" : "smooth", block: "nearest" });
+          }, 60);
+        }
+      })
+      .catch((e) => {
+        if (id !== rodada.current) return;
+        liberar();
+        setResultado(null);
+        setStatus("erro");
+        setMensagem(e instanceof Error ? e.message : "Não foi possível converter esta etiqueta.");
+      });
+  }, [fonte, formato, dpmm, repetir, liberar]);
+
+  const receberArquivos = async (lista: FileList | File[]) => {
+    const arquivos = Array.from(lista);
+    if (!arquivos.length) return;
+    if (arquivos.some((a) => a.size > TAMANHO_MAX)) {
+      liberar();
+      setResultado(null);
+      setStatus("erro");
+      setMensagem("Esse arquivo é grande demais (limite de 40 MB). Separe em arquivos menores.");
+      return;
+    }
+    try {
+      const r = await lerArquivos(arquivos);
+      setIgnorados(r.ignorados);
+      if (!r.entradas.length) {
+        liberar();
+        setResultado(null);
+        setStatus("erro");
+        setMensagem("Não encontrei etiquetas ZPL nesse arquivo. O texto precisa ter comandos como ^XA e ^XZ.");
+        return;
+      }
+      rolar.current = true;
+      setFonte({ tipo: "arquivos", entradas: r.entradas });
+    } catch {
+      liberar();
+      setResultado(null);
+      setStatus("erro");
+      setMensagem("Não consegui ler o arquivo. Tente de novo ou cole o texto do ZPL.");
+    }
+  };
+
+  const conv = resultado?.conv;
+  const ocupado = status === "convertendo";
+
+  return (
+    <div className="space-y-6">
+      <div
+        onDragOver={(e) => {
+          e.preventDefault();
+          setArrastando(true);
+        }}
+        onDragLeave={() => setArrastando(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setArrastando(false);
+          void receberArquivos(e.dataTransfer.files);
+        }}
+        className={`rounded-3xl border-2 border-dashed p-8 text-center transition-colors md:p-12 ${
+          arrastando ? "border-ink bg-white" : "border-line bg-white/60"
+        }`}
+      >
+        <svg className="mx-auto mb-4 h-10 w-10 text-ink/70" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M12 16V4m0 0l-4 4m4-4l4 4" />
+          <path d="M4 16v3a1 1 0 001 1h14a1 1 0 001-1v-3" />
+        </svg>
+        <p className="font-display text-xl font-medium">Solte aqui o arquivo da etiqueta</p>
+        <p className="mt-1 text-sm text-ink/60">ZPL em .txt, .zpl ou .zip (pode ser mais de um arquivo)</p>
+        <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+          <label className="cursor-pointer rounded-full bg-ink px-6 py-3 font-medium text-paper transition-colors hover:bg-inkdeep focus-within:ring-2 focus-within:ring-gold focus-within:ring-offset-2">
+            Escolher arquivo
+            <input
+              type="file"
+              className="sr-only"
+              accept=".txt,.zpl,.zip,.prn,.lbl,text/plain,application/zip"
+              multiple
+              onChange={(e) => {
+                void receberArquivos(e.target.files || []);
+                e.target.value = "";
+              }}
+            />
+          </label>
+          <button
+            type="button"
+            onClick={() => {
+              setIgnorados([]);
+              rolar.current = true;
+              setFonte({ tipo: "texto", texto: EXEMPLO });
+            }}
+            className="rounded-full border border-ink px-6 py-3 font-medium transition-colors hover:bg-ink hover:text-paper"
+          >
+            Testar com uma etiqueta de exemplo
+          </button>
+        </div>
+      </div>
+
+      <details className="rounded-2xl border border-line bg-white/60 p-4">
+        <summary className="cursor-pointer font-medium">Ou cole o texto do ZPL</summary>
+        <textarea
+          value={texto}
+          onChange={(e) => setTexto(e.target.value)}
+          rows={8}
+          spellCheck={false}
+          placeholder="^XA ... ^XZ"
+          aria-label="Texto do ZPL"
+          className="mt-3 w-full rounded-xl border border-line bg-white p-3 font-mono text-xs outline-none focus:border-ink"
+        />
+        <button
+          type="button"
+          disabled={!texto.trim() || ocupado}
+          onClick={() => {
+            setIgnorados([]);
+            rolar.current = true;
+            setFonte({ tipo: "texto", texto });
+          }}
+          className="mt-3 rounded-full bg-ink px-6 py-2.5 text-sm font-medium text-paper transition-colors hover:bg-inkdeep disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          Converter texto
+        </button>
+      </details>
+
+      <div className="grid gap-4 md:grid-cols-2">
+        <label className="block">
+          <span className="mb-1 block text-sm font-medium">Formato do PDF</span>
+          <select
+            value={formato}
+            onChange={(e) => setFormato(e.target.value as FormatoPdf)}
+            className="w-full rounded-xl border border-line bg-white px-3 py-2.5 text-sm outline-none focus:border-ink"
+          >
+            <option value="etiqueta">Tamanho da etiqueta (térmica)</option>
+            <option value="a4-1">A4 com 1 etiqueta por página</option>
+            <option value="a4-4">A4 com 4 etiquetas por página</option>
+          </select>
+        </label>
+        <label className="flex items-start gap-3 rounded-xl border border-line bg-white px-3 py-2.5 text-sm">
+          <input type="checkbox" checked={repetir} onChange={(e) => setRepetir(e.target.checked)} className="mt-0.5 h-4 w-4 accent-[#2A1F85]" />
+          <span>
+            Repetir a etiqueta conforme a quantidade pedida no arquivo
+            <span className="block text-xs text-ink/50">É o ^PQ do ZPL. Desmarque para uma página por etiqueta.</span>
+          </span>
+        </label>
+      </div>
+
+      <details className="text-sm">
+        <summary className="cursor-pointer text-ink/70">Opções avançadas</summary>
+        <label className="mt-3 block max-w-sm">
+          <span className="mb-1 block text-sm font-medium">Resolução da impressora do arquivo</span>
+          <select
+            value={dpmm}
+            onChange={(e) => setDpmm(Number(e.target.value))}
+            className="w-full rounded-xl border border-line bg-white px-3 py-2.5 text-sm outline-none focus:border-ink"
+          >
+            <option value={0}>Automática (recomendado)</option>
+            <option value={8}>203 dpi (8 pontos por mm), a mais comum</option>
+            <option value={12}>300 dpi (12 pontos por mm)</option>
+            <option value={24}>600 dpi (24 pontos por mm)</option>
+          </select>
+          <span className="mt-1 block text-xs text-ink/50">O ZPL não informa a resolução. No modo automático ela é deduzida do tamanho da etiqueta; mude só se o PDF sair com a medida errada.</span>
+        </label>
+      </details>
+
+      <div aria-live="polite">
+        {ocupado && (
+          <div role="status" className="rounded-2xl border border-line bg-white p-4 text-sm">
+            Convertendo{progresso.total ? `: etiqueta ${progresso.feitas} de ${progresso.total}` : "…"}
+          </div>
+        )}
+        {status === "erro" && (
+          <div role="alert" className="rounded-2xl border border-clay/40 bg-clay/10 p-4 text-sm">
+            {mensagem}
+          </div>
+        )}
+      </div>
+
+      {ignorados.length > 0 && (
+        <p className="rounded-2xl border border-line bg-white p-4 text-sm text-ink/70">
+          Arquivos que não pareciam ZPL e foram ignorados: {ignorados.join(", ")}
+        </p>
+      )}
+
+      {conv && resultado && (
+        <section
+          ref={secaoResultado}
+          className={`rounded-3xl border border-line bg-white p-6 transition-opacity ${ocupado ? "opacity-60" : ""}`}
+          aria-label="Resultado da conversão"
+        >
+          <p className="font-display text-xl font-medium">
+            {conv.etiquetas === 1 ? "1 etiqueta pronta" : `${conv.etiquetas} etiquetas prontas`}
+            <span className="font-body text-base font-normal text-ink/60">
+              {" "}
+              em um PDF de {conv.paginas === 1 ? "1 página" : `${conv.paginas} páginas`}
+            </span>
+          </p>
+
+          {conv.avisos.length > 0 && (
+            <ul className="mt-4 space-y-1 rounded-2xl border border-gold/60 bg-gold/15 p-4 text-sm">
+              {conv.avisos.map((a) => (
+                <li key={a}>{a}</li>
+              ))}
+            </ul>
+          )}
+
+          <div className="mt-5 flex flex-wrap gap-3">
+            <a
+              href={resultado.pdfUrl}
+              download="etiquetas.pdf"
+              className="rounded-full bg-gold px-6 py-3 font-medium text-inkdeep transition-colors hover:bg-goldlight"
+            >
+              Baixar PDF
+            </a>
+            <a
+              href={resultado.pdfUrl}
+              target="_blank"
+              rel="noopener"
+              className="rounded-full border border-ink px-6 py-3 font-medium transition-colors hover:bg-ink hover:text-paper"
+            >
+              Abrir para imprimir
+            </a>
+          </div>
+
+          <ul className={`mt-6 grid gap-4 ${conv.previas.length === 1 ? "max-w-xs grid-cols-1" : "grid-cols-2 sm:grid-cols-3 md:grid-cols-4"}`}>
+            {conv.previas.slice(0, PREVIAS_VISIVEIS).map((p, i) => (
+              <li key={i}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={p.url} alt={`Prévia da etiqueta ${i + 1}`} className="w-full border border-line bg-white" />
+                <p className="mt-1 text-xs text-ink/50">
+                  {Math.round(p.larguraMm)} × {Math.round(p.alturaMm)} mm{p.copias > 1 ? ` · ${p.copias} cópias` : ""}
+                </p>
+              </li>
+            ))}
+          </ul>
+          {conv.previas.length > PREVIAS_VISIVEIS && (
+            <p className="mt-3 text-sm text-ink/60">Mais {conv.previas.length - PREVIAS_VISIVEIS} etiquetas no PDF.</p>
+          )}
+        </section>
+      )}
+
+      <p className="text-xs text-ink/50">
+        A conversão acontece no seu navegador: o arquivo não é enviado nem guardado em nenhum servidor. Antes de imprimir muitas etiquetas,
+        imprima uma e teste a leitura do código.
+      </p>
+    </div>
+  );
+}
