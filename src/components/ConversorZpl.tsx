@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { converterZpl, lerArquivos, type Conversao, type EntradaZpl } from "@/lib/zpl/converter";
-import type { FormatoPdf } from "@/lib/zpl/pdf";
+import { ehTamanhoPadrao, type FormatoPdf } from "@/lib/zpl/pdf";
 
 type Fonte = { tipo: "arquivos"; entradas: EntradaZpl[] } | { tipo: "texto"; texto: string };
 
@@ -30,15 +30,59 @@ const EXEMPLO = `^XA
 ^XZ
 `;
 
+const FORMATOS: { id: FormatoPdf; titulo: string; detalhe: string; arquivo: string }[] = [
+  {
+    id: "100x150",
+    titulo: "ZPL para etiqueta PDF 100x150 mm",
+    detalhe: "Uma etiqueta por página, no tamanho da etiqueta térmica. Para a impressora térmica.",
+    arquivo: "etiquetas-100x150.pdf",
+  },
+  {
+    id: "a4",
+    titulo: "ZPL para etiqueta PDF A4 dividida por cada etiqueta com 100x150",
+    detalhe: "Folha A4 dividida em 4 partes, com uma etiqueta em cada. Para a impressora comum: imprima e recorte.",
+    arquivo: "etiquetas-a4.pdf",
+  },
+];
+
+/** Desenho pequeno de como a página do PDF fica. */
+function MiniPagina({ formato }: { formato: FormatoPdf }) {
+  return (
+    <svg viewBox="0 0 44 60" className="h-16 w-12 shrink-0 text-ink" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
+      {formato === "100x150" ? (
+        <>
+          <rect x="7" y="4" width="30" height="52" rx="2" fill="#fff" />
+          <rect x="11" y="9" width="10" height="10" strokeWidth="1" />
+          <path d="M11 26h22M11 31h22M11 36h14" strokeWidth="1" />
+          <path d="M11 45v6M14 45v6M16 45v6M20 45v6M23 45v6M27 45v6M30 45v6" strokeWidth="1" />
+        </>
+      ) : (
+        <>
+          <rect x="4" y="4.5" width="36" height="51" rx="1.5" fill="#fff" />
+          <path d="M22 4.5v51M4 30h36" strokeDasharray="2 2" strokeWidth="1" />
+          {[
+            [7, 8],
+            [25, 8],
+            [7, 34],
+            [25, 34],
+          ].map(([x, y]) => (
+            <rect key={`${x}-${y}`} x={x} y={y} width="12" height="18" rx="1" strokeWidth="1" />
+          ))}
+        </>
+      )}
+    </svg>
+  );
+}
+
 export default function ConversorZpl() {
   const [fonte, setFonte] = useState<Fonte | null>(null);
   const [texto, setTexto] = useState("");
-  const [formato, setFormato] = useState<FormatoPdf>("etiqueta");
+  const [formato, setFormato] = useState<FormatoPdf>("100x150");
   const [repetir, setRepetir] = useState(true);
   const [dpmm, setDpmm] = useState(0);
   const [status, setStatus] = useState<"parado" | "convertendo" | "pronto" | "erro">("parado");
   const [progresso, setProgresso] = useState({ feitas: 0, total: 0 });
-  const [resultado, setResultado] = useState<{ conv: Conversao; pdfUrl: string } | null>(null);
+  const [resultado, setResultado] = useState<{ conv: Conversao; pdfUrl: string; formato: FormatoPdf } | null>(null);
   const [mensagem, setMensagem] = useState("");
   const [ignorados, setIgnorados] = useState<string[]>([]);
   const [arrastando, setArrastando] = useState(false);
@@ -53,6 +97,11 @@ export default function ConversorZpl() {
   }, []);
 
   useEffect(() => () => liberar(), [liberar]);
+
+  // O link da página inicial pode abrir já no formato A4 (?formato=a4)
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("formato") === "a4") setFormato("a4");
+  }, []);
 
   useEffect(() => {
     if (!fonte) return;
@@ -72,7 +121,7 @@ export default function ConversorZpl() {
         liberar();
         const pdfUrl = URL.createObjectURL(conv.pdf);
         urls.current = [pdfUrl, ...conv.previas.map((p) => p.url).filter(Boolean)];
-        setResultado({ conv, pdfUrl });
+        setResultado({ conv, pdfUrl, formato });
         setStatus("pronto");
         if (rolar.current) {
           rolar.current = false;
@@ -126,6 +175,52 @@ export default function ConversorZpl() {
 
   return (
     <div className="space-y-6">
+      <fieldset>
+        <legend className="mb-1 font-display text-xl font-medium">Formato do PDF</legend>
+        <p className="mb-4 flex flex-wrap items-center gap-x-2 text-sm text-ink/60">
+          <span className="font-medium text-ink">Mercado Livre</span>
+          <svg viewBox="0 0 8 12" className="h-3 w-2" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M1.5 1.5L6 6l-4.5 4.5" />
+          </svg>
+          <span className="font-medium text-ink">Etiqueta volume</span>
+        </p>
+        <div className="grid gap-3 md:grid-cols-2">
+          {FORMATOS.map((f) => {
+            const ativo = f.id === formato;
+            return (
+              <label key={f.id} className="relative block cursor-pointer">
+                <input
+                  type="radio"
+                  name="formato-pdf"
+                  value={f.id}
+                  checked={ativo}
+                  onChange={() => setFormato(f.id)}
+                  className="peer sr-only"
+                />
+                <span
+                  className={`flex h-full items-start gap-4 rounded-2xl border p-4 pr-11 transition-colors peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-gold ${
+                    ativo ? "border-ink bg-white shadow-sm ring-1 ring-ink" : "border-line bg-white/60 hover:border-ink/40"
+                  }`}
+                >
+                  <MiniPagina formato={f.id} />
+                  <span className="block">
+                    <span className="block font-medium leading-snug">{f.titulo}</span>
+                    <span className="mt-1 block text-sm leading-relaxed text-ink/60">{f.detalhe}</span>
+                  </span>
+                </span>
+                {ativo && (
+                  <span className="pointer-events-none absolute right-3 top-3 grid h-5 w-5 place-items-center rounded-full bg-ink text-paper" aria-hidden="true">
+                    <svg viewBox="0 0 12 12" className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M2.5 6.5l2.5 2.5 4.5-5.5" />
+                    </svg>
+                  </span>
+                )}
+              </label>
+            );
+          })}
+        </div>
+      </fieldset>
+
       <div
         onDragOver={(e) => {
           e.preventDefault();
@@ -200,27 +295,13 @@ export default function ConversorZpl() {
         </button>
       </details>
 
-      <div className="grid gap-4 md:grid-cols-2">
-        <label className="block">
-          <span className="mb-1 block text-sm font-medium">Formato do PDF</span>
-          <select
-            value={formato}
-            onChange={(e) => setFormato(e.target.value as FormatoPdf)}
-            className="w-full rounded-xl border border-line bg-white px-3 py-2.5 text-sm outline-none focus:border-ink"
-          >
-            <option value="etiqueta">Tamanho da etiqueta (térmica)</option>
-            <option value="a4-1">A4 com 1 etiqueta por página</option>
-            <option value="a4-4">A4 com 4 etiquetas por página</option>
-          </select>
-        </label>
-        <label className="flex items-start gap-3 rounded-xl border border-line bg-white px-3 py-2.5 text-sm">
-          <input type="checkbox" checked={repetir} onChange={(e) => setRepetir(e.target.checked)} className="mt-0.5 h-4 w-4 accent-[#2A1F85]" />
-          <span>
-            Repetir a etiqueta conforme a quantidade pedida no arquivo
-            <span className="block text-xs text-ink/50">É o ^PQ do ZPL. Desmarque para uma página por etiqueta.</span>
-          </span>
-        </label>
-      </div>
+      <label className="flex max-w-xl items-start gap-3 rounded-xl border border-line bg-white px-3 py-2.5 text-sm">
+        <input type="checkbox" checked={repetir} onChange={(e) => setRepetir(e.target.checked)} className="mt-0.5 h-4 w-4 accent-[#2A1F85]" />
+        <span>
+          Repetir a etiqueta conforme a quantidade pedida no arquivo
+          <span className="block text-xs text-ink/50">É o ^PQ do ZPL. Desmarque para uma etiqueta só de cada.</span>
+        </span>
+      </label>
 
       <details className="text-sm">
         <summary className="cursor-pointer text-ink/70">Opções avançadas</summary>
@@ -265,6 +346,7 @@ export default function ConversorZpl() {
           className={`rounded-3xl border border-line bg-white p-6 transition-opacity ${ocupado ? "opacity-60" : ""}`}
           aria-label="Resultado da conversão"
         >
+          <p className="mb-1 text-sm text-ink/60">{FORMATOS.find((f) => f.id === resultado.formato)?.titulo}</p>
           <p className="font-display text-xl font-medium">
             {conv.etiquetas === 1 ? "1 etiqueta pronta" : `${conv.etiquetas} etiquetas prontas`}
             <span className="font-body text-base font-normal text-ink/60">
@@ -284,7 +366,7 @@ export default function ConversorZpl() {
           <div className="mt-5 flex flex-wrap gap-3">
             <a
               href={resultado.pdfUrl}
-              download="etiquetas.pdf"
+              download={FORMATOS.find((f) => f.id === resultado.formato)?.arquivo ?? "etiquetas.pdf"}
               className="rounded-full bg-gold px-6 py-3 font-medium text-inkdeep transition-colors hover:bg-goldlight"
             >
               Baixar PDF
@@ -305,7 +387,8 @@ export default function ConversorZpl() {
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={p.url} alt={`Prévia da etiqueta ${i + 1}`} className="w-full border border-line bg-white" />
                 <p className="mt-1 text-xs text-ink/50">
-                  {Math.round(p.larguraMm)} × {Math.round(p.alturaMm)} mm{p.copias > 1 ? ` · ${p.copias} cópias` : ""}
+                  {ehTamanhoPadrao(p.larguraMm, p.alturaMm) ? "100 × 150" : `${Math.round(p.larguraMm)} × ${Math.round(p.alturaMm)}`} mm
+                  {p.copias > 1 ? ` · ${p.copias} cópias` : ""}
                 </p>
               </li>
             ))}

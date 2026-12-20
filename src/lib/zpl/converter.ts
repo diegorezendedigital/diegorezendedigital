@@ -3,7 +3,7 @@
 import { lerZip } from "./compactacao";
 import { canvasParaCinza, desenharRotulo, miniatura } from "./desenho";
 import { interpretarZpl } from "./interpretador";
-import { comprimirCinza, montarPdf, type FormatoPdf, type ImagemPdf } from "./pdf";
+import { comprimirCinza, ehTamanhoPadrao, escalaNaFolha, montarPdf, type FormatoPdf, type ImagemPdf } from "./pdf";
 
 export interface EntradaZpl {
   nome: string;
@@ -98,6 +98,8 @@ export async function lerArquivos(arquivos: File[]): Promise<{ entradas: Entrada
 
 const respirar = () => new Promise<void>((r) => setTimeout(r, 0));
 
+const mm = (v: number) => String(Math.round(v * 10) / 10).replace(".", ",");
+
 export async function converterZpl(
   entradas: EntradaZpl[],
   opc: OpcoesConversao,
@@ -136,6 +138,20 @@ export async function converterZpl(
     const { rotulo, arquivo, dpmm } = rotulos[k];
     let escala = dpmm <= 8 ? 2 : 1;
     while (escala > 1 && rotulo.largura * rotulo.altura * escala * escala > 26_000_000) escala--;
+    const larguraMm = rotulo.largura / dpmm;
+    const alturaMm = rotulo.altura / dpmm;
+    if (opc.formato === "100x150" && !ehTamanhoPadrao(larguraMm, alturaMm)) {
+      avisos.add(
+        `Uma etiqueta mede ${mm(larguraMm)} × ${mm(alturaMm)} mm, e não 100 × 150 mm. No PDF ela ficou do tamanho dela. ` +
+          `Se a medida estiver errada, mude a resolução em "Opções avançadas".`,
+      );
+    }
+    if (opc.formato === "a4") {
+      const esc = escalaNaFolha(larguraMm, alturaMm);
+      if (esc < 0.9) {
+        avisos.add(`Uma etiqueta mede ${mm(larguraMm)} × ${mm(alturaMm)} mm e foi reduzida para ${Math.round(esc * 100)}% para caber numa das 4 partes da folha A4.`);
+      }
+    }
     const canvas = desenharRotulo(rotulo, escala);
     const cinza = canvasParaCinza(canvas);
     const comp = await comprimirCinza(cinza);
@@ -144,15 +160,15 @@ export async function converterZpl(
       altura: canvas.height,
       filtro: comp.filtro,
       dados: comp.dados,
-      larguraMm: rotulo.largura / dpmm,
-      alturaMm: rotulo.altura / dpmm,
+      larguraMm,
+      alturaMm,
     });
     const vezes = opc.repetir ? rotulo.copias : 1;
     for (let v = 0; v < vezes; v++) sequencia.push(k);
     previas.push({
       url: await miniatura(canvas, 480),
-      larguraMm: rotulo.largura / dpmm,
-      alturaMm: rotulo.altura / dpmm,
+      larguraMm,
+      alturaMm,
       copias: vezes,
       arquivo,
     });
@@ -162,6 +178,6 @@ export async function converterZpl(
   }
 
   const pdf = montarPdf(imagens, sequencia, opc.formato);
-  const paginas = opc.formato === "a4-4" ? Math.ceil(sequencia.length / 4) : sequencia.length;
+  const paginas = opc.formato === "a4" ? Math.ceil(sequencia.length / 4) : sequencia.length;
   return { pdf, paginas, etiquetas: sequencia.length, previas, avisos: Array.from(avisos) };
 }

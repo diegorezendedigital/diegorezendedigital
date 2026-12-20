@@ -1,7 +1,27 @@
 // Gerador de PDF mínimo: cada etiqueta entra como uma imagem em tons de cinza.
 // Nada é enviado para fora; o arquivo é montado aqui, no navegador.
 
-export type FormatoPdf = "etiqueta" | "a4-1" | "a4-4";
+/**
+ * "100x150": uma etiqueta por página, com a página em 100 × 150 mm (impressora térmica).
+ * "a4": folha A4 dividida em 4 partes (2 × 2), com uma etiqueta 100 × 150 em cada (impressora comum).
+ */
+export type FormatoPdf = "100x150" | "a4";
+
+const PADRAO_L_MM = 100;
+const PADRAO_A_MM = 150;
+/** Uma das 4 partes da folha A4 (210 × 297 mm). */
+const PARTE_L_MM = 105;
+const PARTE_A_MM = 148.5;
+
+/** A etiqueta tem o tamanho de 100 × 150 mm? Aceita até 8% de diferença (4 × 6 pol = 101,6 × 152,4 mm). */
+export function ehTamanhoPadrao(larguraMm: number, alturaMm: number): boolean {
+  return Math.abs(larguraMm / PADRAO_L_MM - 1) <= 0.08 && Math.abs(alturaMm / PADRAO_A_MM - 1) <= 0.08;
+}
+
+/** Quanto a etiqueta encolhe para caber numa parte da folha A4 (1 = tamanho real). */
+export function escalaNaFolha(larguraMm: number, alturaMm: number): number {
+  return Math.min(1, PARTE_L_MM / larguraMm, PARTE_A_MM / alturaMm);
+}
 
 export interface ImagemPdf {
   largura: number;
@@ -89,36 +109,41 @@ interface Pagina {
 
 function paginar(imagens: ImagemPdf[], sequencia: number[], formato: FormatoPdf): Pagina[] {
   const paginas: Pagina[] = [];
-  if (formato === "etiqueta") {
+  if (formato === "100x150") {
+    const pgL = PADRAO_L_MM * PT_POR_MM;
+    const pgA = PADRAO_A_MM * PT_POR_MM;
     for (const k of sequencia) {
       const im = imagens[k];
-      const w = im.larguraMm * PT_POR_MM;
-      const h = im.alturaMm * PT_POR_MM;
-      paginas.push({ largura: w, altura: h, itens: [{ imagem: k, x: 0, y: 0, w, h }] });
+      const w0 = im.larguraMm * PT_POR_MM;
+      const h0 = im.alturaMm * PT_POR_MM;
+      if (!ehTamanhoPadrao(im.larguraMm, im.alturaMm)) {
+        // etiqueta de outro tamanho: a página fica do tamanho dela (a tela avisa)
+        paginas.push({ largura: w0, altura: h0, itens: [{ imagem: k, x: 0, y: 0, w: w0, h: h0 }] });
+        continue;
+      }
+      // quase 100 × 150 (ex.: 4 × 6 pol): a página é exatamente 100 × 150 mm e a etiqueta entra inteira, centralizada
+      const esc = Math.min(pgL / w0, pgA / h0);
+      const w = w0 * esc;
+      const h = h0 * esc;
+      paginas.push({ largura: pgL, altura: pgA, itens: [{ imagem: k, x: (pgL - w) / 2, y: (pgA - h) / 2, w, h }] });
     }
     return paginas;
   }
-  const colunas = formato === "a4-4" ? 2 : 1;
-  const linhas = formato === "a4-4" ? 2 : 1;
-  const margem = formato === "a4-4" ? 0 : 10 * PT_POR_MM;
-  const celulaL = (A4_L - 2 * margem) / colunas;
-  const celulaA = (A4_A - 2 * margem) / linhas;
-  const porPagina = colunas * linhas;
-  for (let i = 0; i < sequencia.length; i += porPagina) {
+  // A4 dividida em 4 partes (2 × 2): uma etiqueta em cada, centralizada, sem aumentar
+  const parteL = A4_L / 2;
+  const parteA = A4_A / 2;
+  for (let i = 0; i < sequencia.length; i += 4) {
     const pg: Pagina = { largura: A4_L, altura: A4_A, itens: [] };
-    for (let q = 0; q < porPagina && i + q < sequencia.length; q++) {
+    for (let q = 0; q < 4 && i + q < sequencia.length; q++) {
       const k = sequencia[i + q];
       const im = imagens[k];
       const w0 = im.larguraMm * PT_POR_MM;
       const h0 = im.alturaMm * PT_POR_MM;
-      const esc = Math.min(1, celulaL / w0, celulaA / h0);
+      const esc = Math.min(1, parteL / w0, parteA / h0);
       const w = w0 * esc;
       const h = h0 * esc;
-      const col = q % colunas;
-      const lin = Math.floor(q / colunas);
-      // 1 por página: canto de cima à esquerda; 4 por página: centralizada em cada quadrante
-      const x = margem + col * celulaL + (formato === "a4-4" ? (celulaL - w) / 2 : 0);
-      const topo = margem + lin * celulaA + (formato === "a4-4" ? (celulaA - h) / 2 : 0);
+      const topo = Math.floor(q / 2) * parteA + (parteA - h) / 2;
+      const x = (q % 2) * parteL + (parteL - w) / 2;
       pg.itens.push({ imagem: k, x, y: A4_A - topo - h, w, h });
     }
     paginas.push(pg);

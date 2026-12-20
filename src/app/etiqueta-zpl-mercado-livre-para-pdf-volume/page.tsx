@@ -6,9 +6,9 @@ import RodapeLegal from "@/components/RodapeLegal";
 const URL_PAGINA = "https://www.diegorezendedigital.com.br/etiqueta-zpl-mercado-livre-para-pdf-volume";
 
 export const metadata: Metadata = {
-  title: "Etiqueta ZPL do Mercado Livre para PDF (volume do Full) — grátis | Diego Rezende Digital",
+  title: "Etiqueta ZPL do Mercado Livre para PDF 100x150 e A4 (volume do Full) — grátis | Diego Rezende Digital",
   description:
-    "Converta a etiqueta ZPL do Mercado Livre, inclusive a etiqueta de volume do Full, em PDF para imprimir. Grátis, sem cadastro, e o arquivo não sai do seu navegador.",
+    "Converta a etiqueta ZPL do Mercado Livre, inclusive a etiqueta de volume do Full, em PDF 100x150 mm ou em folha A4 dividida por etiqueta. Grátis, sem cadastro, e o arquivo não sai do seu navegador.",
   alternates: { canonical: URL_PAGINA },
 };
 
@@ -31,7 +31,7 @@ const PERGUNTAS = [
   },
   {
     p: "Qual o tamanho do PDF?",
-    r: "Por padrão, cada página tem o tamanho da etiqueta (10 × 15 cm na maioria), pronta para a impressora térmica. Também dá para gerar em A4, com 1 ou 4 etiquetas por página.",
+    r: "Você escolhe entre dois formatos. \"ZPL para etiqueta PDF 100x150 mm\" gera uma página de 100 × 150 mm para cada etiqueta, para a impressora térmica. \"ZPL para etiqueta PDF A4 dividida por cada etiqueta com 100x150\" gera folhas A4 divididas em 4 partes de 105 × 148,5 mm, com uma etiqueta em cada, para imprimir em impressora comum e recortar. Na folha A4 a etiqueta de 100 × 150 mm fica em cerca de 99% do tamanho real, só o que precisa para caber.",
   },
   {
     p: "Posso converter várias etiquetas de uma vez?",
@@ -41,8 +41,8 @@ const PERGUNTAS = [
 
 const PASSOS = [
   { t: "Baixe o arquivo ZPL", d: "Pegue a etiqueta em ZPL (arquivo .txt ou .zip) no Mercado Livre ou no seu ERP." },
-  { t: "Solte o arquivo na ferramenta", d: "O PDF fica pronto em segundos, com uma prévia de cada etiqueta." },
-  { t: "Baixe o PDF e imprima", d: "Use o tamanho da etiqueta na impressora térmica ou A4 em uma impressora comum." },
+  { t: "Escolha o formato e solte o arquivo", d: "O PDF fica pronto em segundos, com uma prévia de cada etiqueta." },
+  { t: "Baixe o PDF e imprima", d: "O PDF 100x150 mm vai para a impressora térmica. O PDF A4 vai para uma impressora comum: imprima e recorte cada etiqueta." },
 ];
 
 const DADOS_ESTRUTURADOS = {
@@ -80,8 +80,8 @@ export default function EtiquetaZplPage() {
           Etiqueta ZPL do Mercado Livre para PDF
         </h1>
         <p className="mt-4 max-w-2xl text-lg leading-relaxed text-ink/70">
-          Converta a etiqueta de volume do Full, ou qualquer etiqueta ZPL do Mercado Livre, em PDF para imprimir. Sem cadastro, e o
-          arquivo não sai do seu navegador.
+          Converta a etiqueta de volume do Full, ou qualquer etiqueta ZPL do Mercado Livre, em PDF 100x150 mm ou em folha A4 dividida
+          por etiqueta. Sem cadastro, e o arquivo não sai do seu navegador.
         </p>
       </section>
 

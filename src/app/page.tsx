@@ -159,17 +159,32 @@ export default function LandingPage() {
               </div>
               <div className="rounded-2xl border border-line bg-white/60 p-6">
                 <p className="font-mono text-xs uppercase tracking-widest text-clay mb-2">Ferramenta gratuita</p>
-                <h3 className="font-display text-xl font-medium mb-2">Etiqueta ZPL do Mercado Livre em PDF</h3>
+                <h3 className="font-display text-xl font-medium">Mercado Livre</h3>
+                <p className="mb-3 text-ink/60">Etiqueta volume</p>
                 <p className="text-ink/70 leading-relaxed mb-4">
-                  Converta a etiqueta de volume do Full, ou qualquer etiqueta ZPL, em PDF para imprimir. Direto no
-                  navegador, sem enviar o arquivo.
+                  Converta a etiqueta ZPL do Full em PDF. Direto no navegador, sem enviar o arquivo.
                 </p>
-                <Link
-                  href="/etiqueta-zpl-mercado-livre-para-pdf-volume"
-                  className="inline-block rounded-full bg-ink text-paper px-6 py-3 font-medium hover:bg-inkdeep transition-colors"
-                >
-                  Converter etiqueta
-                </Link>
+                <ul className="space-y-2">
+                  {[
+                    { t: "ZPL para etiqueta PDF 100x150 mm", href: "/etiqueta-zpl-mercado-livre-para-pdf-volume" },
+                    {
+                      t: "ZPL para etiqueta PDF A4 dividida por cada etiqueta com 100x150",
+                      href: "/etiqueta-zpl-mercado-livre-para-pdf-volume?formato=a4",
+                    },
+                  ].map((l) => (
+                    <li key={l.href}>
+                      <Link
+                        href={l.href}
+                        className="flex items-center justify-between gap-3 rounded-xl border border-line bg-paper px-4 py-3 font-medium hover:border-ink hover:bg-white transition-colors"
+                      >
+                        <span>{l.t}</span>
+                        <svg viewBox="0 0 8 12" className="h-3 w-2 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M1.5 1.5L6 6l-4.5 4.5" />
+                        </svg>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
               </div>
             </div>
           </div>
