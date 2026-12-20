@@ -1,0 +1,326 @@
+"use client";
+
+import { useMemo, useRef, useState } from "react";
+import { lerInbound } from "@/lib/etiquetas-full/inbound-ml";
+import {
+  gerarPdf,
+  montarPaginas,
+  OPCOES_PADRAO,
+  paginaSvg,
+  type EtiquetaProduto,
+  type Modo,
+  type Opcoes,
+} from "@/lib/etiquetas-full/etiqueta-produto";
+
+interface Linha {
+  id: number;
+  marcar: boolean;
+  codigo: string;
+  sku: string;
+  titulo: string;
+  copias: string;
+  nota: string;
+}
+
+const EXEMPLO: Omit<Linha, "id">[] = [
+  { marcar: true, codigo: "ABCD12345", sku: "SKU-EXEMPLO-01", titulo: "Garrafa Térmica Inox 1 Litro Preta", copias: "12", nota: "Etiquetagem obrigatória" },
+  { marcar: true, codigo: "WXYZ67890", sku: "SKU-EXEMPLO-02", titulo: "Organizador de Gavetas Kit com 6 Peças Transparente", copias: "30", nota: "Etiquetagem obrigatória" },
+];
+
+const FORMATOS: { id: Modo; titulo: string; detalhe: string }[] = [
+  { id: "a4", titulo: "Folha A4 com 18 etiquetas", detalhe: "Etiquetas de 63,5 × 46,6 mm, 3 colunas por 6 linhas. Para a impressora comum." },
+  { id: "rolo", titulo: "Rolo térmico, 2 colunas de 40 × 25 mm", detalhe: "Uma linha com 2 etiquetas por página. Para a impressora térmica." },
+];
+
+let proximoId = 1;
+
+export default function ConversorProduto() {
+  const [linhas, setLinhas] = useState<Linha[]>([]);
+  const [frete, setFrete] = useState("");
+  const [avisos, setAvisos] = useState<string[]>([]);
+  const [erro, setErro] = useState("");
+  const [lendo, setLendo] = useState(false);
+  const [arrastando, setArrastando] = useState(false);
+  const [o, setO] = useState<Opcoes>(OPCOES_PADRAO);
+  const [pagina, setPagina] = useState(0);
+  const entrada = useRef<HTMLInputElement>(null);
+
+  const mudar = (p: Partial<Opcoes>) => setO((a) => ({ ...a, ...p }));
+  const editar = (id: number, p: Partial<Linha>) => setLinhas((l) => l.map((x) => (x.id === id ? { ...x, ...p } : x)));
+
+  async function ler(arquivo: File | undefined) {
+    if (!arquivo) return;
+    setErro("");
+    setLendo(true);
+    try {
+      const bytes = new Uint8Array(await arquivo.arrayBuffer());
+      const r = lerInbound(bytes, arquivo.name);
+      if (!r.itens.length) throw new Error("Não encontrei produtos nesse PDF. Confira se é a lista de produtos do envio do Full ou adicione os produtos à mão.");
+      setFrete(r.frete);
+      setAvisos(r.avisos);
+      setLinhas(
+        r.itens.map((i) => ({
+          id: proximoId++,
+          marcar: i.identificacao !== "universal",
+          codigo: i.codigoMl,
+          sku: i.sku,
+          titulo: i.titulo,
+          copias: String(i.unidades ?? 1),
+          nota: i.identificacaoTexto,
+        })),
+      );
+      setPagina(0);
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : "Não consegui ler esse arquivo.");
+    }
+    setLendo(false);
+  }
+
+  const itens: EtiquetaProduto[] = useMemo(
+    () =>
+      linhas
+        .filter((l) => l.marcar && /^[A-Za-z0-9]{3,20}$/.test(l.codigo.trim()))
+        .map((l) => ({ codigo: l.codigo.trim().toUpperCase(), sku: l.sku, titulo: l.titulo, copias: Math.max(0, Math.min(5000, parseInt(l.copias, 10) || 0)) })),
+    [linhas, ],
+  );
+  const total = itens.reduce((a, i) => a + i.copias, 0);
+  const paginas = useMemo(() => (total ? montarPaginas(itens, o) : []), [itens, o, total]);
+  const atual = Math.min(pagina, Math.max(0, paginas.length - 1));
+  const invalidas = linhas.filter((l) => l.marcar && !/^[A-Za-z0-9]{3,20}$/.test(l.codigo.trim())).length;
+
+  function baixar() {
+    const pdf = gerarPdf(paginas);
+    const url = URL.createObjectURL(new Blob([pdf as BlobPart], { type: "application/pdf" }));
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `etiquetas-produto-${o.modo === "a4" ? "a4" : "rolo"}${frete ? "-" + frete : ""}.pdf`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+  }
+
+  const campo = "w-full rounded-lg border border-line bg-white px-3 py-2 text-sm focus:border-ink focus:outline-none";
+  const num = (v: number, set: (n: number) => void, passo = 0.1) => (
+    <input type="number" step={passo} value={v} onChange={(e) => set(parseFloat(e.target.value) || 0)} className={campo} />
+  );
+
+  return (
+    <div className="space-y-8">
+      <section>
+        <h2 className="mb-3 font-display text-xl font-semibold">1. Envie o PDF do envio (inbound)</h2>
+        <div
+          onDragOver={(e) => {
+            e.preventDefault();
+            setArrastando(true);
+          }}
+          onDragLeave={() => setArrastando(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setArrastando(false);
+            ler(e.dataTransfer.files[0]);
+          }}
+          className={`rounded-2xl border-2 border-dashed p-8 text-center transition-colors ${arrastando ? "border-gold bg-gold/10" : "border-line bg-white/60"}`}
+        >
+          <p className="mb-1 font-medium">Solte aqui o PDF &quot;Lista de produtos e instruções de preparação&quot;</p>
+          <p className="mb-4 text-sm text-ink/60">Ele fica no seu navegador: nada é enviado para fora.</p>
+          <div className="flex flex-wrap justify-center gap-3">
+            <button type="button" onClick={() => entrada.current?.click()} className="rounded-full bg-ink px-6 py-3 text-sm font-medium text-paper hover:bg-inkdeep">
+              {lendo ? "Lendo..." : "Escolher PDF"}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setFrete("");
+                setAvisos([]);
+                setErro("");
+                setLinhas(EXEMPLO.map((x) => ({ ...x, id: proximoId++ })));
+              }}
+              className="rounded-full border border-ink px-6 py-3 text-sm font-medium hover:bg-ink hover:text-paper"
+            >
+              Testar com exemplo
+            </button>
+          </div>
+          <input ref={entrada} type="file" accept="application/pdf,.pdf" className="sr-only" onChange={(e) => ler(e.target.files?.[0])} />
+        </div>
+        {erro && <p className="mt-3 rounded-xl border border-clay/40 bg-clay/10 p-3 text-sm">{erro}</p>}
+      </section>
+
+      {linhas.length > 0 && (
+        <section>
+          <h2 className="mb-1 font-display text-xl font-semibold">2. Confira os produtos</h2>
+          <p className="mb-3 text-sm text-ink/60">
+            {frete ? `Frete nº ${frete}. ` : ""}Cada etiqueta leva o código de barras do Código ML. A quantidade é o número de etiquetas. Produtos com
+            &quot;Código universal&quot; não precisam de etiqueta e vêm desmarcados.
+          </p>
+          {avisos.length > 0 && (
+            <ul className="mb-3 space-y-1 rounded-xl border border-gold/60 bg-gold/15 p-3 text-sm">
+              {avisos.map((a) => (
+                <li key={a}>{a}</li>
+              ))}
+            </ul>
+          )}
+          <div className="space-y-3">
+            {linhas.map((l) => {
+              const ruim = l.marcar && !/^[A-Za-z0-9]{3,20}$/.test(l.codigo.trim());
+              return (
+                <div key={l.id} className={`rounded-2xl border bg-white/60 p-4 ${l.marcar ? "border-line" : "border-line opacity-60"}`}>
+                  <div className="mb-3 flex items-center justify-between gap-3">
+                    <label className="flex items-center gap-2 text-sm font-medium">
+                      <input type="checkbox" checked={l.marcar} onChange={(e) => editar(l.id, { marcar: e.target.checked })} className="h-4 w-4 accent-ink" />
+                      Imprimir
+                    </label>
+                    <span className="text-xs text-ink/60">{l.nota}</span>
+                    <button type="button" onClick={() => setLinhas((x) => x.filter((y) => y.id !== l.id))} className="text-sm text-clay hover:underline">
+                      Remover
+                    </button>
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-[1fr_1fr_6rem]">
+                    <label className="text-xs text-ink/60">
+                      Código ML
+                      <input value={l.codigo} onChange={(e) => editar(l.id, { codigo: e.target.value })} className={`${campo} mt-1 font-mono ${ruim ? "border-clay" : ""}`} />
+                    </label>
+                    <label className="text-xs text-ink/60">
+                      SKU
+                      <input value={l.sku} onChange={(e) => editar(l.id, { sku: e.target.value })} className={`${campo} mt-1`} />
+                    </label>
+                    <label className="text-xs text-ink/60">
+                      Etiquetas
+                      <input inputMode="numeric" value={l.copias} onChange={(e) => editar(l.id, { copias: e.target.value.replace(/\D/g, "") })} className={`${campo} mt-1`} />
+                    </label>
+                  </div>
+                  <label className="mt-3 block text-xs text-ink/60">
+                    Título do anúncio
+                    <input value={l.titulo} onChange={(e) => editar(l.id, { titulo: e.target.value })} className={`${campo} mt-1`} />
+                  </label>
+                  {ruim && <p className="mt-2 text-xs text-clay">O Código ML tem letras e números (ex.: SJTD95770).</p>}
+                </div>
+              );
+            })}
+          </div>
+          <button
+            type="button"
+            onClick={() => setLinhas((x) => [...x, { id: proximoId++, marcar: true, codigo: "", sku: "", titulo: "", copias: "1", nota: "Adicionado à mão" }])}
+            className="mt-3 rounded-full border border-ink px-5 py-2 text-sm font-medium hover:bg-ink hover:text-paper"
+          >
+            + Adicionar produto
+          </button>
+        </section>
+      )}
+
+      {linhas.length > 0 && (
+        <section>
+          <h2 className="mb-3 font-display text-xl font-semibold">3. Escolha o papel</h2>
+          <fieldset className="grid gap-3 md:grid-cols-2">
+            <legend className="sr-only">Formato</legend>
+            {FORMATOS.map((f) => {
+              const ativo = o.modo === f.id;
+              return (
+                <label key={f.id} className="relative block cursor-pointer">
+                  <input type="radio" name="modo" checked={ativo} onChange={() => mudar({ modo: f.id })} className="peer sr-only" />
+                  <span
+                    className={`block h-full rounded-2xl border p-4 transition-colors peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-gold ${
+                      ativo ? "border-ink bg-white shadow-sm ring-1 ring-ink" : "border-line bg-white/60 hover:border-ink/40"
+                    }`}
+                  >
+                    <span className="block font-medium">{f.titulo}</span>
+                    <span className="mt-1 block text-sm text-ink/60">{f.detalhe}</span>
+                  </span>
+                </label>
+              );
+            })}
+          </fieldset>
+
+          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+            {o.modo === "a4" ? (
+              <label className="text-sm">
+                Começar na etiqueta nº (folha já usada)
+                <input type="number" min={1} max={18} value={o.a4Inicio} onChange={(e) => mudar({ a4Inicio: parseInt(e.target.value, 10) || 1 })} className={`${campo} mt-1`} />
+              </label>
+            ) : null}
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={o.modo === "a4" ? o.folhaPorProduto : o.linhaPorProduto}
+                onChange={(e) => mudar(o.modo === "a4" ? { folhaPorProduto: e.target.checked } : { linhaPorProduto: e.target.checked })}
+                className="h-4 w-4 accent-ink"
+              />
+              {o.modo === "a4" ? "Cada produto em folha nova" : "Cada produto começa numa linha nova"}
+            </label>
+          </div>
+          <details className="mt-3 rounded-2xl border border-line bg-white/60 p-4">
+            <summary className="cursor-pointer text-sm font-medium">Ajustes de impressão</summary>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              {o.modo === "a4" ? (
+                <>
+                  <label className="text-sm">
+                    Deslocar para a direita (mm)
+                    {num(o.dx, (n) => mudar({ dx: n }))}
+                  </label>
+                  <label className="text-sm">
+                    Deslocar para baixo (mm)
+                    {num(o.dy, (n) => mudar({ dy: n }))}
+                  </label>
+                </>
+              ) : (
+                <>
+                  <label className="text-sm">
+                    Largura total do papel (mm)
+                    {num(o.roloLargura, (n) => mudar({ roloLargura: Math.max(82, n) }), 0.5)}
+                  </label>
+                  <label className="text-sm">
+                    Espaço entre as colunas (mm)
+                    {num(o.roloEspaco, (n) => mudar({ roloEspaco: Math.max(0, n) }), 0.5)}
+                  </label>
+                  <label className="text-sm">
+                    Resolução da impressora
+                    <select value={o.dpi} onChange={(e) => mudar({ dpi: e.target.value === "300" ? 300 : 203 })} className={`${campo} mt-1`}>
+                      <option value={203}>203 dpi (comum)</option>
+                      <option value={300}>300 dpi</option>
+                    </select>
+                  </label>
+                </>
+              )}
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={o.contorno} onChange={(e) => mudar({ contorno: e.target.checked })} className="h-4 w-4 accent-ink" />
+                Desenhar o contorno das etiquetas (teste em papel comum)
+              </label>
+            </div>
+          </details>
+        </section>
+      )}
+
+      {paginas.length > 0 && (
+        <section>
+          <h2 className="mb-3 font-display text-xl font-semibold">4. Baixe e imprima</h2>
+          <div className="rounded-2xl border border-line bg-white/60 p-5">
+            <p className="mb-4 text-sm text-ink/70">
+              {total} etiquetas em {paginas.length} {paginas.length === 1 ? "página" : "páginas"}.
+              {invalidas > 0 ? ` ${invalidas} produto(s) com Código ML inválido ficaram de fora.` : ""}
+            </p>
+            <div className="mx-auto mb-4 max-w-md rounded-lg border border-line bg-white p-2 shadow-sm" dangerouslySetInnerHTML={{ __html: paginaSvg(paginas[atual]) }} />
+            <div className="mb-4 flex items-center justify-center gap-3 text-sm">
+              <button type="button" disabled={atual === 0} onClick={() => setPagina(atual - 1)} className="rounded-full border border-ink px-4 py-1 disabled:opacity-30">
+                Anterior
+              </button>
+              <span>
+                Página {atual + 1} de {paginas.length}
+              </span>
+              <button type="button" disabled={atual >= paginas.length - 1} onClick={() => setPagina(atual + 1)} className="rounded-full border border-ink px-4 py-1 disabled:opacity-30">
+                Próxima
+              </button>
+            </div>
+            <div className="text-center">
+              <button type="button" onClick={baixar} className="rounded-full bg-gold px-8 py-4 font-medium text-inkdeep transition-colors hover:bg-goldlight">
+                Baixar PDF das etiquetas
+              </button>
+            </div>
+            <p className="mt-4 text-center text-xs text-ink/60">
+              Imprima em 100% (tamanho real), sem &quot;ajustar à página&quot;. Faça um teste de leitura com uma etiqueta antes de imprimir tudo.
+            </p>
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}

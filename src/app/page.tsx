@@ -159,18 +159,16 @@ export default function LandingPage() {
               </div>
               <div className="rounded-2xl border border-line bg-white/60 p-6">
                 <p className="font-mono text-xs uppercase tracking-widest text-clay mb-2">Ferramenta gratuita</p>
-                <h3 className="font-display text-xl font-medium">Mercado Livre</h3>
-                <p className="mb-3 text-ink/60">Etiqueta volume</p>
+                <h3 className="font-display text-xl font-medium">Etiquetas Full</h3>
+                <p className="mb-3 text-ink/60">Escolha o marketplace</p>
                 <p className="text-ink/70 leading-relaxed mb-4">
-                  Converta a etiqueta ZPL do Full em PDF. Direto no navegador, sem enviar o arquivo.
+                  Etiquetas de volume e de produto para o envio ao Full. Direto no navegador, sem enviar o arquivo.
                 </p>
-                <ul className="space-y-2">
+                <p className="mb-2 font-medium">Mercado Livre</p>
+                <ul className="mb-4 space-y-2">
                   {[
-                    { t: "ZPL para etiqueta PDF 100x150 mm", href: "/etiqueta-zpl-mercado-livre-para-pdf-volume" },
-                    {
-                      t: "ZPL para etiqueta PDF A4 dividida por cada etiqueta com 100x150",
-                      href: "/etiqueta-zpl-mercado-livre-para-pdf-volume?formato=a4",
-                    },
+                    { t: "Etiqueta de volume: ZPL para PDF 100x150 ou A4", href: "/etiqueta-zpl-mercado-livre-para-pdf-volume" },
+                    { t: "Etiqueta de produto: ler o PDF do envio e gerar o código de barras", href: "/etiqueta-produto-mercado-livre-full" },
                   ].map((l) => (
                     <li key={l.href}>
                       <Link
@@ -185,6 +183,7 @@ export default function LandingPage() {
                     </li>
                   ))}
                 </ul>
+                <p className="text-sm text-ink/50">Amazon, Shopee e Magalu: em breve.</p>
               </div>
             </div>
           </div>
