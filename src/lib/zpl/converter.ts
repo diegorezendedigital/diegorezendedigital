@@ -146,7 +146,6 @@ export async function converterZpl(
     const deitada = opc.girar === true || larguraMm > alturaMm * 1.1;
     if (deitada) {
       [larguraMm, alturaMm] = [alturaMm, larguraMm];
-      avisos.add(opc.girar ? "As etiquetas foram giradas 90° (sentido horário)." : "Havia etiqueta deitada: ela foi girada 90° (sentido horário) para ficar em pé na página.");
     }
     if (opc.formato === "100x150" && !ehTamanhoPadrao(larguraMm, alturaMm)) {
       avisos.add(
