@@ -41,7 +41,7 @@ const somaDias = (n: number) => dia(new Date(Date.now() + n * 86400_000));
 const curto = (v: number) => (Math.abs(v) >= 1000 ? `R$ ${(v / 1000).toFixed(1).replace(".", ",")} mil` : brl(v));
 
 // Cores por papel (paleta validada: separáveis com e sem daltonismo; os valores sempre aparecem escritos ao lado)
-const COR = { faturamento: "#5B3DF5", lucro: "#1baf7a", custo: "#2a78d6", taxas: "#eb6834", frete: "#6250d6", impostos: "#eda100" };
+const COR = { faturamento: "#0A3342", lucro: "#1baf7a", custo: "#2a78d6", taxas: "#eb6834", frete: "#1F8A8A", impostos: "#eda100" };
 const MP: Record<string, { nome: string; cor: string }> = {
   mercado_livre: { nome: "Mercado Livre", cor: "#F5D300" },
   shopee: { nome: "Shopee", cor: "#EE4D2D" },
@@ -380,7 +380,7 @@ export default function InicioPage() {
     { k: "faturamento", t: "Faturamento", v: brl(a.faturamento), d: <Delta a={a.faturamento} b={b.faturamento} />, s: calc.ultimos7.map((x) => x.faturamento), cor: COR.faturamento },
     { k: "lucro", t: "Lucro", v: brl(a.lucro), d: <Delta a={a.lucro} b={b.lucro} />, s: calc.ultimos7.map((x) => x.lucro), cor: COR.lucro, destaque: a.lucro < 0 ? "text-red-600" : "text-emerald-700" },
     { k: "margem", t: "Margem", v: pct(a.margem), d: <Delta a={a.margem} b={b.margem} pontos />, s: calc.ultimos7.map((x) => x.margem), cor: "#0ea5e9" },
-    { k: "roi", t: "ROI", v: pct(a.roi), d: <Delta a={a.roi} b={b.roi} pontos />, s: calc.ultimos7.map((x) => x.roi), cor: "#8b5cf6" },
+    { k: "roi", t: "ROI", v: pct(a.roi), d: <Delta a={a.roi} b={b.roi} pontos />, s: calc.ultimos7.map((x) => x.roi), cor: "#1F6E94" },
     { k: "pedidos", t: "Pedidos", v: String(a.pedidos), d: <Delta a={a.pedidos} b={b.pedidos} />, s: calc.ultimos7.map((x) => x.pedidos), cor: "#f59e0b" },
     { k: "ticket", t: "Ticket médio", v: brl(a.ticket), d: <Delta a={a.ticket} b={b.ticket} />, s: calc.ultimos7.map((x) => x.ticket), cor: "#ec4899" },
     { k: "unidades", t: "Unidades vendidas", v: String(a.unidades), d: <Delta a={a.unidades} b={b.unidades} />, s: calc.ultimos7.map((x) => x.unidades), cor: "#64748b" },
@@ -389,7 +389,7 @@ export default function InicioPage() {
   return (
     <div className="space-y-5">
       {/* Cabeçalho */}
-      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#2a1a8c] via-[#5B3DF5] to-[#8b5cf6] p-4 text-white sm:p-6 shadow-card">
+      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#062431] via-[#0A3342] to-[#1F6E94] p-4 text-white sm:p-6 shadow-card">
         <div className="pointer-events-none absolute -right-16 -top-20 h-64 w-64 rounded-full bg-white/10 blur-2xl" />
         <div className="relative flex flex-wrap items-end justify-between gap-4">
           <div>
@@ -404,7 +404,7 @@ export default function InicioPage() {
           <div className="flex flex-col items-end gap-2">
             <div className="flex rounded-full bg-white/15 p-1 backdrop-blur">
               {(Object.keys(ROTULO) as Periodo[]).map((p) => (
-                <button key={p} onClick={() => setPeriodo(p)} className={`rounded-full px-4 py-1.5 text-sm font-medium transition ${periodo === p ? "bg-white text-[#2a1a8c] shadow" : "text-white/85 hover:bg-white/10"}`}>
+                <button key={p} onClick={() => setPeriodo(p)} className={`rounded-full px-4 py-1.5 text-sm font-medium transition ${periodo === p ? "bg-white text-[#062431] shadow" : "text-white/85 hover:bg-white/10"}`}>
                   {ROTULO[p]}
                 </button>
               ))}

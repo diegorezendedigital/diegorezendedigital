@@ -221,7 +221,7 @@ export default function DevolucoesPage() {
 
   const taxa = totalPedidos > 0 ? (itens.length / totalPedidos) * 100 : null;
   const kpis = [
-    { t: "Reclamações e devoluções", v: String(visiveis.length), s: taxa != null ? `${taxa.toFixed(1).replace(".", ",")}% dos ${totalPedidos} pedidos do período` : "—", cor: "#6250d6" },
+    { t: "Reclamações e devoluções", v: String(visiveis.length), s: taxa != null ? `${taxa.toFixed(1).replace(".", ",")}% dos ${totalPedidos} pedidos do período` : "—", cor: "#1F8A8A" },
     { t: "Custo estimado", v: brl(tot.custo), s: tot.previsto > 0 ? `+ ${brl(tot.previsto)} previsto nas abertas por erro seu` : visiveis.length ? `média de ${brl(tot.custo / visiveis.length)} por caso` : "—", cor: "#dc2626" },
     { t: "Frete de volta", v: brl(tot.freteVolta), s: `+ ${brl(tot.freteIda)} de frete de ida perdido`, cor: "#eb6834" },
     { t: "Produtos que não voltaram", v: brl(tot.perdido), s: "custo dos produtos que ficaram com o comprador", cor: "#d55181" },
@@ -281,7 +281,7 @@ export default function DevolucoesPage() {
       </div>
 
       <div className="flex flex-wrap gap-1 border-b border-slate-200">
-        {[{ id: "todos" as const, t: "Tudo", cor: "#5B3DF5" }, ...ETAPAS].map((e) => {
+        {[{ id: "todos" as const, t: "Tudo", cor: "#0A3342" }, ...ETAPAS].map((e) => {
           const ativo = filtroEtapa === e.id;
           const qtd = porEtapa.get(e.id) ?? 0;
           return (
@@ -329,7 +329,7 @@ export default function DevolucoesPage() {
                     <span className="shrink-0 tabular-nums text-slate-500">{v.qtd} · {brl(v.custo)}</span>
                   </div>
                   <div className="mt-1 h-2 rounded-full bg-slate-100">
-                    <div className="h-2 rounded-full bg-[#6250d6]" style={{ width: `${(v.qtd / maxMotivo) * 100}%` }} />
+                    <div className="h-2 rounded-full bg-[#1F8A8A]" style={{ width: `${(v.qtd / maxMotivo) * 100}%` }} />
                   </div>
                 </div>
               ))}

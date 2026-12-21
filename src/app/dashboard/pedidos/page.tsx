@@ -1070,8 +1070,8 @@ export default function PedidosPage() {
             { nome: "Custo dos produtos", valor: totalCusto, cor: "#D9D2F5" },
             { nome: "Taxa do marketplace", valor: totalTaxa, cor: "#B7A8FF" },
             { nome: "Frete pago por você", valor: totalFrete, cor: "#8E78FF" },
-            { nome: "Impostos", valor: totalImpostos, cor: "#5B3DF5" },
-            { nome: "Sobrou", valor: Math.max(0, totalSobra), cor: "#1D1840" },
+            { nome: "Impostos", valor: totalImpostos, cor: "#0A3342" },
+            { nome: "Sobrou", valor: Math.max(0, totalSobra), cor: "#062431" },
           ]}
         />
       </div>

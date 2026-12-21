@@ -84,8 +84,8 @@ function PainelPromos({ r, carregando, onAtualizar }: { r: Resumo | null; carreg
   const partes = r
     ? [
         { nome: "Para entrar", valor: r.candidatos, cor: "#B7A8FF" },
-        { nome: "Participando", valor: r.participando, cor: "#5B3DF5" },
-        { nome: "Aguardando/programadas", valor: r.aguardando, cor: "#FFB938" },
+        { nome: "Participando", valor: r.participando, cor: "#0A3342" },
+        { nome: "Aguardando/programadas", valor: r.aguardando, cor: "#E3A72F" },
       ]
     : [];
   const soma = partes.reduce((a, p) => a + p.valor, 0);
@@ -114,7 +114,7 @@ function PainelPromos({ r, carregando, onAtualizar }: { r: Resumo | null; carreg
           <div className="flex items-center gap-4">
             <div className="relative h-[150px] w-[150px] shrink-0">
               <svg viewBox="0 0 160 160" className="h-[150px] w-[150px] -rotate-90" role="img" aria-label="Anúncios por situação nas promoções">
-                <circle cx="80" cy="80" r={R} fill="none" stroke="#EFEAFF" strokeWidth="22" />
+                <circle cx="80" cy="80" r={R} fill="none" stroke="#EEF6F9" strokeWidth="22" />
                 {soma > 0 &&
                   partes.map((p) => {
                     const fatia = (p.valor / soma) * C;

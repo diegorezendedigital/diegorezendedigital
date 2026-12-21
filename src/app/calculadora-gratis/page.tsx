@@ -5,6 +5,7 @@ import Link from "next/link";
 import RodapeLegal from "@/components/RodapeLegal";
 import CalculadoraCanal from "@/components/CalculadoraCanal";
 import { CANAIS, CanalId } from "@/lib/taxas-publicas";
+import MarcaCodigo from "@/components/MarcaCodigo";
 
 export default function CalculadoraGratisPage() {
   const [canalId, setCanalId] = useState<CanalId>("tiktok_shop");
@@ -14,10 +15,10 @@ export default function CalculadoraGratisPage() {
       <header className="border-b border-line">
         <div className="mx-auto max-w-6xl px-6 py-5 flex items-center justify-between">
           <Link href="/" className="font-display text-xl font-semibold tracking-tight">
-            Diego Rezende <span className="text-gold">Digital</span>
+            <MarcaCodigo className="mr-3 align-[-2px]" />Diego Rezende Digital
           </Link>
           <nav className="flex items-center gap-4 text-sm">
-            <Link href="/login" className="rounded-full border border-ink px-4 py-2 hover:bg-ink hover:text-paper transition-colors">
+            <Link href="/login" className="rounded-[10px] border-[1.5px] border-ink px-4 py-2 hover:bg-ink hover:text-paper transition-colors">
               Entrar
             </Link>
 
@@ -26,7 +27,7 @@ export default function CalculadoraGratisPage() {
       </header>
 
       <section className="mx-auto max-w-6xl px-6 pt-12 pb-8">
-        <p className="font-mono text-xs uppercase tracking-[0.2em] text-clay mb-4">Calculadora gratuita</p>
+        <p className="text-sm font-medium text-slate-500 mb-4">Calculadora gratuita</p>
         <h1 className="font-display text-4xl md:text-5xl font-semibold leading-[1.05] tracking-tight">
           Quanto sobra de verdade em cada venda?
         </h1>
@@ -61,7 +62,7 @@ export default function CalculadoraGratisPage() {
           <p className="mx-auto mb-8 max-w-xl text-paper/70">
             Conexão das suas lojas, pedidos, margem real de cada venda e promoções automáticas.
           </p>
-          <Link href="/login" className="inline-block rounded-full bg-gold px-8 py-4 font-medium text-inkdeep hover:bg-goldlight transition-colors">
+          <Link href="/login" className="inline-block rounded-[10px] bg-gold px-8 py-4 font-medium text-inkdeep hover:bg-goldlight transition-colors">
             Já tenho conta
           </Link>
         </div>

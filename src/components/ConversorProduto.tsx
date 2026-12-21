@@ -178,7 +178,7 @@ export default function ConversorProduto({ marca = "ml" }: { marca?: Marca }) {
           <p className="mb-1 font-medium">{shopee ? "Solte aqui o PDF Shopee Picking List (FBSIN)" : <>Solte aqui o PDF &quot;Lista de produtos e instruções de preparação&quot;</>}</p>
           <p className="mb-4 text-sm text-ink/60">Ele fica no seu navegador: nada é enviado para fora.</p>
           <div className="flex flex-wrap justify-center gap-3">
-            <button type="button" onClick={() => entrada.current?.click()} className="rounded-full bg-ink px-6 py-3 text-sm font-medium text-paper hover:bg-inkdeep">
+            <button type="button" onClick={() => entrada.current?.click()} className="rounded-[10px] bg-ink px-6 py-3 text-sm font-medium text-paper hover:bg-inkdeep">
               {lendo ? "Lendo..." : "Escolher PDF"}
             </button>
             <button
@@ -189,7 +189,7 @@ export default function ConversorProduto({ marca = "ml" }: { marca?: Marca }) {
                 setErro("");
                 setLinhas((shopee ? EXEMPLO_SHOPEE : EXEMPLO).map((x) => ({ ...x, id: proximoId++ })));
               }}
-              className="rounded-full border border-ink px-6 py-3 text-sm font-medium hover:bg-ink hover:text-paper"
+              className="rounded-[10px] border-[1.5px] border-ink px-6 py-3 text-sm font-medium hover:bg-ink hover:text-paper"
             >
               Testar com exemplo
             </button>
@@ -206,7 +206,7 @@ export default function ConversorProduto({ marca = "ml" }: { marca?: Marca }) {
             {frete ? `${shopee ? "Envio" : "Frete nº"} ${frete}. ` : ""}{shopee ? "Cada etiqueta leva o QR Code do Shopee SKU ID, o título com a variação e o SKU. A quantidade é o número de etiquetas." : <>Cada etiqueta leva o código de barras do Código ML. A quantidade é o número de etiquetas. Produtos com &quot;Código universal&quot; não precisam de etiqueta e vêm desmarcados.</>}
           </p>
           {avisos.length > 0 && (
-            <ul className="mb-3 space-y-1 rounded-xl border border-gold/60 bg-gold/15 p-3 text-sm">
+            <ul className="mb-3 space-y-1 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm">
               {avisos.map((a) => (
                 <li key={a}>{a}</li>
               ))}
@@ -253,7 +253,7 @@ export default function ConversorProduto({ marca = "ml" }: { marca?: Marca }) {
           <button
             type="button"
             onClick={() => setLinhas((x) => [...x, { id: proximoId++, marcar: true, codigo: "", sku: "", titulo: "", copias: "1", nota: "Adicionado à mão" }])}
-            className="mt-3 rounded-full border border-ink px-5 py-2 text-sm font-medium hover:bg-ink hover:text-paper"
+            className="mt-3 rounded-[10px] border-[1.5px] border-ink px-5 py-2 text-sm font-medium hover:bg-ink hover:text-paper"
           >
             + Adicionar produto
           </button>
@@ -359,7 +359,7 @@ export default function ConversorProduto({ marca = "ml" }: { marca?: Marca }) {
                       {g.item.copias} etiquetas, {g.paginas.length} {g.paginas.length === 1 ? "página" : "páginas"} · ver prévia
                     </span>
                   </button>
-                  <button type="button" onClick={() => baixarUm(i)} className="rounded-full bg-ink px-5 py-2 text-sm font-medium text-paper hover:bg-inkdeep">
+                  <button type="button" onClick={() => baixarUm(i)} className="rounded-[10px] bg-ink px-5 py-2 text-sm font-medium text-paper hover:bg-inkdeep">
                     Baixar PDF
                   </button>
                 </li>
@@ -367,20 +367,20 @@ export default function ConversorProduto({ marca = "ml" }: { marca?: Marca }) {
             </ul>
             {grupos.length > 1 && (
               <div className="mb-5 text-center">
-                <button type="button" onClick={baixarZip} className="rounded-full bg-gold px-8 py-4 font-medium text-inkdeep transition-colors hover:bg-goldlight">
+                <button type="button" onClick={baixarZip} className="rounded-[10px] bg-gold px-8 py-4 font-medium text-inkdeep transition-colors hover:bg-goldlight">
                   Baixar todos em um .zip
                 </button>
               </div>
             )}
             <div className="mx-auto mb-4 max-w-md rounded-lg border border-line bg-white p-2 shadow-sm" dangerouslySetInnerHTML={{ __html: paginaSvg(paginas[atual]) }} />
             <div className="flex items-center justify-center gap-3 text-sm">
-              <button type="button" disabled={atual === 0} onClick={() => setPagina(atual - 1)} className="rounded-full border border-ink px-4 py-1 disabled:opacity-30">
+              <button type="button" disabled={atual === 0} onClick={() => setPagina(atual - 1)} className="rounded-[10px] border-[1.5px] border-ink px-4 py-1 disabled:opacity-30">
                 Anterior
               </button>
               <span>
                 {grupos[iPrevia].item.codigo}: página {atual + 1} de {paginas.length}
               </span>
-              <button type="button" disabled={atual >= paginas.length - 1} onClick={() => setPagina(atual + 1)} className="rounded-full border border-ink px-4 py-1 disabled:opacity-30">
+              <button type="button" disabled={atual >= paginas.length - 1} onClick={() => setPagina(atual + 1)} className="rounded-[10px] border-[1.5px] border-ink px-4 py-1 disabled:opacity-30">
                 Próxima
               </button>
             </div>

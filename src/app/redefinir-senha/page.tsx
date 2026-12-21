@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase/client";
 import AlterarSenha from "@/components/AlterarSenha";
+import MarcaCodigo from "@/components/MarcaCodigo";
 
 const campo = "w-full rounded-lg border border-line bg-white px-4 py-3 text-sm outline-none focus:border-ink focus:ring-2 focus:ring-gold/30";
 
@@ -29,7 +30,7 @@ export default function RedefinirSenhaPage() {
     <main className="min-h-screen bg-paper font-body text-ink antialiased flex items-center justify-center px-6">
       <div className="w-full max-w-md">
         <Link href="/" className="font-display text-xl font-semibold">
-          Diego Rezende <span className="text-gold">Digital</span>
+          <MarcaCodigo className="mr-3 align-[-2px]" />Diego Rezende Digital
         </Link>
         <h1 className="font-display text-2xl font-medium mt-8 mb-1">Criar nova senha</h1>
         {pronto === null && <p className="text-sm text-ink/60">Validando o link…</p>}
@@ -40,7 +41,7 @@ export default function RedefinirSenhaPage() {
         )}
         {pronto && (
           <div className="mt-6">
-            <AlterarSenha classeCampo={campo} classeBotao="w-full rounded-full bg-ink px-4 py-3 text-sm font-medium text-paper hover:bg-inkdeep transition-colors disabled:opacity-60" aoConcluir={() => setTimeout(() => router.push("/dashboard"), 1500)} />
+            <AlterarSenha classeCampo={campo} classeBotao="w-full rounded-[10px] bg-ink px-4 py-3 text-sm font-medium text-paper hover:bg-inkdeep transition-colors disabled:opacity-60" aoConcluir={() => setTimeout(() => router.push("/dashboard"), 1500)} />
           </div>
         )}
       </div>

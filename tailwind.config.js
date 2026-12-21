@@ -4,38 +4,47 @@ module.exports = {
   theme: {
     extend: {
       colors: {
-        // Cor de ação do painel (verde-floresta da marca)
-        brand: { DEFAULT: "#5B3DF5", dark: "#4A2FD6", light: "#E9E3FF" },
+        // Cor de ação (azul-petróleo do mar profundo)
+        brand: { DEFAULT: "#0A3342", dark: "#062431", light: "#DCEFF6" },
         // Identidade visual da página de apresentação e do login
-        ink: "#2A1F85",
-        inkdeep: "#1D1660",
-        paper: "#F6F3FF",
-        gold: "#FFB938",
-        goldlight: "#FFE29A",
-        clay: "#FF6F59",
-        line: "#E4DEFA",
-        // Cinzas levemente quentes (substituem o cinza-azulado padrão do Tailwind em todo o painel)
+        ink: "#0A3342",
+        inkdeep: "#062431",
+        paper: "#F7FBFC",
+        // Verde-natureza: lucro e destaques
+        gold: "#6FD3AA",
+        goldlight: "#D5F0E4",
+        clay: "#E8705F",
+        sky: { DEFAULT: "#C9E7F4", soft: "#E3F3F9" },
+        line: "#D6E8F0",
+        // Neutros com leve tom de mar (substituem o cinza padrão do Tailwind em todo o painel)
         slate: {
-          50: "#F6F3FF",
-          100: "#EFEAFF",
-          200: "#E4DEFA",
-          300: "#D3CBF0",
-          400: "#9A94BD",
-          500: "#6B6595",
-          600: "#55507C",
-          700: "#3F3A63",
-          800: "#2A2548",
-          900: "#1D1840",
+          50: "#F7FBFC",
+          100: "#EEF6F9",
+          200: "#D6E8F0",
+          300: "#B5D5E4",
+          400: "#7FA3B3",
+          500: "#4A7080",
+          600: "#2F5666",
+          700: "#1F4555",
+          800: "#0F3A49",
+          900: "#0A3342",
         },
       },
       fontFamily: {
-        display: ["Outfit", "system-ui", "sans-serif"],
-        body: ["Outfit", "system-ui", "sans-serif"],
+        display: ["Familjen Grotesk", "system-ui", "sans-serif"],
+        body: ["Familjen Grotesk", "system-ui", "sans-serif"],
         mono: ["JetBrains Mono", "monospace"],
       },
+      // Cantos nem quadrados nem redondos demais
+      borderRadius: {
+        lg: "8px",
+        xl: "10px",
+        "2xl": "12px",
+        "3xl": "14px",
+      },
       boxShadow: {
-        card: "0 10px 30px rgba(91, 61, 245, 0.08)",
-        soft: "0 2px 10px rgba(91, 61, 245, 0.10)",
+        card: "0 10px 30px rgba(10, 51, 66, 0.08)",
+        soft: "0 2px 10px rgba(10, 51, 66, 0.10)",
       },
     },
   },

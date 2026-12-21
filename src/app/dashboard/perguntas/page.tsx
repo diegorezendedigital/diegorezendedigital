@@ -362,8 +362,8 @@ export default function PerguntasPage() {
         ) : !aberta ? (
           <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
             <svg width="96" height="96" viewBox="0 0 96 96" fill="none" aria-hidden="true">
-              <rect x="14" y="16" width="68" height="56" rx="22" fill="#5B3DF5" fillOpacity="0.9" />
-              <path d="M30 72 L26 88 L46 74 Z" fill="#5B3DF5" fillOpacity="0.9" />
+              <rect x="14" y="16" width="68" height="56" rx="22" fill="#0A3342" fillOpacity="0.9" />
+              <path d="M30 72 L26 88 L46 74 Z" fill="#0A3342" fillOpacity="0.9" />
               <path d="M34 46 q6 6 12 0" stroke="#fff" strokeWidth="3.5" strokeLinecap="round" fill="none" />
               <path d="M52 46 q6 6 12 0" stroke="#fff" strokeWidth="3.5" strokeLinecap="round" fill="none" />
             </svg>

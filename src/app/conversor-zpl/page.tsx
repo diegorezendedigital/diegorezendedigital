@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import LogoMarketplace from "@/components/LogoMarketplace";
 import RodapeLegal from "@/components/RodapeLegal";
+import MarcaCodigo from "@/components/MarcaCodigo";
 
 const URL_PAGINA = "https://www.diegorezendedigital.com.br/conversor-zpl";
 
@@ -37,7 +38,7 @@ export default function ConversorZplHub() {
       <header className="border-b border-line">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-5">
           <Link href="/" className="font-display text-xl font-semibold tracking-tight">
-            Diego Rezende <span className="text-gold">Digital</span>
+            <MarcaCodigo className="mr-3 align-[-2px]" />Diego Rezende Digital
           </Link>
           <nav className="flex items-center gap-4 text-sm">
             <Link href="/calculadora-gratis" className="hidden hover:underline sm:inline">
@@ -46,7 +47,7 @@ export default function ConversorZplHub() {
             <Link href="/conversor-zpl" className="font-medium underline">
               Conversor ZPL
             </Link>
-            <Link href="/login" className="rounded-full border border-ink px-4 py-2 transition-colors hover:bg-ink hover:text-paper">
+            <Link href="/login" className="rounded-[10px] border-[1.5px] border-ink px-4 py-2 transition-colors hover:bg-ink hover:text-paper">
               Entrar
             </Link>
           </nav>
@@ -54,7 +55,7 @@ export default function ConversorZplHub() {
       </header>
 
       <section className="mx-auto max-w-6xl px-6 pb-8 pt-12">
-        <p className="mb-4 font-mono text-xs uppercase tracking-[0.2em] text-clay">Ferramentas gratuitas</p>
+        <p className="mb-4 text-sm font-medium text-slate-500">Ferramentas gratuitas</p>
         <h1 className="font-display text-4xl font-semibold leading-[1.05] tracking-tight md:text-5xl">Etiquetas do Full</h1>
         <p className="mt-4 max-w-2xl text-lg leading-relaxed text-ink/70">
           Escolha o marketplace. Cada um tem a sua regra para a etiqueta de volume e para a etiqueta de produto. Tudo roda no seu navegador,

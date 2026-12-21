@@ -9,7 +9,7 @@ type VendaDre = { sold_at: string; sale_price: number; cost_price: number | null
 type Linha = { receita: number; custo: number; taxas: number; frete: number; impostos: number; lucroVendas: number; despesas: number; resultado: number; margem: number };
 
 // Cores por papel (paleta validada; os valores sempre aparecem escritos ao lado)
-const COR = { receita: "#5B3DF5", custo: "#2a78d6", taxas: "#eb6834", frete: "#6250d6", impostos: "#eda100", lucro: "#1baf7a", despesas: "#e87ba4", resultado: "#0f766e" };
+const COR = { receita: "#0A3342", custo: "#2a78d6", taxas: "#eb6834", frete: "#1F8A8A", impostos: "#eda100", lucro: "#1baf7a", despesas: "#e87ba4", resultado: "#0f766e" };
 
 const n = (x: number | null | undefined) => Number(x) || 0;
 const nomeMes = (m: string, curto = false) =>

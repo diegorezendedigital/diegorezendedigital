@@ -610,7 +610,7 @@ export default function CalculadoraCanal({ canal, publico = false }: { canal: Ca
         <div className="card lg:col-span-3">
           <div className="mb-3 flex items-center justify-between">
             <h2 className="font-semibold">Para onde vai o dinheiro</h2>
-            <span className="rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-600">Preço {brl(precoN)}</span>
+            <span className="rounded-[10px] bg-slate-100 px-3 py-1 text-xs text-slate-600">Preço {brl(precoN)}</span>
           </div>
           <div className="grid items-center gap-6 md:grid-cols-2">
             <Pizza fatias={fatias} margem={precoN > 0 ? r.margem : null} prejuizo={prejuizo} />

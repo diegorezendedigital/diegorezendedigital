@@ -209,7 +209,7 @@ export default function ConversorZpl() {
                   </span>
                 </span>
                 {ativo && (
-                  <span className="pointer-events-none absolute right-3 top-3 grid h-5 w-5 place-items-center rounded-full bg-ink text-paper" aria-hidden="true">
+                  <span className="pointer-events-none absolute right-3 top-3 grid h-5 w-5 place-items-center rounded-[10px] bg-ink text-paper" aria-hidden="true">
                     <svg viewBox="0 0 12 12" className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                       <path d="M2.5 6.5l2.5 2.5 4.5-5.5" />
                     </svg>
@@ -243,7 +243,7 @@ export default function ConversorZpl() {
         <p className="font-display text-xl font-medium">Solte aqui o arquivo da etiqueta</p>
         <p className="mt-1 text-sm text-ink/60">ZPL em .txt, .zpl ou .zip (pode ser mais de um arquivo)</p>
         <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
-          <label className="cursor-pointer rounded-full bg-ink px-6 py-3 font-medium text-paper transition-colors hover:bg-inkdeep focus-within:ring-2 focus-within:ring-gold focus-within:ring-offset-2">
+          <label className="cursor-pointer rounded-[10px] bg-ink px-6 py-3 font-medium text-paper transition-colors hover:bg-inkdeep focus-within:ring-2 focus-within:ring-gold focus-within:ring-offset-2">
             Escolher arquivo
             <input
               type="file"
@@ -263,7 +263,7 @@ export default function ConversorZpl() {
               rolar.current = true;
               setFonte({ tipo: "texto", texto: EXEMPLO });
             }}
-            className="rounded-full border border-ink px-6 py-3 font-medium transition-colors hover:bg-ink hover:text-paper"
+            className="rounded-[10px] border-[1.5px] border-ink px-6 py-3 font-medium transition-colors hover:bg-ink hover:text-paper"
           >
             Testar com uma etiqueta de exemplo
           </button>
@@ -289,14 +289,14 @@ export default function ConversorZpl() {
             rolar.current = true;
             setFonte({ tipo: "texto", texto });
           }}
-          className="mt-3 rounded-full bg-ink px-6 py-2.5 text-sm font-medium text-paper transition-colors hover:bg-inkdeep disabled:cursor-not-allowed disabled:opacity-50"
+          className="mt-3 rounded-[10px] bg-ink px-6 py-2.5 text-sm font-medium text-paper transition-colors hover:bg-inkdeep disabled:cursor-not-allowed disabled:opacity-50"
         >
           Converter texto
         </button>
       </details>
 
       <label className="flex max-w-xl items-start gap-3 rounded-xl border border-line bg-white px-3 py-2.5 text-sm">
-        <input type="checkbox" checked={repetir} onChange={(e) => setRepetir(e.target.checked)} className="mt-0.5 h-4 w-4 accent-[#2A1F85]" />
+        <input type="checkbox" checked={repetir} onChange={(e) => setRepetir(e.target.checked)} className="mt-0.5 h-4 w-4 accent-[#0A3342]" />
         <span>
           Repetir a etiqueta conforme a quantidade pedida no arquivo
           <span className="block text-xs text-ink/50">É o ^PQ do ZPL. Desmarque para uma etiqueta só de cada.</span>
@@ -356,7 +356,7 @@ export default function ConversorZpl() {
           </p>
 
           {conv.avisos.length > 0 && (
-            <ul className="mt-4 space-y-1 rounded-2xl border border-gold/60 bg-gold/15 p-4 text-sm">
+            <ul className="mt-4 space-y-1 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm">
               {conv.avisos.map((a) => (
                 <li key={a}>{a}</li>
               ))}
@@ -367,7 +367,7 @@ export default function ConversorZpl() {
             <a
               href={resultado.pdfUrl}
               download={FORMATOS.find((f) => f.id === resultado.formato)?.arquivo ?? "etiquetas.pdf"}
-              className="rounded-full bg-gold px-6 py-3 font-medium text-inkdeep transition-colors hover:bg-goldlight"
+              className="rounded-[10px] bg-gold px-6 py-3 font-medium text-inkdeep transition-colors hover:bg-goldlight"
             >
               Baixar PDF
             </a>
@@ -375,7 +375,7 @@ export default function ConversorZpl() {
               href={resultado.pdfUrl}
               target="_blank"
               rel="noopener"
-              className="rounded-full border border-ink px-6 py-3 font-medium transition-colors hover:bg-ink hover:text-paper"
+              className="rounded-[10px] border-[1.5px] border-ink px-6 py-3 font-medium transition-colors hover:bg-ink hover:text-paper"
             >
               Abrir para imprimir
             </a>

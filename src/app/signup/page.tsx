@@ -4,6 +4,7 @@ import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { supabase } from "@/lib/supabase/client";
+import MarcaCodigo from "@/components/MarcaCodigo";
 
 const campo =
   "w-full rounded-lg border border-line bg-white px-4 py-3 text-sm outline-none focus:border-ink focus:ring-2 focus:ring-gold/30";
@@ -16,13 +17,13 @@ function CadastrosFechados() {
       <main className="min-h-screen bg-paper font-body text-ink antialiased flex items-center justify-center px-6">
         <div className="w-full max-w-sm">
           <Link href="/" className="font-display text-xl font-semibold">
-            Diego Rezende <span className="text-gold">Digital</span>
+            <MarcaCodigo className="mr-3 align-[-2px]" />Diego Rezende Digital
           </Link>
           <h1 className="font-display text-2xl font-medium mt-8 mb-1">Cadastros em breve</h1>
           <p className="text-ink/60 text-sm mb-6">
             Os novos cadastros estão fechados por enquanto. A calculadora gratuita continua aberta para todos.
           </p>
-          <Link href="/calculadora-gratis" className="block rounded-full bg-ink px-4 py-3 text-center text-sm font-medium text-paper hover:bg-inkdeep transition-colors">
+          <Link href="/calculadora-gratis" className="block rounded-[10px] bg-ink px-4 py-3 text-center text-sm font-medium text-paper hover:bg-inkdeep transition-colors">
             Usar a calculadora grátis
           </Link>
           <p className="mt-6 text-center text-sm text-ink/60">
@@ -103,7 +104,7 @@ function SignupForm() {
     <main className="min-h-screen bg-paper font-body text-ink antialiased flex items-center justify-center px-6">
       <div className="w-full max-w-sm">
         <Link href="/" className="font-display text-xl font-semibold">
-          Diego Rezende <span className="text-gold">Digital</span>
+          <MarcaCodigo className="mr-3 align-[-2px]" />Diego Rezende Digital
         </Link>
         <h1 className="font-display text-2xl font-medium mt-8 mb-1">Criar conta</h1>
         <p className="text-ink/60 text-sm mb-8">Última etapa: crie o seu acesso.</p>
@@ -114,7 +115,7 @@ function SignupForm() {
           <div className="rounded-2xl border border-line bg-white p-5 text-sm">
             <p className="font-medium">Para criar a conta é preciso uma assinatura.</p>
             <p className="mt-1 text-ink/60">A calculadora gratuita continua aberta para todos.</p>
-            <Link href="/planos" className="mt-4 block rounded-full bg-ink px-4 py-3 text-center font-medium text-paper hover:bg-inkdeep transition-colors">
+            <Link href="/planos" className="mt-4 block rounded-[10px] bg-ink px-4 py-3 text-center font-medium text-paper hover:bg-inkdeep transition-colors">
               Ver planos e assinar
             </Link>
             <button type="button" onClick={() => setJaAssinei(true)} className="mt-3 w-full text-center text-ink/70 underline underline-offset-4">
@@ -128,7 +129,7 @@ function SignupForm() {
         <button
           type="button"
           onClick={entrarComGoogle}
-          className="w-full rounded-full border border-ink px-4 py-3 text-sm font-medium hover:bg-ink hover:text-paper transition-colors"
+          className="w-full rounded-[10px] border-[1.5px] border-ink px-4 py-3 text-sm font-medium hover:bg-ink hover:text-paper transition-colors"
         >
           Continuar com Google
         </button>
@@ -141,19 +142,19 @@ function SignupForm() {
 
         <form onSubmit={criar} className="space-y-4">
           <div>
-            <label htmlFor="nome" className="mb-1 block font-mono text-xs uppercase tracking-widest text-clay">
+            <label htmlFor="nome" className="mb-1 block text-sm font-medium text-slate-500">
               Nome da loja
             </label>
             <input id="nome" className={campo} value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Minha Loja" />
           </div>
           <div>
-            <label htmlFor="email" className="mb-1 block font-mono text-xs uppercase tracking-widest text-clay">
+            <label htmlFor="email" className="mb-1 block text-sm font-medium text-slate-500">
               E-mail
             </label>
             <input id="email" type="email" className={campo} value={email} onChange={(e) => setEmail(e.target.value)} required readOnly={acesso === "liberado"} />
           </div>
           <div>
-            <label htmlFor="senha" className="mb-1 block font-mono text-xs uppercase tracking-widest text-clay">
+            <label htmlFor="senha" className="mb-1 block text-sm font-medium text-slate-500">
               Senha
             </label>
             <input id="senha" type="password" className={campo} value={senha} onChange={(e) => setSenha(e.target.value)} required />
@@ -162,7 +163,7 @@ function SignupForm() {
           {aviso && <p className="text-sm text-emerald-800">{aviso}</p>}
           <button
             disabled={enviando}
-            className="w-full rounded-full bg-ink px-4 py-3 text-sm font-medium text-paper hover:bg-inkdeep transition-colors disabled:opacity-60"
+            className="w-full rounded-[10px] bg-ink px-4 py-3 text-sm font-medium text-paper hover:bg-inkdeep transition-colors disabled:opacity-60"
           >
             {enviando ? "Criando…" : "Criar conta"}
           </button>

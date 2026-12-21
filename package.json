@@ -1,6 +1,6 @@
 {
   "name": "margemcerta",
-  "version": "2.144.6",
+  "version": "2.145.0",
   "private": true,
   "scripts": {
     "dev": "next dev",

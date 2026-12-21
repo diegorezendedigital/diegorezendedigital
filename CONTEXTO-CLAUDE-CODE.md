@@ -95,3 +95,11 @@ Regra do Diego: peça da bermuda = R$ 20; kit = quantidade × R$ 20 (2 → R$ 40
 - Alertar quando o custo de uma cor mudar sozinho (o kit assume custo igual entre as cores).
 - Reconhecer anúncios de várias peças sem prefixo KIT (ex.: `BER-SPA`) e evitar a sugestão "Parecido: BERM-SP" para eles.
 - Revisar o preço dos pedidos de 2 a 4 bermudas: com o custo certo, os que foram conferidos deram −R$ 8,46 (2 itens), +R$ 0,47 (3 itens) e −R$ 4,61 (4 itens).
+
+## v2.145.0: novo visual "mar e céu" no site inteiro
+- Tokens do Tailwind trocados (tailwind.config.js): brand/ink = azul-petróleo #0A3342, paper #F7FBFC, gold = verde-natureza #6FD3AA (lucro e destaques), sky = azul-claro, line #D6E8F0; escala slate com tom de mar. Isso muda o painel (dashboard) junto, sem mexer em cada tela.
+- Fontes: Familjen Grotesk (títulos e texto) e JetBrains Mono (números). Antes: Outfit.
+- Cantos: rounded-lg 8, xl 10, 2xl 12, 3xl 14 px (nem quadrado, nem redondo). Botões .btn/.btn-ghost com 10 px.
+- Página inicial refeita (céu com onda, recibo de exemplo, seção "Ferramentas gratuitas" com as logos reais de public/logos). Marca: componente MarcaCodigo (código de barras pequeno).
+- Páginas públicas: cabeçalho com MarcaCodigo, botões de 10 px, rótulos sem caixa-alta; avisos de atenção em âmbar (antes usavam gold).
+- Cores roxas fixas (hex) trocadas pelas novas em dashboard e componentes. Não foi possível conferir visualmente no sandbox (sem Next/Tailwind): conferir no site publicado.

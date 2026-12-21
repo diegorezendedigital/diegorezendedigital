@@ -8,7 +8,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 // (ou em "Só esse dia") deixa um dia só. O calendário abre embaixo do campo (sem janela flutuante),
 // para não ser cortado nem sair da tela do celular.
 const SEMANA = ["D", "S", "T", "Q", "Q", "S", "S"];
-const BANDA = "#E9E3FF"; // brand-light: faixa entre a primeira e a última data
+const BANDA = "#DCEFF6"; // brand-light: faixa entre a primeira e a última data
 const pad = (n: number) => String(n).padStart(2, "0");
 const iso = (a: number, m: number, d: number) => `${a}-${pad(m + 1)}-${pad(d)}`; // m: 0 a 11
 const diasNoMes = (a: number, m: number) => new Date(Date.UTC(a, m + 1, 0)).getUTCDate();

@@ -207,7 +207,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           </button>
           <Link href="/dashboard" className="flex shrink-0 items-center gap-2 font-display text-lg font-bold tracking-tight">
             <svg width="28" height="28" viewBox="0 0 30 30" aria-hidden="true">
-              <circle cx="15" cy="15" r="15" fill="#5B3DF5" />
+              <circle cx="15" cy="15" r="15" fill="#0A3342" />
               <path d="M7.5 19.5 L12.5 12 L16 16 L22.5 8.5" fill="none" stroke="#fff" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
               <circle cx="22.5" cy="8.5" r="2" fill="#FFD66B" />
             </svg>

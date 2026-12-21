@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import ConversorProduto from "@/components/ConversorProduto";
 import RodapeLegal from "@/components/RodapeLegal";
+import MarcaCodigo from "@/components/MarcaCodigo";
 
 const URL_PAGINA = "https://www.diegorezendedigital.com.br/etiqueta-produto-mercado-livre-full";
 
@@ -57,7 +58,7 @@ export default function EtiquetaProdutoPage() {
       <header className="border-b border-line">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-5">
           <Link href="/" className="font-display text-xl font-semibold tracking-tight">
-            Diego Rezende <span className="text-gold">Digital</span>
+            <MarcaCodigo className="mr-3 align-[-2px]" />Diego Rezende Digital
           </Link>
           <nav className="flex items-center gap-4 text-sm">
             <Link href="/calculadora-gratis" className="hidden hover:underline sm:inline">
@@ -66,7 +67,7 @@ export default function EtiquetaProdutoPage() {
             <Link href="/conversor-zpl" className="hover:underline">
               Conversor ZPL
             </Link>
-            <Link href="/login" className="rounded-full border border-ink px-4 py-2 transition-colors hover:bg-ink hover:text-paper">
+            <Link href="/login" className="rounded-[10px] border-[1.5px] border-ink px-4 py-2 transition-colors hover:bg-ink hover:text-paper">
               Entrar
             </Link>
           </nav>
@@ -74,7 +75,7 @@ export default function EtiquetaProdutoPage() {
       </header>
 
       <section className="mx-auto max-w-6xl px-6 pb-8 pt-12">
-        <p className="mb-4 font-mono text-xs uppercase tracking-[0.2em] text-clay">Ferramenta gratuita</p>
+        <p className="mb-4 text-sm font-medium text-slate-500">Ferramenta gratuita</p>
         <h1 className="font-display text-4xl font-semibold leading-[1.05] tracking-tight md:text-5xl">
           Etiqueta ZPL do Mercado Livre para PDF
         </h1>
@@ -96,7 +97,7 @@ export default function EtiquetaProdutoPage() {
           <ol className="grid gap-6 md:grid-cols-3">
             {PASSOS.map((s, i) => (
               <li key={s.t} className="rounded-2xl border border-line bg-white/60 p-6">
-                <p className="mb-2 font-mono text-xs uppercase tracking-widest text-clay">Passo {i + 1}</p>
+                <p className="mb-2 text-sm font-medium text-slate-500">Passo {i + 1}</p>
                 <h3 className="mb-2 font-display text-lg font-medium">{s.t}</h3>
                 <p className="leading-relaxed text-ink/70">{s.d}</p>
               </li>
@@ -127,7 +128,7 @@ export default function EtiquetaProdutoPage() {
           </p>
           <Link
             href="/calculadora-gratis"
-            className="inline-block rounded-full bg-gold px-8 py-4 font-medium text-inkdeep transition-colors hover:bg-goldlight"
+            className="inline-block rounded-[10px] bg-gold px-8 py-4 font-medium text-inkdeep transition-colors hover:bg-goldlight"
           >
             Abrir a calculadora
           </Link>
