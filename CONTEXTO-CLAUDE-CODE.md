@@ -112,3 +112,6 @@ Regra do Diego: peça da bermuda = R$ 20; kit = quantidade × R$ 20 (2 → R$ 40
 ## v2.146.1: ondas animadas e painel da calculadora em petróleo
 - Home: as duas linhas da onda do topo deslizam devagar (CSS, 22 s e 30 s, em sentidos opostos); desligam com prefers-reduced-motion.
 - Seção da calculadora: painel em azul-petróleo escuro com cartões brancos.
+
+## v2.146.2: ondas do topo mais fortes, com degradê e brilho
+- Linhas com degradê (verde-água e azul), brilho por cópia desfocada (filtro SVG) e fio branco fino por cima. O degradê repete a cada 1440 para o loop não ter emenda.

@@ -73,12 +73,27 @@ export default function LandingPage() {
           preserveAspectRatio="none"
           className="absolute inset-x-0 bottom-0 h-24 w-full sm:h-[120px]"
         >
+          <defs>
+            <linearGradient id="onda-g1" gradientUnits="userSpaceOnUse" x1="-1440" y1="0" x2="2880" y2="0">
+              <stop offset="0.000" stopColor="#0E9F7A" /><stop offset="0.167" stopColor="#1FB8C9" /><stop offset="0.333" stopColor="#0E9F7A" /><stop offset="0.500" stopColor="#1FB8C9" /><stop offset="0.667" stopColor="#0E9F7A" /><stop offset="0.833" stopColor="#1FB8C9" /><stop offset="1.000" stopColor="#0E9F7A" />
+            </linearGradient>
+            <linearGradient id="onda-g2" gradientUnits="userSpaceOnUse" x1="-1440" y1="0" x2="2880" y2="0">
+              <stop offset="0.000" stopColor="#1F6E94" /><stop offset="0.167" stopColor="#3FA7D6" /><stop offset="0.333" stopColor="#1F6E94" /><stop offset="0.500" stopColor="#3FA7D6" /><stop offset="0.667" stopColor="#1F6E94" /><stop offset="0.833" stopColor="#3FA7D6" /><stop offset="1.000" stopColor="#1F6E94" />
+            </linearGradient>
+            <filter id="onda-brilho" filterUnits="userSpaceOnUse" x="-1440" y="-60" width="4320" height="260">
+              <feGaussianBlur stdDeviation="4" />
+            </filter>
+          </defs>
           <g className="onda-a">
             <path d="M-1440 70 C -1200 20, -960 120, -720 70 S -240 20, 0 70 C 240 20, 480 120, 720 70 S 1200 20, 1440 70 C 1680 20, 1920 120, 2160 70 S 2640 20, 2880 70 L2880 140 L-1440 140 Z" fill="#F7FBFC" />
-            <path d="M-1440 62 C -1200 12, -960 112, -720 62 S -240 12, 0 62 C 240 12, 480 112, 720 62 S 1200 12, 1440 62 C 1680 12, 1920 112, 2160 62 S 2640 12, 2880 62" fill="none" stroke="#7CCFB0" strokeWidth="2" />
+            <path d="M-1440 62 C -1200 12, -960 112, -720 62 S -240 12, 0 62 C 240 12, 480 112, 720 62 S 1200 12, 1440 62 C 1680 12, 1920 112, 2160 62 S 2640 12, 2880 62" fill="none" stroke="url(#onda-g1)" strokeWidth="9" opacity="0.45" filter="url(#onda-brilho)" />
+            <path d="M-1440 62 C -1200 12, -960 112, -720 62 S -240 12, 0 62 C 240 12, 480 112, 720 62 S 1200 12, 1440 62 C 1680 12, 1920 112, 2160 62 S 2640 12, 2880 62" fill="none" stroke="url(#onda-g1)" strokeWidth="3" strokeLinecap="round" />
+            <path d="M-1440 60 C -1200 10, -960 110, -720 60 S -240 10, 0 60 C 240 10, 480 110, 720 60 S 1200 10, 1440 60 C 1680 10, 1920 110, 2160 60 S 2640 10, 2880 60" fill="none" stroke="#FFFFFF" strokeWidth="1" opacity="0.8" />
           </g>
           <g className="onda-b">
-            <path d="M-1440 46 C -1200 -4, -960 96, -720 46 S -240 -4, 0 46 C 240 -4, 480 96, 720 46 S 1200 -4, 1440 46 C 1680 -4, 1920 96, 2160 46 S 2640 -4, 2880 46" fill="none" stroke="#9BCBE0" strokeWidth="1.5" />
+            <path d="M-1440 44 C -1200 -6, -960 94, -720 44 S -240 -6, 0 44 C 240 -6, 480 94, 720 44 S 1200 -6, 1440 44 C 1680 -6, 1920 94, 2160 44 S 2640 -6, 2880 44" fill="none" stroke="url(#onda-g2)" strokeWidth="8" opacity="0.4" filter="url(#onda-brilho)" />
+            <path d="M-1440 44 C -1200 -6, -960 94, -720 44 S -240 -6, 0 44 C 240 -6, 480 94, 720 44 S 1200 -6, 1440 44 C 1680 -6, 1920 94, 2160 44 S 2640 -6, 2880 44" fill="none" stroke="url(#onda-g2)" strokeWidth="2.5" strokeLinecap="round" />
+            <path d="M-1440 42 C -1200 -8, -960 92, -720 42 S -240 -8, 0 42 C 240 -8, 480 92, 720 42 S 1200 -8, 1440 42 C 1680 -8, 1920 92, 2160 42 S 2640 -8, 2880 42" fill="none" stroke="#FFFFFF" strokeWidth="0.8" opacity="0.7" />
           </g>
         </svg>
 
