@@ -339,15 +339,12 @@ export default function LandingPage() {
         <div className="overflow-hidden rounded-2xl bg-gradient-to-br from-ink to-inkdeep text-white">
           <div className="grid gap-10 p-8 sm:p-12 md:grid-cols-5 md:gap-14">
             <div className="md:col-span-3">
-              <div className="flex items-center gap-3">
-                <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-white p-2">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                <span className="inline-flex items-center rounded-xl bg-white px-4 py-2.5">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src="/upseller/logo.png" alt="Logo do UpSeller" width={32} height={32} className="h-8 w-auto" />
+                  <img src="/upseller/logo-completo.png" alt="UpSeller" width={552} height={137} className="h-9 w-auto" />
                 </span>
-                <div>
-                  <p className="font-display text-xl font-bold leading-none">UpSeller</p>
-                  <p className="mt-1 text-sm font-medium text-gold">ERP que eu recomendo</p>
-                </div>
+                <p className="text-sm font-medium text-gold">ERP que eu recomendo</p>
               </div>
               <h2 className="mt-6 font-display text-3xl font-bold leading-tight tracking-tight md:text-4xl">
                 Organize pedidos, estoque e notas no UpSeller.
