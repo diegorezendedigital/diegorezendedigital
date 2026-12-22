@@ -751,7 +751,7 @@ export default function PedidosPage() {
   const cab = (col: ColOrdem, rotulo: string, espaco = "px-4 py-4", direita = false, dica?: string) => {
     const ativa = ordem.col === col;
     return (
-      <th className={`sticky z-20 bg-white shadow-[0_1px_0_#e2e8f0] ${espaco} ${direita ? "text-right" : ""}`} style={{ top: "calc(var(--barra-h, 4.5rem) + 4px)" }} title={dica} aria-sort={ativa ? (ordem.dir === "asc" ? "ascending" : "descending") : "none"}>
+      <th className={`sticky z-20 bg-white shadow-[0_1px_0_#e2e8f0] ${espaco} ${direita ? "text-right" : ""}`} style={{ top: 0 }} title={dica} aria-sort={ativa ? (ordem.dir === "asc" ? "ascending" : "descending") : "none"}>
         <button
           type="button"
           onClick={() => ordenarPor(col)}
@@ -1226,7 +1226,7 @@ export default function PedidosPage() {
               </>
             )}
           </div>
-          <div className="card hidden overflow-x-auto p-0 md:block 2xl:overflow-x-clip">
+          <div className="card hidden max-h-[72vh] overflow-auto p-0 md:block [scrollbar-width:auto]">
             {!linhas ? (
               <p className="p-5 text-sm text-slate-500">Carregando…</p>
             ) : visiveis.length === 0 ? (

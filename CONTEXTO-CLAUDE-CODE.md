@@ -153,3 +153,5 @@ Regra do Diego: peça da bermuda = R$ 20; kit = quantidade × R$ 20 (2 → R$ 40
 - Barra de progresso na cor da marca (sem roxo).
 - Resumo em dois blocos: principais (Pedidos, Faturamento, Sobrou, Margem/ROI) e "Onde o faturamento foi gasto" (custo, taxa, impostos, fretes).
 - Gráfico de destino do faturamento na paleta da marca. Nenhuma informação foi removida.
+
+## v2.151.1 — Pedidos: tabela com cabeçalho fixo e barra de rolagem horizontal visível (rolagem própria da tabela, até 72vh). Removido o corte de 2xl que impedia rolar.
