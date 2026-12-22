@@ -339,8 +339,17 @@ export default function LandingPage() {
         <div className="overflow-hidden rounded-2xl bg-gradient-to-br from-ink to-inkdeep text-white">
           <div className="grid gap-10 p-8 sm:p-12 md:grid-cols-5 md:gap-14">
             <div className="md:col-span-3">
-              <p className="text-sm font-medium text-gold">ERP que eu recomendo</p>
-              <h2 className="mt-3 font-display text-3xl font-bold leading-tight tracking-tight md:text-4xl">
+              <div className="flex items-center gap-3">
+                <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-white p-2">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src="/upseller/logo.png" alt="Logo do UpSeller" width={32} height={32} className="h-8 w-auto" />
+                </span>
+                <div>
+                  <p className="font-display text-xl font-bold leading-none">UpSeller</p>
+                  <p className="mt-1 text-sm font-medium text-gold">ERP que eu recomendo</p>
+                </div>
+              </div>
+              <h2 className="mt-6 font-display text-3xl font-bold leading-tight tracking-tight md:text-4xl">
                 Organize pedidos, estoque e notas no UpSeller.
               </h2>
               <p className="mt-4 max-w-xl text-lg leading-relaxed text-[#B9DAE6]">
@@ -381,6 +390,12 @@ export default function LandingPage() {
                 </p>
               </div>
             </div>
+          </div>
+          <div className="grid gap-4 px-8 pb-8 sm:px-12 sm:pb-12 lg:grid-cols-2">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/upseller/banner-app.webp" alt="UpSeller: app de ERP para vender no Mercado Livre, Shopee, TikTok Shop, Shein, Magalu e outros canais, com o painel de vendas do dia no celular" width={1400} height={788} loading="lazy" className="h-full w-full rounded-[14px] object-cover" />
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/upseller/recursos.webp" alt="Recursos do UpSeller: emissão de NF-e, etiquetas em massa, edição massiva de anúncios, alerta de estoque baixo, relatórios e outros" width={1142} height={863} loading="lazy" className="h-full w-full rounded-[14px] bg-white object-contain" />
           </div>
         </div>
       </section>

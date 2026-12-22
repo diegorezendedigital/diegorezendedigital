@@ -140,3 +140,6 @@ Regra do Diego: peça da bermuda = R$ 20; kit = quantidade × R$ 20 (2 → R$ 40
 - `src/lib/alertas-contas.ts` (puro): junta saúde de Mercado Livre (nível de reputação amarelo/laranja/vermelho + reclamações/cancelamentos > 2%), Shopee (nota ruim/precisa melhorar, pontos de penalidade, métricas fora da meta) e TikTok Shop (produtos congelados/desativados = grave; reprovados = atenção). Conta sem acesso vira aviso de reconexão; Shopee que não liberou leitura não gera alarme.
 - `src/app/dashboard/page.tsx`: faixa `role="alert"` logo abaixo do cabeçalho (vermelha se houver caso grave, âmbar senão), lista conta, canal, motivos e link "Ver". Some quando tudo está bem.
 - Não verificado com contas reais; limiares do ML seguem a cor de reputação do próprio ML.
+
+## v2.150.0 — Logo e imagens do UpSeller na home
+- Imagens enviadas por Diego em `public/upseller/` (logo.png, banner-app.webp, recursos.webp); usadas na seção `#upseller` da home (logo em tile branco ao lado do título; banner e quadro de recursos abaixo do bloco principal).
