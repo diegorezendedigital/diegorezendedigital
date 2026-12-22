@@ -39,6 +39,29 @@ const FERRAMENTAS = [
   },
 ];
 
+const FAQ = [
+  {
+    p: "As ferramentas são grátis?",
+    r: "Sim. A calculadora e as etiquetas do Full são gratuitas e funcionam direto no navegador.",
+  },
+  {
+    p: "Preciso criar conta para usar?",
+    r: "Não. Você abre a ferramenta e usa. O painel com login é opcional.",
+  },
+  {
+    p: "Meu arquivo ZPL ou PDF é enviado para algum servidor?",
+    r: "Não. A conversão acontece no seu navegador, então o arquivo não sai do seu computador.",
+  },
+  {
+    p: "Posso imprimir em rolo e em folha A4?",
+    r: "Pode. A etiqueta de volume sai em PDF 100x150 para rolo ou em A4, e a etiqueta de produto também tem as duas opções.",
+  },
+  {
+    p: "Funciona para Amazon e Magalu?",
+    r: "Ainda não. Mercado Livre e Shopee já estão prontos, e Amazon e Magalu estão em preparação.",
+  },
+];
+
 export default function LandingPage() {
   return (
     <main className="min-h-screen bg-paper font-body text-ink antialiased">
@@ -194,6 +217,91 @@ export default function LandingPage() {
         </p>
       </section>
 
+      {/* Destaque: calculadora */}
+      <section className="mx-auto max-w-6xl px-6 py-16 md:py-24">
+        <div className="grid items-center gap-12 md:grid-cols-2 md:gap-16">
+          <div>
+            <p className="text-sm font-medium text-[#1F6E94]">Calculadora de lucro</p>
+            <h2 className="mt-3 font-display text-3xl font-bold leading-tight tracking-tight md:text-4xl">
+              Saiba o lucro exato de cada venda.
+            </h2>
+            <p className="mt-4 text-xl font-semibold">Não o que você acha. O que realmente sobrou.</p>
+            <p className="mt-4 max-w-lg text-lg leading-relaxed text-slate-600">
+              Informe o custo e o preço e veja a comissão, a taxa fixa e o frete de cada marketplace. Antes de
+              anunciar, você já sabe se a venda paga a conta.
+            </p>
+            <Link
+              href="/calculadora-gratis"
+              className="mt-8 inline-flex rounded-[10px] bg-ink px-6 py-3.5 font-semibold text-white transition-colors hover:bg-inkdeep"
+            >
+              Abrir a calculadora
+            </Link>
+          </div>
+          <div className="relative rounded-[14px] bg-gradient-to-b from-sky to-sky-soft p-6 pb-40 sm:p-10 sm:pb-40" aria-hidden="true">
+            <div className="w-60 rounded-xl border border-line bg-white p-4 shadow-[0_10px_26px_rgba(10,51,66,0.10)]">
+              <p className="text-sm text-slate-500">Receita (exemplo)</p>
+              <p className="mt-1 font-mono text-2xl font-medium">R$ 4.409,50</p>
+              <p className="text-sm text-slate-500">12 vendas</p>
+            </div>
+            <div className="absolute bottom-24 right-4 w-60 rounded-xl border border-line bg-white p-4 shadow-[0_10px_26px_rgba(10,51,66,0.10)] sm:right-8">
+              <p className="text-sm text-slate-500">Custos totais</p>
+              <p className="mt-1 font-mono text-2xl font-medium text-clay">R$ 4.084,76</p>
+              <p className="text-sm text-slate-500">Produto, taxas e frete</p>
+            </div>
+            <div className="absolute bottom-6 left-4 w-60 rounded-xl border border-line bg-white p-4 shadow-[0_10px_26px_rgba(10,51,66,0.10)] sm:left-10">
+              <p className="text-sm text-slate-500">Lucro líquido</p>
+              <p className="mt-1 font-mono text-2xl font-medium text-[#1B7F5C]">R$ 323,94</p>
+              <span className="mt-1 inline-block rounded-md bg-goldlight px-2 py-0.5 font-mono text-sm text-[#1B7F5C]">
+                margem 7,3%
+              </span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Destaque: etiquetas */}
+      <section className="border-y border-line bg-white/60">
+        <div className="mx-auto grid max-w-6xl items-center gap-12 px-6 py-16 md:grid-cols-2 md:gap-16 md:py-24">
+          <div className="order-2 md:order-1">
+            <div className="relative rounded-[14px] bg-gradient-to-b from-sky to-sky-soft p-6 sm:p-10" aria-hidden="true">
+              <div className="mx-auto w-full max-w-[260px] rounded-lg border border-slate-300 bg-white p-4 shadow-[0_10px_26px_rgba(10,51,66,0.10)]">
+                <p className="font-mono text-xs text-slate-500">Full · volume 1 de 3</p>
+                <div className="mt-3 flex h-20 items-stretch justify-between gap-[3px]">
+                  {[3, 1, 2, 1, 4, 1, 1, 3, 2, 1, 3, 1, 2, 4, 1, 2, 1, 3, 1, 2].map((w, i) => (
+                    <span key={i} className="bg-ink" style={{ width: w * 2 }} />
+                  ))}
+                </div>
+                <p className="mt-2 text-center font-mono text-xs tracking-wider text-slate-600">0000 0000 0000</p>
+              </div>
+              <div className="mt-5 flex flex-wrap justify-center gap-2">
+                {["ZPL para PDF", "100x150", "A4", "No navegador"].map((t) => (
+                  <span key={t} className="rounded-lg border border-line bg-white px-3 py-1.5 text-sm text-slate-700">
+                    {t}
+                  </span>
+                ))}
+              </div>
+            </div>
+          </div>
+          <div className="order-1 md:order-2">
+            <p className="text-sm font-medium text-[#1F6E94]">Etiquetas do Full</p>
+            <h2 className="mt-3 font-display text-3xl font-bold leading-tight tracking-tight md:text-4xl">
+              Etiqueta pronta sem retrabalho.
+            </h2>
+            <p className="mt-4 text-xl font-semibold">Do arquivo do marketplace direto para a impressora.</p>
+            <p className="mt-4 max-w-lg text-lg leading-relaxed text-slate-600">
+              Converta o ZPL em PDF e gere a etiqueta de produto com código de barras para o Mercado Livre e a
+              Shopee. O arquivo é lido no seu navegador, sem envio para servidor.
+            </p>
+            <Link
+              href="/conversor-zpl"
+              className="mt-8 inline-flex rounded-[10px] bg-ink px-6 py-3.5 font-semibold text-white transition-colors hover:bg-inkdeep"
+            >
+              Ver as etiquetas
+            </Link>
+          </div>
+        </div>
+      </section>
+
       {/* Quem sou */}
       <section id="quem-sou" className="mt-16 border-t border-line bg-white/60">
         <div className="mx-auto grid max-w-6xl gap-12 px-6 py-20 md:grid-cols-5">
@@ -242,6 +350,28 @@ export default function LandingPage() {
                 allowFullScreen
               />
             </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Perguntas frequentes */}
+      <section id="duvidas" className="border-t border-line">
+        <div className="mx-auto max-w-3xl px-6 py-20">
+          <h2 className="text-center font-display text-3xl font-bold tracking-tight md:text-4xl">
+            Tire suas dúvidas
+          </h2>
+          <div className="mt-10 divide-y divide-line border-y border-line">
+            {FAQ.map((f) => (
+              <details key={f.p} className="group py-5">
+                <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-lg font-semibold [&::-webkit-details-marker]:hidden">
+                  {f.p}
+                  <span aria-hidden="true" className="font-mono text-2xl text-[#1B7F5C] transition-transform group-open:rotate-45">
+                    +
+                  </span>
+                </summary>
+                <p className="mt-3 max-w-2xl text-slate-600">{f.r}</p>
+              </details>
+            ))}
           </div>
         </div>
       </section>

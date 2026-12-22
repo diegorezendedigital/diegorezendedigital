@@ -103,3 +103,8 @@ Regra do Diego: peça da bermuda = R$ 20; kit = quantidade × R$ 20 (2 → R$ 40
 - Página inicial refeita (céu com onda, recibo de exemplo, seção "Ferramentas gratuitas" com as logos reais de public/logos). Marca: componente MarcaCodigo (código de barras pequeno).
 - Páginas públicas: cabeçalho com MarcaCodigo, botões de 10 px, rótulos sem caixa-alta; avisos de atenção em âmbar (antes usavam gold).
 - Cores roxas fixas (hex) trocadas pelas novas em dashboard e componentes. Não foi possível conferir visualmente no sandbox (sem Next/Tailwind): conferir no site publicado.
+
+## v2.146.0: home com seções de destaque e perguntas frequentes (inspirado no Hunter Hub, sem a parte de preços)
+- Página inicial: duas seções alternadas (Calculadora de lucro e Etiquetas do Full), cada uma com texto, botão e um painel azul-claro com cartões de dados sobrepostos (valores de exemplo, não reais).
+- Nova seção "Tire suas dúvidas" com 5 perguntas em lista (details/summary, sem JavaScript). Respostas só com fatos já verdadeiros das ferramentas.
+- Não foi incluída faixa de números (clientes/faturamento) porque não há números reais para mostrar. Seção de preços não foi pedida.
