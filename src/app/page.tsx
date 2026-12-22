@@ -62,6 +62,17 @@ const FAQ = [
   },
 ];
 
+// Indicação da UpSeller (link de afiliado). O benefício e as condições estão na central de ajuda da UpSeller.
+const LINK_UPSELLER = "https://app.upseller.com/register?aff=6WP5PW4P";
+
+// Série de vídeos sobre o UpSeller. Quando o vídeo estiver no YouTube, é só preencher o "youtube" (id do vídeo).
+const SERIE_UPSELLER: { titulo: string; texto: string; youtube?: string }[] = [
+  { titulo: "Primeiros passos e cadastro", texto: "Criar a conta, conectar a primeira loja e entender o painel." },
+  { titulo: "Conectar Mercado Livre, Shopee e TikTok Shop", texto: "Integrar os marketplaces e importar seus anúncios." },
+  { titulo: "Produtos, estoque e kits", texto: "Cadastrar produtos e manter o estoque certo em todas as lojas." },
+  { titulo: "Pedidos, etiquetas e nota fiscal", texto: "Do pedido à expedição, com a nota fiscal emitida." },
+];
+
 export default function LandingPage() {
   return (
     <main className="min-h-screen bg-paper font-body text-ink antialiased">
@@ -319,6 +330,93 @@ export default function LandingPage() {
             >
               Ver as etiquetas
             </Link>
+          </div>
+        </div>
+      </section>
+
+      {/* Recomendação: UpSeller */}
+      <section id="upseller" className="mx-auto max-w-6xl px-6 py-16 md:py-24">
+        <div className="overflow-hidden rounded-2xl bg-gradient-to-br from-ink to-inkdeep text-white">
+          <div className="grid gap-10 p-8 sm:p-12 md:grid-cols-5 md:gap-14">
+            <div className="md:col-span-3">
+              <p className="text-sm font-medium text-gold">ERP que eu recomendo</p>
+              <h2 className="mt-3 font-display text-3xl font-bold leading-tight tracking-tight md:text-4xl">
+                Organize pedidos, estoque e notas no UpSeller.
+              </h2>
+              <p className="mt-4 max-w-xl text-lg leading-relaxed text-[#B9DAE6]">
+                Trabalho com marketplace há anos e já passei por vários ERPs. O UpSeller reúne Mercado Livre, Shopee, TikTok Shop e outros canais em um só painel, com produtos, estoque, pedidos e nota fiscal.
+              </p>
+              <ul className="mt-6 grid max-w-xl gap-2 text-[15px] text-[#DCEFF6] sm:grid-cols-2">
+                {["Várias lojas em um só lugar", "Estoque sincronizado entre as lojas", "Pedidos e envios organizados", "Emissão de nota fiscal"].map((t) => (
+                  <li key={t} className="flex items-start gap-2">
+                    <span aria-hidden="true" className="mt-1.5 inline-block h-2 w-2 shrink-0 rounded-full bg-gold" />
+                    {t}
+                  </li>
+                ))}
+              </ul>
+              <div className="mt-8 flex flex-wrap items-center gap-4">
+                <a
+                  href={LINK_UPSELLER}
+                  target="_blank"
+                  rel="sponsored noopener noreferrer"
+                  className="rounded-[10px] bg-gold px-6 py-3.5 font-semibold text-ink transition-colors hover:bg-goldlight"
+                >
+                  Criar conta no UpSeller
+                </a>
+                <a href="#serie-upseller" className="font-semibold underline underline-offset-4">
+                  Ver a série de vídeos
+                </a>
+              </div>
+              <p className="mt-5 max-w-xl text-xs leading-relaxed text-[#8FC3D6]">
+                Este é um link de indicação: se você assinar, o Diego Rezende Digital pode receber uma comissão da UpSeller.
+              </p>
+            </div>
+            <div className="md:col-span-2">
+              <div className="rounded-[14px] border border-white/15 bg-white/10 p-6">
+                <p className="text-sm text-[#B9DAE6]">Quem entra pelo meu link</p>
+                <p className="mt-2 font-display text-4xl font-bold text-gold">15 dias grátis</p>
+                <p className="mt-2 text-[#DCEFF6]">do plano pago inicial, para testar com calma.</p>
+                <p className="mt-4 text-xs leading-relaxed text-[#8FC3D6]">
+                  Depois do cadastro pelo link, você resgata o benefício na sua conta do UpSeller. As regras de resgate e a validade são da UpSeller.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Série de vídeos: UpSeller */}
+      <section id="serie-upseller" className="border-t border-line bg-white/60">
+        <div className="mx-auto max-w-6xl px-6 py-16 md:py-20">
+          <h2 className="font-display text-3xl font-bold tracking-tight md:text-4xl">Série: UpSeller do zero</h2>
+          <p className="mt-2 max-w-2xl text-lg text-slate-600">Passo a passo para configurar o ERP e organizar a operação.</p>
+          <div className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+            {SERIE_UPSELLER.map((e, i) => (
+              <div key={e.titulo} className="flex flex-col overflow-hidden rounded-[14px] border border-line bg-white">
+                {e.youtube ? (
+                  <div className="aspect-video bg-inkdeep">
+                    <iframe
+                      className="h-full w-full"
+                      src={`https://www.youtube-nocookie.com/embed/${e.youtube}`}
+                      title={e.titulo}
+                      loading="lazy"
+                      allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                      referrerPolicy="strict-origin-when-cross-origin"
+                      allowFullScreen
+                    />
+                  </div>
+                ) : (
+                  <div className="flex aspect-video items-center justify-center bg-gradient-to-b from-sky to-sky-soft">
+                    <span className="rounded-lg bg-white/80 px-3 py-1.5 text-sm font-medium text-slate-600">Em breve</span>
+                  </div>
+                )}
+                <div className="flex flex-1 flex-col p-5">
+                  <p className="text-sm text-slate-500">Aula {i + 1}</p>
+                  <h3 className="mt-1 font-display text-lg font-bold leading-snug">{e.titulo}</h3>
+                  <p className="mt-2 text-sm text-slate-600">{e.texto}</p>
+                </div>
+              </div>
+            ))}
           </div>
         </div>
       </section>

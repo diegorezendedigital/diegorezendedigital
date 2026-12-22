@@ -38,6 +38,8 @@ type Renda = {
   seller_transaction_fee?: number;
   credit_card_transaction_fee?: number;
   voucher_from_seller?: number;
+  ams_commission_fee?: number; // comissão do afiliado (Shopee AMS), descontada do extrato
+  order_ams_commission_fee?: number; // nome alternativo do mesmo campo
   actual_shipping_fee?: number;
   shopee_shipping_rebate?: number;
   buyer_paid_shipping_fee?: number;
@@ -203,6 +205,8 @@ export async function POST(req: Request) {
     const canal = CANAIS.find((c) => c.id === "shopee")!;
     // A parte fixa da taxa só é gravada se a coluna já existir no banco (migração 20261203)
     const temColunaFixa = !(await admin.from("sales").select("fees_fixed").limit(1)).error;
+    // Comissão de afiliado só é gravada se as colunas já existirem (migração 20261216_afiliados_vendas.sql)
+    const temAfiliado = !(await admin.from("sales").select("affiliate_fee").limit(1)).error;
     const vendas = pedidos.flatMap((p) => {
       const itensP = p.item_list!;
       const soldAt = new Date(n(p.create_time) * 1000).toISOString();
@@ -210,7 +214,8 @@ export async function POST(req: Request) {
       const totalPedido = valores.reduce((a, b) => a + b, 0) || 1;
       const r = renda.get(p.order_sn);
       // Taxas do pedido: do extrato quando existe; senão, pela tabela de taxas por faixa de preço (por item)
-      const taxasExtrato = r ? n(r.commission_fee) + n(r.service_fee) + n(r.seller_transaction_fee) + n(r.credit_card_transaction_fee) + n(r.voucher_from_seller) : null;
+      const amsExtrato = r ? n(r.ams_commission_fee) || n(r.order_ams_commission_fee) : 0;
+      const taxasExtrato = r ? n(r.commission_fee) + n(r.service_fee) + n(r.seller_transaction_fee) + n(r.credit_card_transaction_fee) + n(r.voucher_from_seller) + amsExtrato : null;
       const freteLiquido = r ? Math.max(0, n(r.actual_shipping_fee) - n(r.shopee_shipping_rebate) - n(r.buyer_paid_shipping_fee)) : 0;
       const freteComprador = r ? n(r.buyer_paid_shipping_fee) : 0;
       return itensP.map((it, idx) => {
@@ -237,6 +242,7 @@ export async function POST(req: Request) {
         if (taxasExtrato !== null) taxa = (taxasExtrato * preco) / totalPedido;
         else taxa = (unit * faixa.comissao) / 100 * q + fixaTabela;
         const taxaFixa = Math.min(taxa, fixaTabela); // parte fixa (R$ por item) dentro da tarifa total
+        const afiliadoItem = amsExtrato > 0 ? Math.min(taxa, (amsExtrato * preco) / totalPedido) : 0; // parte da taxa que foi para o afiliado
         const freteVenda = idx === 0 ? freteLiquido : 0;
         const imposto = empresa ? Math.max(0, calcularLucro(preco, { custo, credito, feePct: 0, feeFixo: taxa, frete: freteVenda, empresa }).impostos) : 0;
         return {
@@ -249,6 +255,13 @@ export async function POST(req: Request) {
           cost_price: custo,
           fees_total: Math.round(taxa * 100) / 100,
           ...(temColunaFixa ? { fees_fixed: Math.round(taxaFixa * 100) / 100 } : {}),
+          ...(temAfiliado
+            ? {
+                affiliate_fee: Math.round(afiliadoItem * 100) / 100,
+                affiliate_percent: afiliadoItem > 0 && preco > 0 ? Math.round((afiliadoItem / preco) * 10000) / 100 : null,
+                sale_origin: afiliadoItem > 0 ? "afiliado" : null,
+              }
+            : {}),
           shipping_cost: freteVenda,
           tax_amount: Math.round(imposto * 100) / 100,
           sold_at: soldAt,
@@ -295,6 +308,7 @@ export async function POST(req: Request) {
               listing_id: v.listing_id,
               fees_total: v.fees_total,
               ...(temColunaFixa ? { fees_fixed: (v as { fees_fixed?: number }).fees_fixed ?? 0 } : {}),
+              ...(temAfiliado ? { affiliate_fee: (v as { affiliate_fee?: number }).affiliate_fee ?? 0, affiliate_percent: (v as { affiliate_percent?: number | null }).affiliate_percent ?? null, sale_origin: (v as { sale_origin?: string | null }).sale_origin ?? null } : {}),
               shipping_cost: v.shipping_cost,
               ...(jaMap.get(v.external_id)?.cost_manual ? {} : { tax_amount: v.tax_amount }),
             })
