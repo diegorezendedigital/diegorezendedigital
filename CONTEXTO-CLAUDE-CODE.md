@@ -147,3 +147,9 @@ Regra do Diego: peça da bermuda = R$ 20; kit = quantidade × R$ 20 (2 → R$ 40
 ## v2.150.1 — Logo completo do UpSeller (ícone + nome) no topo da seção da home; substitui logo.png.
 
 ## v2.150.2 — Removidos banner e quadro de recursos do UpSeller da home (Diego não gostou); fica só o logo completo.
+
+## v2.151.0 — Aba Pedidos mais simples e organizada
+- Topo: "Reprocessar pedidos" fica como ação principal; reprocessar sem custo, reprocessar custos e testar nota ficam em "Mais ações".
+- Barra de progresso na cor da marca (sem roxo).
+- Resumo em dois blocos: principais (Pedidos, Faturamento, Sobrou, Margem/ROI) e "Onde o faturamento foi gasto" (custo, taxa, impostos, fretes).
+- Gráfico de destino do faturamento na paleta da marca. Nenhuma informação foi removida.

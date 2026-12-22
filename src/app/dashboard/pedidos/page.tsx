@@ -830,16 +830,23 @@ export default function PedidosPage() {
             Atualizar a cada 3 min
             {rodandoAuto ? <span className="text-brand">· atualizando…</span> : ultimaAuto ? <span>· última às {ultimaAuto.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</span> : null}
           </label>
-          <div className="flex flex-wrap items-end justify-end gap-2">
-            <button className="btn-ghost" onClick={sondarNotaAmostra} disabled={sondaNota.rodando} title="Teste: procura a nota fiscal (chave e valor) nos pedidos de amostra da TikTok dos últimos 30 dias">
-              {sondaNota.rodando ? "Procurando…" : "Testar nota das amostras"}
-            </button>
-            <button className="btn-ghost" onClick={() => setModalLojas("sem_custo")} disabled={reprocessando || reprocessandoCustos} title="Só nas vendas do período que estão sem custo: aplica o custo atual de cada produto no armazém">
-              {reprocessandoCustos && progresso.startsWith("Analisando") ? "Buscando custos…" : "Reprocessar sem custo"}
-            </button>
-            <button className="btn-ghost" onClick={() => setModalLojas("custos")} disabled={reprocessando || reprocessandoCustos} title="Recalcula o custo das vendas do período com o custo cadastrado na data de cada venda">
-              {reprocessandoCustos ? "Reprocessando custos…" : "Reprocessar custos"}
-            </button>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <details className="relative">
+              <summary className="btn-ghost cursor-pointer list-none select-none">Mais ações ▾</summary>
+              <div className="absolute right-0 z-30 mt-2 w-72 space-y-1 rounded-xl border border-slate-200 bg-white p-2 text-left shadow-lg">
+                <p className="px-2 pb-1 pt-1 text-xs font-medium text-slate-500">Reprocessar</p>
+                <button className="block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-slate-50 disabled:opacity-50" onClick={() => setModalLojas("sem_custo")} disabled={reprocessando || reprocessandoCustos} title="Só nas vendas do período que estão sem custo: aplica o custo atual de cada produto no armazém">
+                  {reprocessandoCustos && progresso.startsWith("Analisando") ? "Buscando custos…" : "Reprocessar sem custo"}
+                </button>
+                <button className="block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-slate-50 disabled:opacity-50" onClick={() => setModalLojas("custos")} disabled={reprocessando || reprocessandoCustos} title="Recalcula o custo das vendas do período com o custo cadastrado na data de cada venda">
+                  {reprocessandoCustos ? "Reprocessando custos…" : "Reprocessar custos"}
+                </button>
+                <p className="px-2 pb-1 pt-2 text-xs font-medium text-slate-500">Diagnóstico</p>
+                <button className="block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-slate-50 disabled:opacity-50" onClick={sondarNotaAmostra} disabled={sondaNota.rodando} title="Teste: procura a nota fiscal (chave e valor) nos pedidos de amostra da TikTok dos últimos 30 dias">
+                  {sondaNota.rodando ? "Procurando…" : "Testar nota das amostras"}
+                </button>
+              </div>
+            </details>
             <button className="btn" onClick={() => setModalLojas("pedidos")} disabled={reprocessando || reprocessandoCustos}>
               {reprocessando ? "Reprocessando…" : "Reprocessar pedidos"}
             </button>
@@ -855,7 +862,7 @@ export default function PedidosPage() {
               {fracaoProg != null && (
                 <div className="mb-1 flex items-center gap-2">
                   <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-200" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(fracaoProg * 100)}>
-                    <div className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-violet-500 transition-all duration-500" style={{ width: `${Math.max(3, fracaoProg * 100)}%` }} />
+                    <div className="h-full rounded-full bg-brand transition-all duration-500" style={{ width: `${Math.max(3, fracaoProg * 100)}%` }} />
                   </div>
                   <span className="w-9 text-right font-mono text-[11px] font-semibold text-slate-700">{Math.round(fracaoProg * 100)}%</span>
                 </div>
@@ -1053,25 +1060,32 @@ export default function PedidosPage() {
       </div>
 
       <div className="grid gap-4 xl:grid-cols-[1fr_400px]">
-        <div className="grid grid-cols-2 gap-4 md:grid-cols-3">
-          <Resumo t="Pedidos" v={String(grupos.length)} />
-          <Resumo t="Faturamento" v={brl(totalPreco)} />
-          <Resumo t="Sobrou" v={brl(totalSobra)} cls={cor(totalSobra)} />
-          <Resumo t="Taxa do marketplace" v={brl(totalTaxa)} sub={pDe(totalTaxa, totalPreco)} />
-          <Resumo t="Frete pago por você" v={brl(totalFrete)} sub={pDe(totalFrete, totalPreco)} />
-          <Resumo t="Frete pago pelo comprador" v={brl(totalFreteComprador)} sub={pDe(totalFreteComprador, totalPreco)} />
-          <Resumo t="Impostos" v={brl(totalImpostos)} sub={pDe(totalImpostos, totalPreco)} />
-          <Resumo t="Custo dos produtos" v={brl(totalCusto)} sub={pDe(totalCusto, totalPreco)} />
-          <Resumo t="Margem / ROI" v={`${margemTotal != null ? pct(margemTotal) : "—"} / ${roiTotal != null ? pct(roiTotal) : "—"}`} />
+        <div className="space-y-3">
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+            <Resumo t="Pedidos" v={String(grupos.length)} />
+            <Resumo t="Faturamento" v={brl(totalPreco)} />
+            <Resumo t="Sobrou" v={brl(totalSobra)} cls={cor(totalSobra)} />
+            <Resumo t="Margem / ROI" v={`${margemTotal != null ? pct(margemTotal) : "—"} / ${roiTotal != null ? pct(roiTotal) : "—"}`} />
+          </div>
+          <div>
+            <p className="mb-2 px-1 text-xs font-medium text-slate-500">Onde o faturamento foi gasto</p>
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
+              <Resumo t="Custo dos produtos" v={brl(totalCusto)} sub={pDe(totalCusto, totalPreco)} />
+              <Resumo t="Taxa do marketplace" v={brl(totalTaxa)} sub={pDe(totalTaxa, totalPreco)} />
+              <Resumo t="Impostos" v={brl(totalImpostos)} sub={pDe(totalImpostos, totalPreco)} />
+              <Resumo t="Frete pago por você" v={brl(totalFrete)} sub={pDe(totalFrete, totalPreco)} />
+              <Resumo t="Frete pago pelo comprador" v={brl(totalFreteComprador)} sub={pDe(totalFreteComprador, totalPreco)} />
+            </div>
+          </div>
         </div>
         <Pizza
           total={totalPreco}
           partes={[
-            { nome: "Custo dos produtos", valor: totalCusto, cor: "#D9D2F5" },
-            { nome: "Taxa do marketplace", valor: totalTaxa, cor: "#B7A8FF" },
-            { nome: "Frete pago por você", valor: totalFrete, cor: "#8E78FF" },
+            { nome: "Custo dos produtos", valor: totalCusto, cor: "#C9E7F4" },
+            { nome: "Taxa do marketplace", valor: totalTaxa, cor: "#7FB8D0" },
+            { nome: "Frete pago por você", valor: totalFrete, cor: "#1F6E94" },
             { nome: "Impostos", valor: totalImpostos, cor: "#0A3342" },
-            { nome: "Sobrou", valor: Math.max(0, totalSobra), cor: "#062431" },
+            { nome: "Sobrou", valor: Math.max(0, totalSobra), cor: "#6FD3AA" },
           ]}
         />
       </div>
