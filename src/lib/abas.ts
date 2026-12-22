@@ -7,7 +7,7 @@ export const ABAS: { id: AbaId; label: string; grupo: string; exato?: string[]; 
   { id: "pedidos", label: "Pedidos", grupo: "Geral", prefixo: ["/dashboard/pedidos"] },
   { id: "perguntas", label: "Perguntas e mensagens", grupo: "Geral", prefixo: ["/dashboard/perguntas"] },
   { id: "afiliados_tiktok", label: "Afiliados TikTok", grupo: "Geral", prefixo: ["/dashboard/afiliados-tiktok"] },
-  { id: "ads_tiktok", label: "ADS TikTok (saldo e campanhas)", grupo: "Geral", prefixo: ["/dashboard/ads-tiktok"] },
+  { id: "ads_tiktok", label: "ADS (Mercado Livre, Shopee e TikTok)", grupo: "Geral", prefixo: ["/dashboard/ads", "/dashboard/ads-tiktok"] },
   { id: "devolucoes", label: "Devoluções e reclamações", grupo: "Geral", prefixo: ["/dashboard/devolucoes"] },
   { id: "armazem", label: "Produtos armazém e NF-e", grupo: "Produtos", prefixo: ["/dashboard/produtos/armazem", "/dashboard/produtos/nfe"] },
   { id: "anuncios", label: "Anúncios Marketplace", grupo: "Produtos", prefixo: ["/dashboard/produtos/anuncios"] },

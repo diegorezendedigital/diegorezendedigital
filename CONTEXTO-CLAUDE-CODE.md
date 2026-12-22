@@ -121,3 +121,11 @@ Regra do Diego: peça da bermuda = R$ 20; kit = quantidade × R$ 20 (2 → R$ 40
 
 ## v2.146.4: fim dos roxos (calculadora e painel)
 - tailwind.config.js: escalas indigo, violet e fuchsia redefinidas (indigo = petróleo/azul, violet = verde-água, fuchsia = teal), então tudo que usava esses nomes muda junto (CalculadoraCanal, painel). Hex roxos soltos trocados.
+
+## v2.147.0: tela de ADS com Mercado Livre, Shopee e TikTok Shop (menu "ADS" -> /dashboard/ads)
+- Abas: Mercado Livre, Shopee, TikTok Shop (a aba TikTok reaproveita a tela antiga /dashboard/ads-tiktok). Cada aba (ML/Shopee, componente `AdsCanal`): gasto de hoje, gasto no mês, saldo (quando existe), métricas do período (gasto, vendas pelo anúncio, ROAS, ACOS, pedidos, custo/pedido, cliques, impressões, CTR, CPC), gasto por dia no mês e, no ML, as campanhas. Só leitura. Permissão: mesma aba `ads_tiktok` (rótulo renomeado).
+- Mercado Livre (`src/lib/server/ads-ml.ts`, Product Ads): GET /advertising/advertisers?product_id=PADS (Api-Version 1) -> advertiser_id/site; GET /marketplace/advertising/{SITE}/advertisers/{ID}/product_ads/campaigns -> campanhas; GET /marketplace/advertising/{SITE}/product_ads/campaigns/{ID}?date_from&date_to&metrics=...&aggregation_type=DAILY -> números por dia (cost, clicks, prints, units_quantity, total_amount...). Cada chamada tem fallback para o caminho antigo /advertising/.... ML NÃO tem endpoint de saldo (a tela mostra o orçamento da campanha). Exige reputação amarela+ e Product Ads ativo.
+- Shopee (`src/lib/server/ads-shopee.ts`, módulo ads da Open Platform v2): GET /api/v2/ads/get_total_balance (saldo) e GET /api/v2/ads/get_all_cpc_ads_daily_performance (start_date/end_date DD-MM-AAAA; campos expense, impression, clicks, broad_order, broad_gmv). O app precisa da permissão do módulo Ads e a loja precisa autorizar de novo depois.
+- TikTok: continua na API de Marketing (gasto GMV Max), código em tiktok-ads.ts.
+- Rotas novas: /api/ads/contas (contas ML e lojas Shopee) e /api/ads/resumo?canal=ml|shopee&conta=&periodo=. Botão "Copiar relatório técnico" traz uma linha por chamada.
+- ESCRITO SEM ACESSO REAL às APIs (campos e caminhos vêm da documentação; a Shopee bloqueou a leitura da documentação oficial, então os nomes dos campos da Shopee vêm de conectores de terceiros): conferir o relatório técnico na primeira abertura e ajustar.
