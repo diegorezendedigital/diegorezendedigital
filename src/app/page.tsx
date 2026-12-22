@@ -388,12 +388,6 @@ export default function LandingPage() {
               </div>
             </div>
           </div>
-          <div className="grid gap-4 px-8 pb-8 sm:px-12 sm:pb-12 lg:grid-cols-2">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/upseller/banner-app.webp" alt="UpSeller: app de ERP para vender no Mercado Livre, Shopee, TikTok Shop, Shein, Magalu e outros canais, com o painel de vendas do dia no celular" width={1400} height={788} loading="lazy" className="h-full w-full rounded-[14px] object-cover" />
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/upseller/recursos.webp" alt="Recursos do UpSeller: emissão de NF-e, etiquetas em massa, edição massiva de anúncios, alerta de estoque baixo, relatórios e outros" width={1142} height={863} loading="lazy" className="h-full w-full rounded-[14px] bg-white object-contain" />
-          </div>
         </div>
       </section>
 

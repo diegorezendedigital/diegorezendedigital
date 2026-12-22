@@ -145,3 +145,5 @@ Regra do Diego: peça da bermuda = R$ 20; kit = quantidade × R$ 20 (2 → R$ 40
 - Imagens enviadas por Diego em `public/upseller/` (logo.png, banner-app.webp, recursos.webp); usadas na seção `#upseller` da home (logo em tile branco ao lado do título; banner e quadro de recursos abaixo do bloco principal).
 
 ## v2.150.1 — Logo completo do UpSeller (ícone + nome) no topo da seção da home; substitui logo.png.
+
+## v2.150.2 — Removidos banner e quadro de recursos do UpSeller da home (Diego não gostou); fica só o logo completo.
