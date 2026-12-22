@@ -118,3 +118,6 @@ Regra do Diego: peça da bermuda = R$ 20; kit = quantidade × R$ 20 (2 → R$ 40
 
 ## v2.146.3: ondas com aspecto de tubo e brilhos que piscam
 - Linhas mais grossas, pontas e junções arredondadas; fio branco no topo. Estrelinhas de 4 pontas (classe brilho-a) piscam em tempos diferentes e correm junto com a onda.
+
+## v2.146.4: fim dos roxos (calculadora e painel)
+- tailwind.config.js: escalas indigo, violet e fuchsia redefinidas (indigo = petróleo/azul, violet = verde-água, fuchsia = teal), então tudo que usava esses nomes muda junto (CalculadoraCanal, painel). Hex roxos soltos trocados.

@@ -45,7 +45,7 @@ const ETAPAS: { id: Etapa; t: string; cor: string }[] = [
   { id: "aguardando_postagem", t: "Aguardando postagem", cor: "#d97706" },
   { id: "a_caminho", t: "A caminho", cor: "#2a78d6" },
   { id: "recebido", t: "Recebido", cor: "#0d9488" },
-  { id: "em_analise", t: "Em análise", cor: "#7c3aed" },
+  { id: "em_analise", t: "Em análise", cor: "#1F8A8A" },
   { id: "reembolsado", t: "Reembolsado", cor: "#dc2626" },
   { id: "a_favor", t: "A seu favor", cor: "#16a34a" },
   { id: "cancelada", t: "Cancelada", cor: "#64748b" },

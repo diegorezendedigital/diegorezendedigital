@@ -198,7 +198,7 @@ function ModalLojas({ titulo, lojas, onClose, onConfirmar }: { titulo: string; l
     document.addEventListener("keydown", esc);
     return () => document.removeEventListener("keydown", esc);
   }, [onClose]);
-  const caixa = "h-4 w-4 cursor-pointer rounded border-slate-300 accent-[#4F46E5]";
+  const caixa = "h-4 w-4 cursor-pointer rounded border-slate-300 accent-[#0A3342]";
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div role="dialog" aria-modal="true" className="w-full max-w-2xl rounded-xl bg-white shadow-2xl">

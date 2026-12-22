@@ -316,7 +316,7 @@ export default function CalculadoraCanal({ canal, publico = false }: { canal: Ca
 
   // Fatias da pizza: para onde vai cada real do preço de venda.
   const fatias: Fatia[] = [
-    { nome: "Custo do produto", valor: custoN, cor: "#6366f1" },
+    { nome: "Custo do produto", valor: custoN, cor: "#1F6E94" },
     { nome: `Comissão ${CAN.nome} (${pct(t.com)})`, valor: (precoN * t.com) / 100, cor: "#f43f5e" },
     { nome: cfgCanal.rotuloTarifa, valor: precoN > 0 ? (t.metade ? precoN / 2 : t.fixa) : 0, cor: "#fb923c" },
     { nome: `Frete grátis (${pct(num(freteGratis))})`, valor: cfgCanal.freteGratis ? (precoN * num(freteGratis)) / 100 : 0, cor: "#f59e0b" },
