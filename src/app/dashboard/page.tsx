@@ -32,6 +32,7 @@ type LojaTikTok = {
 };
 type LojaShopee = { shop_id: string; nome: string; nota?: number | null; penalidade?: number | null; falhas?: number; erro?: string };
 type ContaShopee = { shop_id: string; shop_name: string | null; store_name: string | null; refresh_expires_at: string | null };
+import { alertasDeContas } from "@/lib/alertas-contas";
 type Periodo = "hoje" | "ontem" | "7d" | "mes";
 
 const TZ = "America/Sao_Paulo";
@@ -386,6 +387,8 @@ export default function InicioPage() {
     { k: "unidades", t: "Unidades vendidas", v: String(a.unidades), d: <Delta a={a.unidades} b={b.unidades} />, s: calc.ultimos7.map((x) => x.unidades), cor: "#64748b" },
   ] as const;
 
+  const alertasContas = useMemo(() => alertasDeContas(ml, shopee, tiktok), [ml, shopee, tiktok]);
+
   return (
     <div className="space-y-5">
       {/* Cabeçalho */}
@@ -427,6 +430,27 @@ export default function InicioPage() {
       </div>
 
       {erro && <div className="card text-sm text-red-700">{erro}</div>}
+
+      {alertasContas.length > 0 && (
+        <div role="alert" className={"rounded-xl border px-4 py-3 text-sm " + (alertasContas.some((x) => x.gravidade === "grave") ? "border-red-200 bg-red-50 text-red-900" : "border-amber-300 bg-amber-50 text-amber-900")}>
+          <p className="flex items-center gap-2 font-semibold">
+            <span className={"flex h-6 w-6 items-center justify-center rounded-full text-xs font-bold text-white " + (alertasContas.some((x) => x.gravidade === "grave") ? "bg-red-600" : "bg-amber-500")}>!</span>
+            {alertasContas.length === 1 ? "1 conta precisa de atenção" : `${alertasContas.length} contas precisam de atenção`}
+          </p>
+          <ul className="mt-2 space-y-1.5">
+            {alertasContas.map((a) => (
+              <li key={a.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
+                <span className="min-w-0">
+                  <b>{a.conta}</b> <span className="opacity-70">· {a.canal === "ml" ? "Mercado Livre" : a.canal === "shopee" ? "Shopee" : "TikTok Shop"}</span>: {a.motivos.join(" · ")}
+                </span>
+                <Link href={a.href} className="shrink-0 font-semibold underline underline-offset-4">
+                  Ver
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {!carregando && calc.negativos.qtd > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
