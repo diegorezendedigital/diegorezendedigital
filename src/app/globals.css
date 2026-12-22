@@ -140,3 +140,18 @@ html {
     padding: 0 !important;
   }
 }
+
+/* Ondas do topo da home: movimento lento e contínuo */
+@keyframes onda-desliza {
+  from { transform: translateX(0); }
+  to { transform: translateX(-1440px); }
+}
+@keyframes onda-desliza-inversa {
+  from { transform: translateX(-1440px); }
+  to { transform: translateX(0); }
+}
+.onda-a { animation: onda-desliza 22s linear infinite; }
+.onda-b { animation: onda-desliza-inversa 30s linear infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .onda-a, .onda-b { animation: none; }
+}

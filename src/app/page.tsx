@@ -73,9 +73,13 @@ export default function LandingPage() {
           preserveAspectRatio="none"
           className="absolute inset-x-0 bottom-0 h-24 w-full sm:h-[120px]"
         >
-          <path d="M0 70 C 240 20, 480 120, 720 70 S 1200 20, 1440 70 L1440 140 L0 140 Z" fill="#F7FBFC" />
-          <path d="M0 62 C 240 12, 480 112, 720 62 S 1200 12, 1440 62" fill="none" stroke="#7CCFB0" strokeWidth="2" />
-          <path d="M0 46 C 240 -4, 480 96, 720 46 S 1200 -4, 1440 46" fill="none" stroke="#9BCBE0" strokeWidth="1.5" />
+          <g className="onda-a">
+            <path d="M-1440 70 C -1200 20, -960 120, -720 70 S -240 20, 0 70 C 240 20, 480 120, 720 70 S 1200 20, 1440 70 C 1680 20, 1920 120, 2160 70 S 2640 20, 2880 70 L2880 140 L-1440 140 Z" fill="#F7FBFC" />
+            <path d="M-1440 62 C -1200 12, -960 112, -720 62 S -240 12, 0 62 C 240 12, 480 112, 720 62 S 1200 12, 1440 62 C 1680 12, 1920 112, 2160 62 S 2640 12, 2880 62" fill="none" stroke="#7CCFB0" strokeWidth="2" />
+          </g>
+          <g className="onda-b">
+            <path d="M-1440 46 C -1200 -4, -960 96, -720 46 S -240 -4, 0 46 C 240 -4, 480 96, 720 46 S 1200 -4, 1440 46 C 1680 -4, 1920 96, 2160 46 S 2640 -4, 2880 46" fill="none" stroke="#9BCBE0" strokeWidth="1.5" />
+          </g>
         </svg>
 
         <header className="relative">
@@ -237,8 +241,8 @@ export default function LandingPage() {
               Abrir a calculadora
             </Link>
           </div>
-          <div className="relative rounded-[14px] bg-gradient-to-b from-sky to-sky-soft p-6 pb-40 sm:p-10 sm:pb-40" aria-hidden="true">
-            <div className="w-60 rounded-xl border border-line bg-white p-4 shadow-[0_10px_26px_rgba(10,51,66,0.10)]">
+          <div className="relative rounded-[14px] bg-gradient-to-b from-ink to-inkdeep p-6 pb-40 sm:p-10 sm:pb-40" aria-hidden="true">
+            <div className="w-60 rounded-xl border border-line bg-white p-4 shadow-[0_10px_26px_rgba(0,0,0,0.25)]">
               <p className="text-sm text-slate-500">Receita (exemplo)</p>
               <p className="mt-1 font-mono text-2xl font-medium">R$ 4.409,50</p>
               <p className="text-sm text-slate-500">12 vendas</p>

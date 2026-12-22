@@ -108,3 +108,7 @@ Regra do Diego: peça da bermuda = R$ 20; kit = quantidade × R$ 20 (2 → R$ 40
 - Página inicial: duas seções alternadas (Calculadora de lucro e Etiquetas do Full), cada uma com texto, botão e um painel azul-claro com cartões de dados sobrepostos (valores de exemplo, não reais).
 - Nova seção "Tire suas dúvidas" com 5 perguntas em lista (details/summary, sem JavaScript). Respostas só com fatos já verdadeiros das ferramentas.
 - Não foi incluída faixa de números (clientes/faturamento) porque não há números reais para mostrar. Seção de preços não foi pedida.
+
+## v2.146.1: ondas animadas e painel da calculadora em petróleo
+- Home: as duas linhas da onda do topo deslizam devagar (CSS, 22 s e 30 s, em sentidos opostos); desligam com prefers-reduced-motion.
+- Seção da calculadora: painel em azul-petróleo escuro com cartões brancos.
