@@ -470,21 +470,9 @@ export default function CalculadoraCanal({ canal, publico = false }: { canal: Ca
               />
               <p className="mt-1 text-[11px] text-slate-500">Depois do desconto do vendedor</p>
             </div>
-            {canal === "shopee" && (
-              <div className="col-span-2 rounded-[10px] border border-sky-200 bg-sky-50 p-3 text-sm text-slate-700">
-                <p className="font-semibold text-slate-900">Desconto no Pix (Shopee)</p>
-                <ul className="mt-1.5 space-y-0.5 text-xs text-slate-600">
-                  <li>De R$ 80 a R$ 499,99: 5% de desconto para o comprador</li>
-                  <li>Acima de R$ 500: até 8% de desconto para o comprador</li>
-                </ul>
-                <p className="mt-2 text-xs text-slate-600">
-                  {pixShopee > 0 ? (
-                    <>Com este preço, o comprador paga <b className="text-slate-900">{brl(precoN * (1 - pixShopee))}</b> no Pix ({Math.round(pixShopee * 100)}% de desconto).</>
-                  ) : (
-                    <>Abaixo de R$ 80 não há desconto no Pix.</>
-                  )}{" "}
-                  <span className="text-slate-500">Quem paga o desconto é a Shopee: sua comissão não muda.</span>
-                </p>
+            {canal === "shopee" && pixShopee > 0 && (
+              <div className="col-span-2 rounded-[10px] bg-sky-50 px-3 py-2 text-sm text-slate-700">
+                Desconto no Pix: <b className="text-slate-900">{Math.round(pixShopee * 100)}%</b>, o comprador paga <b className="text-slate-900">{brl(precoN * (1 - pixShopee))}</b>
               </div>
             )}
             {!publico && (
