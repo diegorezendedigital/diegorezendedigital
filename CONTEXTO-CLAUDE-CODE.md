@@ -155,3 +155,5 @@ Regra do Diego: peça da bermuda = R$ 20; kit = quantidade × R$ 20 (2 → R$ 40
 - Gráfico de destino do faturamento na paleta da marca. Nenhuma informação foi removida.
 
 ## v2.151.1 — Pedidos: tabela com cabeçalho fixo e barra de rolagem horizontal visível (rolagem própria da tabela, até 72vh). Removido o corte de 2xl que impedia rolar.
+
+## v2.152.0 — Calculadora Shopee (gratuita e paga): aviso do subsídio Pix (5% de R$ 80 a R$ 499,99; até 8% acima de R$ 500), com o preço que o comprador paga no Pix. Não altera a comissão.

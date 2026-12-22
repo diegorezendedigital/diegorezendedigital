@@ -229,6 +229,8 @@ export default function CalculadoraCanal({ canal, publico = false }: { canal: Ca
     irpj_csll_pct: 0,
   };
   const precoN = num(preco);
+  // Subsídio Pix da Shopee: a própria Shopee paga o desconto ao comprador; não altera a comissão do vendedor.
+  const pixShopee = canal === "shopee" && precoN > 0 ? (precoN >= 500 ? 0.08 : precoN >= 80 ? 0.05 : 0) : 0;
   const custoN = num(custo);
   const margemN = num(margemAlvo);
   const adsPct = usarAds ? num(acos) : 0;
@@ -468,6 +470,23 @@ export default function CalculadoraCanal({ canal, publico = false }: { canal: Ca
               />
               <p className="mt-1 text-[11px] text-slate-500">Depois do desconto do vendedor</p>
             </div>
+            {canal === "shopee" && (
+              <div className="col-span-2 rounded-[10px] border border-sky-200 bg-sky-50 p-3 text-sm text-slate-700">
+                <p className="font-semibold text-slate-900">Desconto no Pix (Shopee)</p>
+                <ul className="mt-1.5 space-y-0.5 text-xs text-slate-600">
+                  <li>De R$ 80 a R$ 499,99: 5% de desconto para o comprador</li>
+                  <li>Acima de R$ 500: até 8% de desconto para o comprador</li>
+                </ul>
+                <p className="mt-2 text-xs text-slate-600">
+                  {pixShopee > 0 ? (
+                    <>Com este preço, o comprador paga <b className="text-slate-900">{brl(precoN * (1 - pixShopee))}</b> no Pix ({Math.round(pixShopee * 100)}% de desconto).</>
+                  ) : (
+                    <>Abaixo de R$ 80 não há desconto no Pix.</>
+                  )}{" "}
+                  <span className="text-slate-500">Quem paga o desconto é a Shopee: sua comissão não muda.</span>
+                </p>
+              </div>
+            )}
             {!publico && (
               <div>
                 <label className="label">Custo do produto (R$)</label>
