@@ -47,7 +47,7 @@ type Linha = {
 type Chave = "preco" | "comissao" | "afiliado" | "frete" | "freteComprador" | "impostos" | "custo" | "sobra";
 
 // Ordenação da tabela: clique no título da coluna (1º clique: maior → menor; 2º: menor → maior; 3º: volta ao normal)
-type ColOrdem = "data" | "produto" | "sku" | "uf" | "preco" | "repasse" | "comissao" | "afiliado" | "frete" | "freteComprador" | "impostos" | "custo" | "sobra" | "margem" | "roi";
+type ColOrdem = "data" | "produto" | "qtd" | "sku" | "uf" | "preco" | "repasse" | "comissao" | "afiliado" | "frete" | "freteComprador" | "impostos" | "custo" | "sobra" | "margem" | "roi";
 type Ordem = { col: ColOrdem; dir: "asc" | "desc" };
 const ORDEM_PADRAO: Ordem = { col: "data", dir: "desc" };
 const CANAL_SHOPEE = CANAIS.find((c) => c.id === "shopee")!;
@@ -61,6 +61,7 @@ const COLUNAS_TEXTO = new Set<ColOrdem>(["produto", "sku", "uf"]);
 const NOME_COLUNA: Record<ColOrdem, string> = {
   data: "data do pedido",
   produto: "produto",
+  qtd: "quantidade",
   sku: "SKU",
   uf: "UF",
   preco: "venda",
@@ -731,6 +732,8 @@ export default function PedidosPage() {
           return new Date(g.data).getTime();
         case "produto":
           return (g.produto || "").toLowerCase();
+        case "qtd":
+          return g.itens.reduce((t, i) => t + i.qtd, 0);
         case "sku":
           return (g.sku || "").toLowerCase();
         case "uf":
@@ -806,6 +809,7 @@ export default function PedidosPage() {
       lista.reduce(
         (t, g) => ({
           n: t.n + 1,
+          un: t.un + g.itens.reduce((u, i) => u + i.qtd, 0),
           preco: t.preco + g.preco,
           comissao: t.comissao + g.comissao,
           afiliado: t.afiliado + g.afiliado,
@@ -815,7 +819,7 @@ export default function PedidosPage() {
           custo: t.custo + g.custo,
           sobra: t.sobra + g.sobra,
         }),
-        { n: 0, preco: 0, comissao: 0, afiliado: 0, frete: 0, freteComprador: 0, impostos: 0, custo: 0, sobra: 0 },
+        { n: 0, un: 0, preco: 0, comissao: 0, afiliado: 0, frete: 0, freteComprador: 0, impostos: 0, custo: 0, sobra: 0 },
       );
     const fimPagina = inicioPagina + porPagina;
     if (ordem.col !== "data") return [{ chave: "todos", titulo: "", lista: daPagina, t: somaDia(daPagina), antes: false, depois: false }];
@@ -882,6 +886,7 @@ export default function PedidosPage() {
   );
   const totalFrete = soma(visiveis, "frete");
   const totalFreteComprador = soma(visiveis, "freteComprador");
+  const totalUnidades = visiveis.reduce((t, l) => t + l.qtd, 0);
   const totalImpostos = soma(visiveis, "impostos");
   const cor = (v: number) => (v < 0 ? "text-red-700" : "text-emerald-700");
   const margemTotal = totalPreco > 0 ? (totalSobra / totalPreco) * 100 : null;
@@ -1312,28 +1317,30 @@ export default function PedidosPage() {
             ) : visiveis.length === 0 ? (
               <p className="p-5 text-sm text-slate-500">Nenhum pedido neste período. Escolha outras datas ou reprocesse os pedidos.</p>
             ) : (
-              <table className="w-full min-w-[1680px] table-fixed whitespace-nowrap text-[13px]">
+              <table className="w-full min-w-[1730px] table-fixed whitespace-nowrap text-[13px]">
                 <colgroup>
-                  <col style={{ width: "24%" }} />
-                  <col style={{ width: "12.7%" }} />
-                  <col style={{ width: "5.7%" }} />
-                  <col style={{ width: "2.6%" }} />
-                  <col style={{ width: "5.3%" }} />
-                  <col style={{ width: "5.3%" }} />
-                  <col style={{ width: "5.3%" }} />
-                  <col style={{ width: "5.7%" }} />
-                  <col style={{ width: "4.4%" }} />
-                  <col style={{ width: "4.8%" }} />
-                  <col style={{ width: "4.8%" }} />
-                  <col style={{ width: "4.8%" }} />
-                  <col style={{ width: "5.3%" }} />
-                  <col style={{ width: "4.65%" }} />
-                  <col style={{ width: "4.65%" }} />
+                  <col style={{ width: "23.3%" }} />
+                  <col style={{ width: "12.25%" }} />
+                  <col style={{ width: "2.8%" }} />
+                  <col style={{ width: "5.55%" }} />
+                  <col style={{ width: "2.55%" }} />
+                  <col style={{ width: "5.15%" }} />
+                  <col style={{ width: "5.15%" }} />
+                  <col style={{ width: "5.15%" }} />
+                  <col style={{ width: "5.55%" }} />
+                  <col style={{ width: "4.3%" }} />
+                  <col style={{ width: "4.7%" }} />
+                  <col style={{ width: "4.7%" }} />
+                  <col style={{ width: "4.7%" }} />
+                  <col style={{ width: "5.15%" }} />
+                  <col style={{ width: "4.5%" }} />
+                  <col style={{ width: "4.5%" }} />
                 </colgroup>
                 <thead>
                   <tr className="text-left text-[12px] font-medium text-slate-500">
                     {cab("data", "Pedido", "whitespace-nowrap py-3 pl-4 pr-2")}
                     {cab("produto", "Produto", "whitespace-nowrap px-2 py-3")}
+                    {cab("qtd", "Qtd", "whitespace-nowrap px-2 py-3 text-center", false, "Unidades vendidas no pedido")}
                     {cab("sku", "SKU", "whitespace-nowrap px-2 py-3")}
                     {cab("uf", "UF", "whitespace-nowrap px-1.5 py-3")}
                     {cab("preco", "Venda", "whitespace-nowrap px-2 py-3", true)}
@@ -1353,7 +1360,7 @@ export default function PedidosPage() {
                   <tbody key={b.chave}>
                     {b.titulo && (
                       <tr>
-                        <td colSpan={15} className="border-t border-slate-200 bg-slate-50 px-4 py-2">
+                        <td colSpan={16} className="border-t border-slate-200 bg-slate-50 px-4 py-2">
                           <div className="flex flex-wrap items-baseline justify-between gap-2">
                             <span className="text-[13px] font-semibold text-slate-800">
                               {b.titulo}
@@ -1406,10 +1413,12 @@ export default function PedidosPage() {
                             </div>
                           </td>
                           <td className="px-2 py-2.5">
-                            <div className="flex gap-1.5 overflow-hidden whitespace-nowrap" title={l.itens.map((i) => `${i.qtd}x ${i.produto}`).join("\n")}>
-                              <b className={`shrink-0 tabular-nums ${qtdTotal > 1 ? "text-amber-700" : "text-slate-500"}`}>{qtdTotal}×</b>
-                              <span className="truncate">{l.itens.map((i) => i.produto).join(" + ")}</span>
+                            <div className="truncate" title={l.itens.map((i) => `${i.qtd}x ${i.produto}`).join("\n")}>
+                              {l.itens.map((i) => i.produto).join(" + ")}
                             </div>
+                          </td>
+                          <td className={`px-2 py-2.5 text-center tabular-nums ${qtdTotal > 1 ? "font-semibold text-amber-700" : ""}`} title={l.itens.length > 1 ? l.itens.map((i) => `${i.qtd}x ${i.sku || i.produto}`).join("\n") : undefined}>
+                            {qtdTotal}
                           </td>
                           <td className="px-2 py-2.5">
                             <div className="truncate font-mono text-[11.5px] text-slate-600" title={l.itens.map((i) => i.sku).filter(Boolean).join(", ")}>
@@ -1546,16 +1555,18 @@ export default function PedidosPage() {
                     })}
                     {b.titulo && b.depois && (
                       <tr className="border-t border-slate-200">
-                        <td colSpan={15} className="py-2.5 pl-4 pr-2 text-xs text-slate-500">
+                        <td colSpan={16} className="py-2.5 pl-4 pr-2 text-xs text-slate-500">
                           {b.titulo.split(" · ")[0]} continua na próxima página. O subtotal do dia aparece no fim dele.
                         </td>
                       </tr>
                     )}
                     {b.titulo && !b.depois && (
                       <tr className="border-t border-slate-200 bg-slate-50/60 font-semibold text-slate-700">
-                        <td colSpan={4} className="py-2.5 pl-4 pr-2">
+                        <td colSpan={2} className="py-2.5 pl-4 pr-2">
                           Subtotal · {b.t.n} {b.t.n === 1 ? "pedido" : "pedidos"}
                         </td>
+                        <td className="px-2 py-2.5 text-center tabular-nums">{b.t.un}</td>
+                        <td colSpan={2} />
                         <td className="px-2 py-2.5 text-right tabular-nums">{num(b.t.preco)}</td>
                         <td className="px-2 py-2.5 text-right tabular-nums">{num(b.t.preco - b.t.comissao - b.t.frete)}</td>
                         <td className="px-2 py-2.5 text-right tabular-nums">{num(b.t.comissao - b.t.afiliado)}</td>
@@ -1573,9 +1584,13 @@ export default function PedidosPage() {
                 ))}
                 <tfoot>
                   <tr className="font-semibold text-slate-900">
-                    <td colSpan={4} className="sticky bottom-0 border-t border-slate-300 bg-white py-3 pl-4 pr-2 shadow-[0_-1px_0_#e2e8f0]">
+                    <td colSpan={2} className="sticky bottom-0 border-t border-slate-300 bg-white py-3 pl-4 pr-2 shadow-[0_-1px_0_#e2e8f0]">
                       Total do período · {grupos.length} {grupos.length === 1 ? "pedido" : "pedidos"}
                     </td>
+                    <td className="sticky bottom-0 border-t border-slate-300 bg-white px-2 py-3 text-center tabular-nums shadow-[0_-1px_0_#e2e8f0]" title="Unidades vendidas no período">
+                      {totalUnidades}
+                    </td>
+                    <td colSpan={2} className="sticky bottom-0 border-t border-slate-300 bg-white shadow-[0_-1px_0_#e2e8f0]" />
                     <td className="sticky bottom-0 border-t border-slate-300 bg-white px-2 py-3 text-right tabular-nums shadow-[0_-1px_0_#e2e8f0]">
                       <Tip titulo="Venda total" nota="Soma das vendas listadas.">{num(totalPreco)}</Tip>
                     </td>

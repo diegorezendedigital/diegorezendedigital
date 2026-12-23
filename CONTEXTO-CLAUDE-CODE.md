@@ -208,3 +208,7 @@ Regra do Diego: peça da bermuda = R$ 20; kit = quantidade × R$ 20 (2 → R$ 40
 
 ## v2.159.2 — Painel do pedido: "Comissão em detalhe" recolhida
 - A seção começa fechada: o cabeçalho é um botão com seta (aria-expanded) que mostra o total da comissão e o % da venda. Ao abrir, aparece o detalhe e só então o extrato é buscado no marketplace (economiza chamadas às APIs).
+
+## v2.160.0 — Pedidos: coluna Qtd separada
+- Coluna "Qtd" (unidades do pedido) logo depois de Produto, centralizada, em destaque quando passa de 1, ordenável (`ColOrdem` "qtd"); com vários itens, o título mostra a quantidade de cada SKU. O nome do produto ficou sem o "1×".
+- Subtotal do dia e total do período mostram as unidades vendidas na coluna Qtd. Tabela com 16 colunas e `min-w-[1730px]`.
