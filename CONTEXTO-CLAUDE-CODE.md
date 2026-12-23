@@ -259,3 +259,7 @@ Regra do Diego: peça da bermuda = R$ 20; kit = quantidade × R$ 20 (2 → R$ 40
 - TikTok (`importarPedidosTT`): o que antes era só apagado (pedido cancelado ou item cancelado) agora vai para Cancelados, com motivo diferente para pedido inteiro e item.
 - Tela de pedidos: lê `vendas_canceladas` do mesmo período/busca (sem a tabela, a parte não aparece) e mostra, depois da lista, "Cancelados no período · N pedidos · R$ fora da conta" recolhida; aberta, mostra pedido, loja, vendido em, cancelado em, produto, qtd, valor riscado, custo que saiu e motivo. Respeita os filtros de marketplace e loja.
 - Não testado com pedidos reais.
+
+## v2.167.1 — Extrato da TikTok: leitura mais robusta
+- Caso visto pelo Diego: painel mostrava "Total cobrado no extrato R$ 0,00" e "Você recebe R$ 0,00" num pedido "já liquidado". Ajustes em `extratoTikTok`: valores lidos por `valorTT` (número, texto ou objeto `{ amount }`); o detalhe das taxas é procurado no nível mais alto que tiver um `*fee*tax*breakdown*` (pedido ou cada lançamento), com totais desse nível ou do resumo; extrato "liquidado" sem nenhum valor passa a valer como não liquidado (busca o estimado); se nada for lido, a forma da resposta (só chaves e números) vai para o log do servidor ("extrato TikTok sem valores") e o painel explica que veio sem valores.
+- Importação (`extratoPedido`): extrato com receita e repasse zerados é ignorado (antes podia gravar taxa zero).

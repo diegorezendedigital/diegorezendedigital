@@ -238,6 +238,8 @@ async function extratoPedido(token: string, cipher: string | null, pedidoId: str
   const regs = registrosCom(d, "settlement_amount").filter((x) => "revenue_amount" in x);
   if (!regs.length) return null;
   const soma = (k: string[]) => regs.reduce((a, r) => a + n(r[k.find((c) => c in r) ?? k[0]]), 0);
+  // Extrato vazio (pedido ainda sem liquidação volta tudo zero): não serve, fica o estimado ou a tabela
+  if (soma(["revenue_amount"]) === 0 && soma(["settlement_amount"]) === 0) return null;
   const c = custosDoExtrato({ receita: soma(["revenue_amount"]), frete: soma(["shipping_cost_amount"]), taxas: soma(["fee_and_tax_amount", "fee_tax_amount"]), repasse: soma(["settlement_amount"]) });
   return c ? comoFinanceiro(c, true, regs.reduce((a, r) => a + comissaoAfiliadoDoExtrato(r), 0)) : null;
 }

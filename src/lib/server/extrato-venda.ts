@@ -250,15 +250,63 @@ function tipoTT(chave: string, caminho: string[]): TipoLinhaExtrato {
   return "servico";
 }
 
+// Valor da TikTok: número, texto ("-12.34") ou objeto com o valor dentro ({ amount: "12.34", currency: "BRL" })
+function valorTT(v: unknown): number {
+  if (v === null || v === undefined || v === "" || typeof v === "boolean") return 0;
+  if (typeof v === "number") return Number.isFinite(v) ? v : 0;
+  if (typeof v === "string") {
+    const x = Number(v.replace(/[^0-9.\-]/g, ""));
+    return Number.isFinite(x) ? x : 0;
+  }
+  if (typeof v === "object" && !Array.isArray(v)) {
+    const o = v as Record<string, unknown>;
+    return valorTT(o.amount ?? o.value ?? o.val);
+  }
+  return 0;
+}
+// Registros que trazem o detalhe das taxas, no nível mais alto em que aparecem (o pedido ou cada lançamento), sem contar duas vezes
+function registrosComDetalhe(v: unknown, nivel = 0): Record<string, unknown>[] {
+  if (!v || typeof v !== "object" || nivel > 6) return [];
+  if (Array.isArray(v)) return v.reduce((t: Record<string, unknown>[], x) => t.concat(registrosComDetalhe(x, nivel + 1)), []);
+  const o = v as Record<string, unknown>;
+  if (Object.keys(o).some((k) => /breakdown/i.test(k) && /(fee|tax)/i.test(k))) return [o];
+  return Object.keys(o).reduce((t: Record<string, unknown>[], k) => t.concat(registrosComDetalhe(o[k], nivel + 1)), []);
+}
+// Forma da resposta para o log do servidor (chaves, tipos e valores numéricos; nada de texto livre)
+function forma(v: unknown, nivel = 0): unknown {
+  if (nivel > 6) return "…";
+  if (Array.isArray(v)) return v.slice(0, 3).map((x) => forma(x, nivel + 1));
+  if (v && typeof v === "object") {
+    const o = v as Record<string, unknown>;
+    const r: Record<string, unknown> = {};
+    Object.keys(o).forEach((k) => {
+      if (/(name|address|phone|email|buyer|recipient)/i.test(k)) return;
+      r[k] = forma(o[k], nivel + 1);
+    });
+    return r;
+  }
+  if (typeof v === "number") return v;
+  if (typeof v === "string") return /^-?[0-9.]+$/.test(v) ? v : `texto(${v.length})`;
+  return typeof v;
+}
+
 export async function extratoTikTok(storeId: string, shopId: string, orderId: string, vendidoEm: string | null): Promise<RespostaExtrato> {
   const acesso = await tokenTikTok(storeId, shopId);
   if (!acesso) return falha("sem_conexao", "A loja da TikTok Shop desta venda não está conectada. Reconecte em Integrações para ver o extrato.");
   type Reg = Record<string, unknown>;
+  let resposta: unknown = null;
   let regs: Reg[] = [];
   let estimado = false;
   try {
-    const d = await ttsRequest<Reg>("GET", `/finance/202501/orders/${encodeURIComponent(orderId)}/statement_transactions`, acesso.token, { shopCipher: acesso.cipher });
-    regs = registrosCom(d, "settlement_amount").filter((x) => "revenue_amount" in x);
+    resposta = await ttsRequest<Reg>("GET", `/finance/202501/orders/${encodeURIComponent(orderId)}/statement_transactions`, acesso.token, { shopCipher: acesso.cipher });
+    regs = registrosCom(resposta, "settlement_amount");
+    // Pedido ainda não liquidado pode voltar com o extrato vazio (tudo zero): aí vale o estimado
+    const folhasDetalhe: Folha[] = [];
+    registrosComDetalhe(resposta).forEach((r) => Object.keys(r).forEach((k) => /breakdown/i.test(k) && folhas(r[k], [k], folhasDetalhe)));
+    const temValor =
+      regs.some((r) => ["revenue_amount", "settlement_amount", "fee_and_tax_amount", "fee_tax_amount"].some((c) => valorTT(r[c]) !== 0)) ||
+      folhasDetalhe.some((f) => Math.abs(f.valor) > 0.004 && !/(rate|percent|ratio)/i.test(f.chave));
+    if (!temValor) regs = [];
   } catch (e) {
     console.error("extrato TikTok liquidado", orderId, e); // pedido ainda não liquidado: tenta o estimado
   }
@@ -271,6 +319,7 @@ export async function extratoTikTok(storeId: string, shopId: string, orderId: st
           shopCipher: acesso.cipher,
         });
         regs = registrosCom(d, "est_settlement_amount").filter((x) => String(x.order_id) === orderId);
+        resposta = regs;
         estimado = true;
       } catch (e) {
         console.error("extrato TikTok estimado", orderId, e);
@@ -280,11 +329,19 @@ export async function extratoTikTok(storeId: string, shopId: string, orderId: st
   }
   if (!regs.length) return falha("sem_extrato", "A TikTok Shop ainda não mostra o extrato deste pedido.");
 
-  const campo = (r: Reg, nomes: string[]) => num(r[nomes.find((c) => c in r) ?? nomes[0]]);
-  const totalTaxas = regs.reduce((a, r) => a + campo(r, ["fee_and_tax_amount", "fee_tax_amount", "est_fee_tax_amount", "est_fee_and_tax_amount"]), 0);
-  // As linhas do detalhe ficam em objetos "...breakdown" (taxas e impostos); receita e frete ficam de fora
+  // O detalhe das taxas pode estar no pedido ou em cada lançamento dele: usa o nível que tiver o detalhe
+  const comDetalhe = registrosComDetalhe(resposta);
+  const base: Reg[] = comDetalhe.length ? comDetalhe : regs;
+  const campo = (r: Reg, nomes: string[]) => valorTT(r[nomes.find((c) => c in r) ?? nomes[0]]);
+  const somaCampo = (lista: Reg[], nomes: string[]) => lista.reduce((a, r) => a + campo(r, nomes), 0);
+  // Totais: do nível com detalhe; se lá vierem zerados, do resumo do pedido
+  const totalDe = (nomes: string[]) => {
+    const x = somaCampo(base, nomes);
+    return x !== 0 ? x : somaCampo(regs, nomes);
+  };
+  const totalTaxas = totalDe(["fee_and_tax_amount", "fee_tax_amount", "est_fee_tax_amount", "est_fee_and_tax_amount"]);
   const todas: Folha[] = [];
-  regs.forEach((r) =>
+  base.forEach((r) =>
     Object.keys(r).forEach((k) => {
       if (/breakdown/i.test(k) && /(fee|tax)/i.test(k)) folhas(r[k], [k], todas);
     })
@@ -293,29 +350,33 @@ export async function extratoTikTok(storeId: string, shopId: string, orderId: st
   todas.forEach((f) => {
     if (/^(amount|value|val)$/i.test(f.chave) && f.caminho.length) f.chave = f.caminho[f.caminho.length - 1];
   });
-  const uteis = todas.filter((f) => !IGNORAR_TT.test(f.chave) && !TOTAL_TT.test(f.chave) && !/(breakdown|^fee$|^tax$)/i.test(f.chave) && Math.abs(f.valor) > 0.004);
+  const uteis = todas.filter((f) => !IGNORAR_TT.test(f.chave) && !TOTAL_TT.test(f.chave) && !/(breakdown|^fee$|^tax$|currency)/i.test(f.chave) && Math.abs(f.valor) > 0.004);
   // Sinal: a TikTok manda as taxas negativas (ou positivas, conforme a versão); o total diz qual é a convenção
   const negativas = totalTaxas !== 0 ? totalTaxas < 0 : uteis.filter((f) => f.valor < 0).length >= uteis.filter((f) => f.valor > 0).length;
   const porChave = new Map<string, LinhaExtrato>();
   uteis.forEach((f) => {
-    const base = f.chave.replace(/^est_/, "").replace(/_amount$/, "");
-    const chave = `${tipoTT(f.chave, f.caminho)}:${base}`;
+    const nome = f.chave.replace(/^est_/, "").replace(/_amount$/, "");
+    const chave = `${tipoTT(f.chave, f.caminho)}:${nome}`;
     const valor = negativas ? -f.valor : f.valor;
     const atual = porChave.get(chave);
     if (atual) atual.valor = r2(atual.valor + valor);
     else
       porChave.set(chave, {
-        rotulo: ROTULOS_TT[base] ?? (tipoTT(f.chave, f.caminho) === "imposto" ? "Imposto" : "Outra taxa da TikTok"),
+        rotulo: ROTULOS_TT[nome] ?? (tipoTT(f.chave, f.caminho) === "imposto" ? "Imposto" : "Outra taxa da TikTok"),
         valor: r2(valor),
         tipo: tipoTT(f.chave, f.caminho),
-        ...(ROTULOS_TT[base] ? {} : { detalhe: `nome no extrato: ${f.chave}` }),
+        ...(ROTULOS_TT[nome] ? {} : { detalhe: `nome no extrato: ${f.chave}` }),
       });
   });
   let linhas = Array.from(porChave.values()).filter((l) => Math.abs(l.valor) > 0.004);
   if (!linhas.length && totalTaxas !== 0) linhas = [{ rotulo: "Taxas e impostos", valor: r2(Math.abs(totalTaxas)), tipo: "servico", detalhe: "a TikTok mandou só o total" }];
-  const receita = regs.reduce((a, r) => a + campo(r, ["revenue_amount", "est_revenue_amount"]), 0);
-  const frete = Math.abs(regs.reduce((a, r) => a + campo(r, ["shipping_cost_amount", "est_shipping_cost_amount"]), 0));
-  const repasse = regs.reduce((a, r) => a + campo(r, ["settlement_amount", "est_settlement_amount"]), 0);
+  const receita = totalDe(["revenue_amount", "est_revenue_amount"]);
+  const frete = Math.abs(totalDe(["shipping_cost_amount", "est_shipping_cost_amount"]));
+  const repasse = totalDe(["settlement_amount", "est_settlement_amount"]);
+  // Nada lido: guarda a forma da resposta no log do servidor para ajustar a leitura
+  if (!linhas.length && repasse === 0) console.error("extrato TikTok sem valores", orderId, JSON.stringify(forma(resposta)).slice(0, 6000));
+  if (!linhas.length && repasse === 0 && receita === 0)
+    return falha("sem_extrato", "A TikTok Shop devolveu o extrato deste pedido sem valores. Se o pedido foi cancelado ou reembolsado, as taxas foram devolvidas.");
   const extrato: Extrato = {
     mp: "tiktok_shop",
     situacao: estimado ? "estimado" : "real",
