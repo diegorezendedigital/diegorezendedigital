@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { apiFetch, supabase } from "@/lib/supabase/client";
 import { sincronizarVendas } from "@/lib/sincronizar";
@@ -42,6 +42,7 @@ type Linha = {
   margem: number; // sobre o preço de venda
   manual: boolean;
   roi: number | null; // sobre o custo (investimento)
+  armazem: "sem_produto" | "sem_custo" | "com_custo"; // situação do produto da venda no armazém (para explicar a falta de custo)
 };
 
 type Chave = "preco" | "comissao" | "afiliado" | "frete" | "freteComprador" | "impostos" | "custo" | "sobra";
@@ -563,11 +564,15 @@ export default function PedidosPage() {
       }
       const [a, pr] = await Promise.all([
         supabase.from("listings").select("id, title, ml_user_id"),
-        supabase.from("products").select("id, sku"),
+        supabase.from("products").select("id, sku, cost_price"),
       ]);
       if (minha !== seqCarga.current) return;
       const titulos = new Map<string, string>((a.data ?? []).map((x: { id: string; title: string }) => [x.id, x.title]));
       const skus = new Map<string, string>((pr.data ?? []).map((x: { id: string; sku: string }) => [x.id, x.sku]));
+      // Produto do armazém de cada venda: o ligado à venda ou, se não houver, o do mesmo SKU
+      const custoProduto = new Map<string, number>((pr.data ?? []).map((x: { id: string; cost_price: number | null }) => [x.id, Number(x.cost_price) || 0]));
+      const normSku = (x: string) => x.trim().toUpperCase();
+      const produtoPorSku = new Map<string, string>((pr.data ?? []).filter((x: { sku: string | null }) => x.sku).map((x: { id: string; sku: string }) => [normSku(x.sku), x.id]));
       // Venda antiga sem a conta gravada: usa a conta do anúncio
       const contaDoAnuncio = new Map<string, string>((a.data ?? []).filter((x: { ml_user_id?: string | null }) => x.ml_user_id).map((x: { id: string; ml_user_id: string }) => [x.id, x.ml_user_id]));
       setLinhas(
@@ -575,6 +580,8 @@ export default function PedidosPage() {
           const preco = Number(s.sale_price) || 0;
           const custo = Number(s.cost_price) || 0;
           const sobra = Number(s.profit) || 0;
+          const skuVenda = s.sku || (s.product_id && skus.get(s.product_id)) || "";
+          const prodId = (s.product_id && custoProduto.has(s.product_id) ? s.product_id : null) || (skuVenda ? produtoPorSku.get(normSku(skuVenda)) ?? null : null);
           return {
             id: s.id,
             data: s.sold_at,
@@ -602,6 +609,7 @@ export default function PedidosPage() {
             manual: !!s.cost_manual,
             margem: preco > 0 ? (sobra / preco) * 100 : 0,
             roi: custo > 0 ? (sobra / custo) * 100 : null,
+            armazem: !prodId ? "sem_produto" : (custoProduto.get(prodId) ?? 0) > 0 ? "com_custo" : "sem_custo",
           };
         })
       );
@@ -672,6 +680,19 @@ export default function PedidosPage() {
   }, [linhas, busca, lojaSel, mpSel, filtroOrigem]);
   // Pedidos (um pedido pode ter vários itens) que ainda têm alguma venda sem custo
   const pedidosSemCusto = useMemo(() => new Set(baseFiltrada.filter((l) => l.custo === 0).map((l) => l.pack || l.pedido)).size, [baseFiltrada]);
+  // Por que faltam custos: produto fora do armazém, produto no armazém sem custo, ou custo já cadastrado (falta reprocessar)
+  const motivosSemCusto = useMemo(() => {
+    const porPedido = new Map<string, number>();
+    baseFiltrada.forEach((l) => {
+      if (l.custo !== 0) return;
+      const k = l.pack || l.pedido;
+      const peso = l.armazem === "sem_produto" ? 2 : l.armazem === "sem_custo" ? 1 : 0;
+      porPedido.set(k, Math.max(porPedido.get(k) ?? -1, peso));
+    });
+    const c = [0, 0, 0];
+    porPedido.forEach((v) => (c[v] += 1));
+    return { reprocessar: c[0], semCusto: c[1], semProduto: c[2] };
+  }, [baseFiltrada]);
   // Pedidos com prejuízo (soma do que sobrou de todos os itens do pedido abaixo de zero)
   const negativos = useMemo(() => {
     const soma = new Map<string, number>();
@@ -1199,7 +1220,43 @@ export default function PedidosPage() {
               <p>
                 {pedidosSemCusto > 0 ? (
                   <>
-                    Você tem <b>{pedidosSemCusto} {pedidosSemCusto === 1 ? "pedido" : "pedidos"}</b> sem ter informado o custo, então o lucro {pedidosSemCusto === 1 ? "dele aparece" : "deles aparece"} maior que o real.
+                    Você tem <b>{pedidosSemCusto} {pedidosSemCusto === 1 ? "pedido" : "pedidos"}</b> sem ter informado o custo, então o lucro {pedidosSemCusto === 1 ? "dele aparece" : "deles aparece"} maior que o real
+                    {(() => {
+                      const partes: ReactNode[] = [];
+                      const p = (n: number) => (n === 1 ? "pedido" : "pedidos");
+                      if (motivosSemCusto.semProduto > 0)
+                        partes.push(
+                          <span key="sp">
+                            <b>{motivosSemCusto.semProduto}</b> {p(motivosSemCusto.semProduto)} sem o produto cadastrado no armazém
+                          </span>
+                        );
+                      if (motivosSemCusto.semCusto > 0)
+                        partes.push(
+                          <span key="sc">
+                            <b>{motivosSemCusto.semCusto}</b> com o produto no armazém, mas sem custo nele
+                          </span>
+                        );
+                      if (motivosSemCusto.reprocessar > 0)
+                        partes.push(
+                          <span key="rp">
+                            <b>{motivosSemCusto.reprocessar}</b> com custo no armazém (é só reprocessar)
+                          </span>
+                        );
+                      return partes.length ? (
+                        <>
+                          :{" "}
+                          {partes.map((x, i) => (
+                            <Fragment key={i}>
+                              {i > 0 ? (i === partes.length - 1 ? " e " : ", ") : ""}
+                              {x}
+                            </Fragment>
+                          ))}
+                          .{" "}
+                        </>
+                      ) : (
+                        ". "
+                      );
+                    })()}
                     Informe o custo na linha ou ligue o anúncio a um produto em Produtos &gt; Anúncios Marketplace e reprocesse os pedidos.
                   </>
                 ) : (

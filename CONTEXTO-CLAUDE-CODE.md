@@ -240,3 +240,7 @@ Regra do Diego: peça da bermuda = R$ 20; kit = quantidade × R$ 20 (2 → R$ 40
 ## v2.164.0 — Produtos armazém: exportar planilha com os custos
 - Botão "Exportar planilha" ao lado de "Importar planilha" (`src/app/dashboard/produtos/armazem/page.tsx`): baixa `produtos-armazem-AAAA-MM-DD.xlsx` com a lista da tela (busca, filtros e aba aplicados), nas mesmas colunas do modelo de importação (SKU, Nome, Custo, EAN, NCM, Estoque, CNPJ de compra), custo com 2 casas e em branco quando o produto não tem custo (ao importar de volta, célula vazia não mexe no custo).
 - `exportarProdutos()` em `src/lib/planilha.ts`. O painel de importação explica o caminho: exportar, preencher a coluna Custo e importar o mesmo arquivo.
+
+## v2.165.0 — Pedidos: aviso de pedidos sem custo explica o motivo
+- Cada venda ganhou `armazem` ("sem_produto" | "sem_custo" | "com_custo"): o produto ligado à venda (`product_id`, se ainda existe) ou o produto do armazém com o mesmo SKU (sem diferenciar maiúsculas), e se ele tem custo. A carga dos pedidos agora lê `products.cost_price`.
+- O aviso "Você tem N pedidos sem ter informado o custo…" diz quantos são sem o produto cadastrado no armazém, quantos têm o produto no armazém sem custo e quantos já têm custo no armazém (é só reprocessar). Cada pedido conta uma vez, pelo pior item (sem produto > sem custo > reprocessar), então as partes somam o total.
