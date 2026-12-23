@@ -218,3 +218,6 @@ Regra do Diego: peça da bermuda = R$ 20; kit = quantidade × R$ 20 (2 → R$ 40
 - Extrato no painel (`extratoShopee`): comissão e taxa de serviço líquidas, com "bruta − rebate da Shopee" no detalhe; desconto no Pix (`discount_pix` / `pix_discount`), `ads_voucher_discount` (Smart Voucher) e `remaining_voucher` aparecem fora da soma, só para conferência. As listas `net_*_info_list` ainda não são mostradas (formato não conferido).
 - Pedidos: coluna Qtd antes de Produto; subtotal e total com o rótulo só na coluna Pedido.
 - Não testado com pedidos reais.
+
+## v2.162.0 — Painel do pedido: comissão pela regra padrão
+- Na conta "Para onde foi a venda", a linha "− Comissão do marketplace" virou botão com seta (aria-expanded). Aberta, mostra a comissão pela regra padrão do marketplace (tabela pública de `taxas-publicas`, item por item: percentual da faixa + programa de frete grátis da TikTok + taxa fixa por unidade), o total padrão e a diferença para o que foi cobrado (a menos: rebate/campanha ou categoria com percentual menor no ML; a mais: outras taxas ou anúncio Premium no ML), com a nota da tabela.

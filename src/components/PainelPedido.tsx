@@ -67,7 +67,7 @@ type Props<I extends ItemPainel> = {
   onSalvar: (i: I) => void;
 };
 
-type LinhaConta = { rotulo: string; valor: string; pct: string; nota?: string; tipo: "base" | "menos" | "total" | "final" };
+type LinhaConta = { id?: "comissao"; rotulo: string; valor: string; pct: string; nota?: string; tipo: "base" | "menos" | "total" | "final" };
 
 const pctDe = (parte: number, base: number) => (base > 0 ? `${((parte / base) * 100).toFixed(1).replace(".", ",")}%` : "—");
 const taxaTxt = (v: number) => (Number.isInteger(v) ? `${v}%` : pct(v));
@@ -132,6 +132,7 @@ export default function PainelPedido<I extends ItemPainel>({ pedido: l, loja, on
   aoFechar.current = onFechar;
   const [copiado, setCopiado] = useState(false);
   const [verComissao, setVerComissao] = useState(false);
+  const [verPadrao, setVerPadrao] = useState(false);
 
   // Extrato real do pedido no marketplace (busca ao abrir; se falhar, fica a divisão pela tabela)
   const chaveExtrato = l.itens
@@ -176,15 +177,30 @@ export default function PainelPedido<I extends ItemPainel>({ pedido: l, loja, on
   const semCusto = l.itens.some((i) => !(i.custo > 0));
   const quando = new Date(l.data).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }).replace(",", " às");
 
+  // Comissão pela regra padrão do marketplace (tabela pública por faixa de preço), para comparar com o que foi cobrado
+  const canalPadrao = CANAL[l.mp];
+  const padrao = canalPadrao
+    ? l.itens.reduce(
+        (t, i) => {
+          const unit = i.preco / Math.max(1, i.qtd);
+          const f = faixaDoPreco(canalPadrao, unit);
+          return {
+            percentual: t.percentual + (i.preco * (f.comissao + (canalPadrao.extraPct ?? 0))) / 100,
+            fixa: t.fixa + (f.fixa === "metade" ? unit / 2 : f.fixa) * i.qtd,
+          };
+        },
+        { percentual: 0, fixa: 0 }
+      )
+    : null;
+  const um = l.itens.length === 1 ? l.itens[0] : null;
+  const unitUm = um ? um.preco / Math.max(1, um.qtd) : 0;
+  const faixaUm = um && canalPadrao ? faixaDoPreco(canalPadrao, unitUm) : null;
+  const totalPadrao = padrao ? padrao.percentual + padrao.fixa : 0;
+  const difPadrao = plataforma - totalPadrao;
+
   const conta: LinhaConta[] = [
     { rotulo: "Venda", valor: brl(l.preco), pct: "100%", nota: l.itens.length > 1 ? `Soma dos ${l.itens.length} itens do pacote, sem o frete do comprador` : undefined, tipo: "base" },
-    {
-      rotulo: "− Comissão do marketplace",
-      valor: brl(plataforma),
-      pct: pctDe(plataforma, l.preco),
-      nota: "Detalhe em Comissão, abaixo",
-      tipo: "menos",
-    },
+    { id: "comissao", rotulo: "− Comissão do marketplace", valor: brl(plataforma), pct: pctDe(plataforma, l.preco), tipo: "menos" },
     {
       rotulo: "− Comissão do afiliado",
       valor: brl(l.afiliado),
@@ -399,6 +415,76 @@ export default function PainelPedido<I extends ItemPainel>({ pedido: l, loja, on
             <h3 className="mb-1.5 text-[13px] font-semibold text-slate-600">Para onde foi a venda</h3>
             {conta.map((c, k) => (
               <div key={c.rotulo} className={`py-2.5 ${k === 0 ? "" : c.tipo === "total" || c.tipo === "final" ? "border-t border-slate-300" : "border-t border-slate-100"}`}>
+                {c.id === "comissao" && padrao ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setVerPadrao((v) => !v)}
+                      aria-expanded={verPadrao}
+                      aria-controls="painel-regra-padrao"
+                      className="-mx-2 flex w-[calc(100%+1rem)] items-center justify-between gap-3 rounded-lg px-2 py-0.5 text-left tabular-nums hover:bg-slate-50"
+                    >
+                      <span className="text-sm text-slate-700">{c.rotulo}</span>
+                      <span className="flex items-center gap-3 whitespace-nowrap">
+                        <span className="text-xs text-slate-500">{c.pct}</span>
+                        <span className="min-w-[96px] text-right text-sm text-slate-800">{c.valor}</span>
+                        <svg
+                          width="16"
+                          height="16"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          aria-hidden="true"
+                          className={`-mr-1 text-slate-500 transition-transform motion-reduce:transition-none ${verPadrao ? "rotate-180" : ""}`}
+                        >
+                          <path d="m6 9 6 6 6-6" />
+                        </svg>
+                      </span>
+                    </button>
+                    {verPadrao && canalPadrao && (
+                      <div id="painel-regra-padrao" className="mt-2 rounded-xl bg-slate-50 p-3 text-xs tabular-nums">
+                        <p className="mb-1.5 font-medium text-slate-700">Pela regra padrão {DO_MP[l.mp] ?? "do marketplace"}</p>
+                        <div className="flex items-baseline justify-between gap-3 py-1">
+                          <span className="min-w-0 text-slate-600">
+                            {faixaUm
+                              ? `Comissão de ${taxaTxt(faixaUm.comissao)}${canalPadrao.extraPct ? ` + ${taxaTxt(canalPadrao.extraPct)} do programa de frete grátis` : ""} sobre ${brl(l.preco)}`
+                              : "Comissão de cada item pela sua faixa de preço"}
+                          </span>
+                          <span className="shrink-0 text-slate-800">{brl(padrao.percentual)}</span>
+                        </div>
+                        <div className="flex items-baseline justify-between gap-3 py-1">
+                          <span className="min-w-0 text-slate-600">
+                            {um && faixaUm
+                              ? (faixaUm.fixa === "metade" ? unitUm / 2 : faixaUm.fixa) > 0
+                                ? `${l.mp === "mercado_livre" ? "Custo fixo" : "Taxa fixa"} de ${brl(faixaUm.fixa === "metade" ? unitUm / 2 : faixaUm.fixa)} × ${um.qtd} (${faixaTexto(canalPadrao, unitUm)})`
+                                : `Sem taxa fixa para ${faixaTexto(canalPadrao, unitUm)}`
+                              : "Taxa fixa de cada item pela sua faixa de preço"}
+                          </span>
+                          <span className="shrink-0 text-slate-800">{brl(padrao.fixa)}</span>
+                        </div>
+                        <div className="mt-1 flex items-baseline justify-between gap-3 border-t border-slate-200 pt-2 font-semibold text-slate-900">
+                          <span>Total pela regra padrão</span>
+                          <span className="flex items-baseline gap-3 whitespace-nowrap">
+                            <span className="font-normal text-slate-500">{pctDe(totalPadrao, l.preco)}</span>
+                            <span>{brl(totalPadrao)}</span>
+                          </span>
+                        </div>
+                        <p className={`mt-2 leading-snug ${Math.abs(difPadrao) < 0.01 ? "text-slate-600" : difPadrao < 0 ? "text-emerald-800" : "text-amber-800"}`}>
+                          {Math.abs(difPadrao) < 0.01
+                            ? `Cobrado ${brl(plataforma)}: igual à regra padrão.`
+                            : difPadrao < 0
+                            ? `Cobrado ${brl(plataforma)}: ${brl(-difPadrao)} a menos que a regra padrão${l.mp === "mercado_livre" ? " (o percentual da categoria é menor)" : " (rebate, campanha ou desconto na tarifa)"}.`
+                            : `Cobrado ${brl(plataforma)}: ${brl(difPadrao)} a mais que a regra padrão${l.mp === "mercado_livre" ? " (anúncio Premium ou categoria com percentual maior)" : " (outras taxas do pedido, como serviço ou transação)"}.`}
+                        </p>
+                        <p className="mt-1.5 leading-snug text-slate-500">{canalPadrao.nota}</p>
+                      </div>
+                    )}
+                  </>
+                ) : (
+                <>
                 <div className="flex items-baseline justify-between gap-3 tabular-nums">
                   <span className={c.tipo === "final" ? `text-lg font-bold ${corSobra}` : c.tipo === "menos" ? "text-sm text-slate-700" : "text-sm font-semibold text-slate-900"}>{c.rotulo}</span>
                   <span className="flex items-baseline gap-3 whitespace-nowrap">
@@ -407,6 +493,8 @@ export default function PainelPedido<I extends ItemPainel>({ pedido: l, loja, on
                   </span>
                 </div>
                 {c.nota && <p className="mt-0.5 text-xs text-slate-500">{c.nota}</p>}
+                </>
+                )}
               </div>
             ))}
           </section>
