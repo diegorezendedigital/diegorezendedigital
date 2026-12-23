@@ -144,6 +144,23 @@ export default function AdsCanal({ canal, contas }: { canal: CanalAds; contas: C
             <Destaque rotulo="Saldo de anúncios" valor={resumo.conta.saldo != null ? moedaAds(resumo.conta.saldo, resumo.conta.moeda) : "—"} sub={resumo.conta.saldo != null ? resumo.conta.nome : `${NOME_CANAL[canal]} não informa saldo`} />
           </div>
 
+          {resumo.partes && resumo.partes.length > 1 && (
+            <div className="rounded-xl border border-line bg-white px-4 py-3 text-sm text-slate-700">
+              <p className="font-medium text-slate-900">De onde vem o gasto</p>
+              <ul className="mt-1.5 space-y-1">
+                {resumo.partes.map((x) => (
+                  <li key={x.nome} className="flex flex-wrap justify-between gap-x-4">
+                    <span>{x.nome}</span>
+                    <span className="num text-slate-600">
+                      hoje {x.dia == null ? "—" : moedaAds(x.dia)} · mês {x.mes == null ? "—" : moedaAds(x.mes)} · período {x.periodo == null ? "—" : moedaAds(x.periodo)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-1.5 text-xs text-slate-500">O gráfico por dia mostra só os anúncios CPC: a Shopee informa o GMV Max apenas em totais.</p>
+            </div>
+          )}
+
           <div>
             <p className="mb-2 text-sm font-semibold text-slate-900">Métricas de {rotuloPeriodo(resumo.periodo.de, resumo.periodo.ate)}</p>
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-5">

@@ -19,10 +19,35 @@ export type ResumoCanal = {
   periodoTotais: MetricasAds | null;
   diario: DiaAds[]; // janela lida (até 31 dias)
   campanhas: CampanhaCanal[];
+  // Composição do gasto quando ele vem de mais de uma fonte (Shopee: anúncios CPC + GMV Max). Valor null = não lido.
+  partes?: ParteGasto[];
   avisos: string[];
   tecnico: string[]; // uma linha por chamada feita ao marketplace (para "Copiar relatório")
   geradoEm: string;
 };
+export type ParteGasto = { nome: string; dia: number | null; mes: number | null; periodo: number | null };
+
+// Divide [de, ate] em blocos de no máximo `max` dias, sempre com o início ANTES do fim (a Shopee recusa início igual
+// ao fim e mais de 1 mês por chamada). Um bloco de um dia só começa na véspera; o dia repetido sai na junção.
+export function blocosDatas(de: string, ate: string, max = 30): { de: string; ate: string }[] {
+  const out: { de: string; ate: string }[] = [];
+  let ini = de;
+  while (ini <= ate) {
+    let fim = somarDias(ini, max - 1);
+    if (fim > ate) fim = ate;
+    const inicio = fim === ini ? somarDias(fim, -1) : ini;
+    out.push({ de: inicio, ate: fim });
+    ini = somarDias(fim, 1);
+  }
+  return out;
+}
+
+// Junta dias vindos de blocos que se sobrepõem: um registro por data.
+export function unirDias(listas: DiaAds[][]): DiaAds[] {
+  const mapa = new Map<string, DiaAds>();
+  for (const l of listas) for (const d of l) mapa.set(d.data, d);
+  return Array.from(mapa.values()).sort((a, b) => (a.data < b.data ? -1 : 1));
+}
 
 export const vazio = (): MetricasAds => ({ gasto: 0, impressoes: null, cliques: null, pedidos: null, receita: null });
 

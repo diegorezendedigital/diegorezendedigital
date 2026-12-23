@@ -1,18 +1,35 @@
 // ADS do Mercado Livre (Product Ads). Só leitura.
-// Chamadas (documentação do Mercado Livre, Product Ads):
-//   GET /advertising/advertisers?product_id=PADS                          -> anunciante (advertiser_id, site_id)   [Api-Version: 1]
-//   GET /marketplace/advertising/{SITE}/advertisers/{ID}/product_ads/campaigns  -> lista de campanhas                 [api-version: 2]
-//   GET /marketplace/advertising/{SITE}/product_ads/campaigns/{CAMPANHA}?date_from&date_to&metrics=...&aggregation_type=DAILY
-//                                                                          -> números por dia de cada campanha        [api-version: 2]
-// Se o endereço novo falhar, tenta o antigo (/advertising/...), que ainda aparece em parte da documentação.
-// O Mercado Livre não tem endpoint de saldo: o painel mostra o orçamento de cada campanha.
+// Chamadas (página "Product Ads – leitura" do Mercado Livre e integrações que usam a API em produção, dez/2026):
+//   GET /advertising/advertisers?product_id=PADS                                       [Api-Version: 1]
+//       -> anunciante (advertiser_id, site_id). 404 "No permissions found for user_id" = o vendedor não ativou o Product Ads.
+//   GET /advertising/{SITE}/advertisers/{ID}/product_ads/campaigns/search               [api-version: 2]
+//       ?date_from&date_to&metrics=...&metrics_summary=true  -> campanhas com os números do período e o resumo
+//       ?date_from&date_to&metrics=...&aggregation_type=DAILY -> números por dia
+//   Se esse endereço não existir (404), tenta o mesmo com o prefixo /marketplace.
+// Os endereços antigos (/advertising/advertisers/{ID}/product_ads/campaigns e /advertising/product_ads/campaigns/{ID})
+// foram desligados pelo Mercado Livre (404 "No static resource"). Métricas: até 90 dias para trás.
+// 401/403 = a autorização não inclui a permissão de Publicidade (o app precisa dela no DevCenter e a conta reconecta).
 import { ML_API, getAccessToken, getConnection } from "@/lib/server/ml";
 import { agruparPorDia, janelaLeitura, numero, somarIntervalo, somarMetricas, type CampanhaCanal, type DiaAds, type MetricasAds, type ResumoCanal } from "@/lib/ads-canal";
-import { texto, type PeriodoId } from "@/lib/ads-tiktok";
+import { diaNoFuso, texto, type PeriodoId } from "@/lib/ads-tiktok";
+import type { SondaAds } from "@/lib/ads-conexoes";
 
-const METRICAS = "clicks,prints,cost,cpc,acos,ctr,cvr,roas,units_quantity,direct_amount,indirect_amount,total_amount";
-const SIMULTANEAS = 4;
-const MAX_CAMPANHAS = 40;
+// Métricas usadas por integrações em produção. Se o Mercado Livre recusar a lista (400), tenta só as essenciais.
+const METRICAS = "clicks,prints,cost,roas,acos,direct_amount,indirect_amount,total_amount,direct_items_quantity,indirect_items_quantity,direct_units_quantity,indirect_units_quantity";
+const METRICAS_MIN = "clicks,prints,cost,total_amount";
+const POR_PAGINA = 50;
+const MAX_PAGINAS = 6; // até 300 campanhas (ou linhas por dia) por leitura
+
+type Obj = Record<string, unknown>;
+const ehObj = (v: unknown): v is Obj => !!v && typeof v === "object" && !Array.isArray(v);
+
+class ErroMlAds extends Error {
+  status: number;
+  constructor(mensagem: string, status: number) {
+    super(mensagem);
+    this.status = status;
+  }
+}
 
 type Diario = { linhas: string[]; acesso: boolean };
 
@@ -21,45 +38,32 @@ async function chamarAds<T>(token: string, caminho: string, versao: "1" | "2"): 
   try {
     r = await fetch(`${ML_API}${caminho}`, {
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "Api-Version": versao },
+      cache: "no-store",
       signal: AbortSignal.timeout(15_000),
     });
   } catch {
-    throw new Error("O Mercado Livre não respondeu em 15 s");
+    throw new ErroMlAds("O Mercado Livre não respondeu em 15 s", 0);
   }
-  const j = (await r.json().catch(() => ({}))) as Record<string, unknown>;
-  if (!r.ok) throw new Error(`${texto(j.message) || `HTTP ${r.status}`} [${r.status}]`);
+  if (r.status === 204) return {} as T; // sem conteúdo (ex.: anunciante migrado)
+  const j = (await r.json().catch(() => ({}))) as Obj;
+  if (!r.ok) throw new ErroMlAds(`${texto(j.message) || texto(j.error) || `HTTP ${r.status}`} [${r.status}]`, r.status);
   return j as T;
 }
 
-// Tenta cada caminho em ordem e registra o resultado de cada tentativa.
-async function tentarCaminhos<T>(d: Diario, token: string, versao: "1" | "2", caminhos: string[], resumo: (v: T) => string): Promise<T | undefined> {
-  for (const c of caminhos) {
-    try {
-      const v = await chamarAds<T>(token, c, versao);
-      d.linhas.push(`OK   GET ${c.split("?")[0]} · ${resumo(v)}`);
-      return v;
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      if (/\[(401|403)\]/.test(msg)) d.acesso = true;
-      d.linhas.push(`FALHOU GET ${c.split("?")[0]} · ${msg}`);
-    }
-  }
-  return undefined;
-}
-
-type Obj = Record<string, unknown>;
-const ehObj = (v: unknown): v is Obj => !!v && typeof v === "object" && !Array.isArray(v);
+const msgDe = (e: unknown) => (e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ").slice(0, 300);
+const statusDe = (e: unknown) => (e instanceof ErroMlAds ? e.status : 0);
 
 function lerMetricas(m: Obj): MetricasAds {
-  const direto = numero(m.direct_amount);
-  const indireto = numero(m.indirect_amount);
-  const receita = numero(m.total_amount) ?? (direto == null && indireto == null ? null : (direto ?? 0) + (indireto ?? 0));
-  const un = numero(m.units_quantity);
-  const unSoma = numero(m.direct_units_quantity) == null && numero(m.indirect_units_quantity) == null ? null : (numero(m.direct_units_quantity) ?? 0) + (numero(m.indirect_units_quantity) ?? 0);
-  return { gasto: numero(m.cost) ?? 0, impressoes: numero(m.prints), cliques: numero(m.clicks), pedidos: un ?? unSoma, receita };
+  const somaN = (a: number | null, b: number | null) => (a == null && b == null ? null : (a ?? 0) + (b ?? 0));
+  const receita = numero(m.total_amount) ?? somaN(numero(m.direct_amount), numero(m.indirect_amount));
+  const pedidos =
+    somaN(numero(m.direct_items_quantity), numero(m.indirect_items_quantity)) ??
+    somaN(numero(m.direct_units_quantity), numero(m.indirect_units_quantity)) ??
+    numero(m.units_quantity);
+  return { gasto: numero(m.cost) ?? 0, impressoes: numero(m.prints), cliques: numero(m.clicks), pedidos, receita };
 }
 
-// Acha, na resposta, a lista de registros com "date". Cada registro traz os números dentro de "metrics" ou soltos.
+// Acha, na resposta, os registros com "date". Cada registro traz os números dentro de "metrics" ou soltos.
 export function diasDaResposta(j: unknown): DiaAds[] {
   const out: DiaAds[] = [];
   const visitar = (v: unknown, prof: number) => {
@@ -79,17 +83,103 @@ export function diasDaResposta(j: unknown): DiaAds[] {
   return out;
 }
 
-function lerCampanha(x: Obj): { id: string; nome: string; status: string; orcamento: number | null } | null {
+function lerCampanha(x: Obj): CampanhaCanal | null {
   const id = texto(x.id) || texto(x.campaign_id);
   if (!id) return null;
-  return { id, nome: texto(x.name) || `Campanha ${id}`, status: texto(x.status), orcamento: numero(x.budget) };
+  return { id, nome: texto(x.name) || `Campanha ${id}`, status: texto(x.status), orcamento: numero(x.budget), metricas: lerMetricas(ehObj(x.metrics) ? x.metrics : {}) };
 }
 
-async function emLotes<T, R>(itens: T[], n: number, f: (x: T) => Promise<R>): Promise<R[]> {
-  const out: R[] = [];
-  for (let i = 0; i < itens.length; i += n) out.push(...(await Promise.all(itens.slice(i, i + n).map(f))));
-  return out;
+// ---------- anunciante ----------
+
+type Anunciante = { estado: "ok"; advId: string; site: string; nome: string } | { estado: "sem_ads" } | { estado: "sem_permissao" } | { estado: "erro" };
+
+async function anunciante(d: Diario, token: string): Promise<Anunciante> {
+  const rota = "GET /advertising/advertisers?product_id=PADS";
+  try {
+    const v = await chamarAds<{ advertisers?: unknown }>(token, "/advertising/advertisers?product_id=PADS", "1");
+    const lista = (Array.isArray(v.advertisers) ? v.advertisers : []).filter(ehObj);
+    d.linhas.push(`OK   ${rota} · ${lista.length} anunciante(s)`);
+    const a = lista.find((x) => texto(x.site_id) === "MLB") ?? lista[0];
+    if (!a || !texto(a.advertiser_id)) return { estado: "sem_ads" };
+    d.linhas.push(`     anunciante ${texto(a.advertiser_id)} · site ${texto(a.site_id) || "MLB"}`);
+    return { estado: "ok", advId: texto(a.advertiser_id), site: texto(a.site_id) || "MLB", nome: texto(a.advertiser_name) || texto(a.account_name) };
+  } catch (e) {
+    const st = statusDe(e);
+    d.linhas.push(`FALHOU ${rota} · ${msgDe(e)}`);
+    if (st === 404) return { estado: "sem_ads" };
+    if (st === 401 || st === 403) {
+      d.acesso = true;
+      return { estado: "sem_permissao" };
+    }
+    return { estado: "erro" };
+  }
 }
+
+// ---------- busca de campanhas (com métricas) ----------
+
+// Prefixo do endereço que respondeu por último (vale enquanto a instância do servidor viver).
+let prefixoQueFunciona: "" | "/marketplace" = "";
+
+async function buscar(d: Diario, token: string, site: string, adv: string, query: string, rotulo: string): Promise<{ v?: Obj; status?: number }> {
+  const prefixos: ("" | "/marketplace")[] = prefixoQueFunciona === "" ? ["", "/marketplace"] : ["/marketplace", ""];
+  let ultimo = 0;
+  for (const p of prefixos) {
+    const caminho = `${p}/advertising/${site}/advertisers/${adv}/product_ads/campaigns/search`;
+    try {
+      const v = await chamarAds<Obj>(token, `${caminho}?${query}`, "2");
+      prefixoQueFunciona = p;
+      const n = Array.isArray(v.results) ? v.results.length : 0;
+      d.linhas.push(`OK   GET ${caminho} [${rotulo}] · ${n} registro(s)${ehObj(v.metrics_summary) ? " + resumo" : ""}`);
+      return { v };
+    } catch (e) {
+      ultimo = statusDe(e);
+      d.linhas.push(`FALHOU GET ${caminho} [${rotulo}] · ${msgDe(e)}`);
+      if (ultimo === 401 || ultimo === 403) {
+        d.acesso = true;
+        return { status: ultimo }; // o outro endereço daria a mesma recusa
+      }
+      if (ultimo !== 404 && ultimo !== 405) return { status: ultimo }; // erro de parâmetro ou do servidor: trocar o endereço não resolve
+    }
+  }
+  return { status: ultimo };
+}
+
+type Paginas = { results: Obj[]; resumo: Obj | null; incompleto: boolean };
+
+// Lê todas as páginas (até MAX_PAGINAS). Se o Mercado Livre recusar a lista de métricas, tenta a lista essencial.
+async function paginas(d: Diario, token: string, site: string, adv: string, de: string, ate: string, extra: string, rotulo: string): Promise<Paginas | undefined> {
+  for (const metricas of [METRICAS, METRICAS_MIN]) {
+    const out: Paginas = { results: [], resumo: null, incompleto: false };
+    let recusouMetricas = false;
+    for (let pg = 0; pg < MAX_PAGINAS; pg++) {
+      const q = `limit=${POR_PAGINA}&offset=${pg * POR_PAGINA}&date_from=${de}&date_to=${ate}&metrics=${metricas}${extra}`;
+      const r = await buscar(d, token, site, adv, q, `${rotulo}${pg ? ` pág. ${pg + 1}` : ""}${metricas === METRICAS_MIN ? " métricas essenciais" : ""}`);
+      if (!r.v) {
+        if (pg === 0 && r.status === 400 && metricas === METRICAS) recusouMetricas = true;
+        else if (pg > 0) out.incompleto = true;
+        if (pg === 0 && !recusouMetricas) return undefined;
+        break;
+      }
+      const lista = (Array.isArray(r.v.results) ? r.v.results : []).filter(ehObj);
+      out.results.push(...lista);
+      if (ehObj(r.v.metrics_summary)) out.resumo = r.v.metrics_summary;
+      const total = numero(ehObj(r.v.paging) ? r.v.paging.total : null);
+      if (lista.length < POR_PAGINA || (total != null && (pg + 1) * POR_PAGINA >= total)) break;
+      if (pg === MAX_PAGINAS - 1) out.incompleto = true;
+    }
+    if (!recusouMetricas) return out;
+  }
+  return undefined;
+}
+
+// Totais de um intervalo: o resumo do Mercado Livre ou, sem ele, a soma das campanhas.
+async function totaisDoIntervalo(d: Diario, token: string, site: string, adv: string, de: string, ate: string, rotulo: string): Promise<MetricasAds | null> {
+  const r = await paginas(d, token, site, adv, de, ate, "&metrics_summary=true", rotulo);
+  if (!r) return null;
+  return r.resumo ? lerMetricas(r.resumo) : somarMetricas(r.results.map((x) => lerMetricas(ehObj(x.metrics) ? x.metrics : {})));
+}
+
+// ---------- resumo da tela ----------
 
 export async function resumoMl(storeId: string, mlUserId: string | null, periodo: PeriodoId, hoje: string): Promise<ResumoCanal> {
   const conn = await getConnection(storeId, mlUserId);
@@ -100,17 +190,9 @@ export async function resumoMl(storeId: string, mlUserId: string | null, periodo
   const avisos: string[] = [];
   const j = janelaLeitura(hoje, periodo);
 
-  // 1) Anunciante
-  const anun = await tentarCaminhos<{ advertisers?: Obj[] }>(d, token, "1", [`/advertising/advertisers?product_id=PADS&user_id=${encodeURIComponent(conn.ml_user_id)}`, "/advertising/advertisers?product_id=PADS"], (v) => `${v.advertisers?.length ?? 0} anunciante(s)`);
-  const lista = anun?.advertisers ?? [];
-  const a = lista.find((x) => texto(x.site_id) === "MLB") ?? lista[0];
-  const advId = a ? texto(a.advertiser_id) : "";
-  const site = a ? texto(a.site_id) || "MLB" : "MLB";
-  const nome = (a && (texto(a.advertiser_name) || texto(a.account_name))) || conn.nickname || conn.ml_user_id;
-
   const base: ResumoCanal = {
     canal: "ml",
-    conta: { id: conn.ml_user_id, nome, moeda: "BRL", saldo: null },
+    conta: { id: conn.ml_user_id, nome: conn.nickname || conn.ml_user_id, moeda: "BRL", saldo: null },
     hoje,
     periodo: { id: periodo, ...j.periodo },
     mesDe: j.mesDe,
@@ -124,59 +206,81 @@ export async function resumoMl(storeId: string, mlUserId: string | null, periodo
     geradoEm: new Date().toISOString(),
   };
 
-  if (!advId) {
-    avisos.push(
-      d.acesso
-        ? "O Mercado Livre recusou o acesso ao Product Ads. Reconecte a conta em Integrações e confira se o app tem a permissão de publicidade."
-        : "Não encontrei anunciante de Product Ads nesta conta. Ative em Mercado Livre > Anúncios > Publicidade (exige reputação amarela ou melhor)."
-    );
+  // 1) Anunciante
+  const an = await anunciante(d, token);
+  if (an.estado === "sem_ads") {
+    avisos.push("Esta conta ainda não usa o Product Ads. Ative a Publicidade no Mercado Livre (exige reputação amarela ou melhor, 15 dias de cadastro e vendas mínimas).");
     return base;
   }
-  d.linhas.unshift(`Anunciante ${advId} · site ${site}`);
-
-  // 2) Campanhas
-  const lc = await tentarCaminhos<Obj>(
-    d,
-    token,
-    "2",
-    [`/marketplace/advertising/${site}/advertisers/${advId}/product_ads/campaigns?limit=50&offset=0`, `/advertising/advertisers/${advId}/product_ads/campaigns?limit=50&offset=0`],
-    (v) => `${Array.isArray(v.results) ? v.results.length : 0} campanha(s)`
-  );
-  const campanhasLidas = ((Array.isArray(lc?.results) ? (lc?.results as Obj[]) : []).map(lerCampanha).filter(Boolean) as NonNullable<ReturnType<typeof lerCampanha>>[]).slice(0, MAX_CAMPANHAS);
-  if (!lc) avisos.push("Não consegui ler a lista de campanhas. Veja o relatório técnico.");
-  else if (!campanhasLidas.length) avisos.push("Nenhuma campanha de Product Ads encontrada nesta conta.");
-
-  // 3) Números por dia de cada campanha (janela de até 31 dias)
-  const q = `date_from=${j.de}&date_to=${j.ate}&metrics=${METRICAS}&aggregation_type=DAILY`;
-  const porCampanha = await emLotes(campanhasLidas, SIMULTANEAS, async (c) => {
-    const r = await tentarCaminhos<unknown>(d, token, "2", [`/marketplace/advertising/${site}/product_ads/campaigns/${c.id}?${q}`, `/advertising/product_ads/campaigns/${c.id}?${q}`], (v) => `${diasDaResposta(v).length} dia(s)`);
-    return { c, dias: r === undefined ? undefined : diasDaResposta(r), bruto: r };
-  });
-
-  const todos = porCampanha.flatMap((x) => x.dias ?? []);
-  const falhas = porCampanha.filter((x) => x.dias === undefined).length;
-  const semDias = porCampanha.filter((x) => x.dias && !x.dias.length).length;
-  if (campanhasLidas.length && falhas === campanhasLidas.length) avisos.push("Não consegui ler os números das campanhas (gasto, cliques, vendas). Veja o relatório técnico.");
-  else if (falhas) avisos.push(`Não consegui ler os números de ${falhas} campanha(s); os totais podem estar menores que o real.`);
-  if (campanhasLidas.length && semDias === campanhasLidas.length - falhas && semDias > 0 && !todos.length) {
-    avisos.push("O Mercado Livre respondeu, mas sem a lista por dia. Veja o relatório técnico para ajustar.");
+  if (an.estado === "sem_permissao") {
+    avisos.push("O Mercado Livre não liberou a leitura dos anúncios desta conta. Reconecte a conta em Integrações para autorizar de novo.");
+    return base;
   }
+  if (an.estado === "erro") {
+    avisos.push("Não consegui consultar o Product Ads agora. Tente de novo; se continuar, copie o relatório técnico.");
+    return base;
+  }
+  if (an.nome) base.conta.nome = an.nome;
 
-  const diario = agruparPorDia(todos);
-  const lido = campanhasLidas.length > 0 && falhas < campanhasLidas.length;
+  // 2) Campanhas com os números do período (e o resumo) e 3) números por dia, ao mesmo tempo
+  const [per, porDia] = await Promise.all([
+    paginas(d, token, an.site, an.advId, j.periodo.de, j.periodo.ate, "&metrics_summary=true", "período"),
+    paginas(d, token, an.site, an.advId, j.de, j.ate, "&aggregation_type=DAILY", "por dia"),
+  ]);
+
+  const campanhas = (per?.results ?? []).map(lerCampanha).filter((c): c is CampanhaCanal => !!c);
+  const diario = porDia ? agruparPorDia(diasDaResposta(porDia.results)) : [];
+  base.campanhas = campanhas;
   base.diario = diario;
-  if (lido) {
+
+  if (per) base.periodoTotais = per.resumo ? lerMetricas(per.resumo) : somarMetricas(campanhas.map((c) => c.metricas));
+
+  if (porDia && (diario.length || !porDia.results.length)) {
     base.dia = somarIntervalo(diario, hoje, hoje);
     base.mes = somarIntervalo(diario, j.mesDe, hoje);
-    base.periodoTotais = somarIntervalo(diario, j.periodo.de, j.periodo.ate);
+    if (!base.periodoTotais) base.periodoTotais = somarIntervalo(diario, j.periodo.de, j.periodo.ate);
+  } else {
+    // Sem a lista por dia: pede o total de hoje e o do mês direto
+    if (porDia) d.linhas.push("     a resposta por dia veio sem datas: usei os totais de hoje e do mês");
+    const [th, tm] = await Promise.all([
+      totaisDoIntervalo(d, token, an.site, an.advId, hoje, hoje, "hoje"),
+      j.mesDe === hoje ? Promise.resolve(null) : totaisDoIntervalo(d, token, an.site, an.advId, j.mesDe, hoje, "mês"),
+    ]);
+    base.dia = th;
+    base.mes = j.mesDe === hoje ? th : tm;
+    if (base.dia || base.mes) avisos.push("O Mercado Livre não devolveu o gasto dia a dia; os totais de hoje e do mês estão certos, mas o gráfico por dia ficou vazio.");
   }
-  base.campanhas = porCampanha.map(({ c, dias }) => ({
-    id: c.id,
-    nome: c.nome,
-    status: c.status,
-    orcamento: c.orcamento,
-    metricas: somarMetricas((dias ?? []).filter((x) => x.data >= j.periodo.de && x.data <= j.periodo.ate)),
-  })) as CampanhaCanal[];
-  avisos.push("O Mercado Livre não informa saldo por API: o orçamento aparece em cada campanha (média diária do orçamento do mês).");
+
+  if (!per && !porDia) {
+    avisos.push(
+      d.acesso
+        ? "O Mercado Livre não liberou a leitura dos números dos anúncios. Reconecte a conta em Integrações para autorizar de novo."
+        : "Não consegui ler os números do Product Ads agora. Tente de novo; se continuar, copie o relatório técnico."
+    );
+  } else if (per && !campanhas.length) {
+    avisos.push("Nenhuma campanha de Product Ads com movimento no período.");
+  }
+  if (per?.incompleto || porDia?.incompleto) avisos.push("A conta tem muitas campanhas: parte delas ficou fora desta leitura e os totais podem estar menores.");
   return base;
+}
+
+// ---------- teste de conexão (tela de conexões) ----------
+
+export async function sondarMl(storeId: string, mlUserId: string): Promise<SondaAds> {
+  const tecnico: string[] = [];
+  let token: string | null = null;
+  try {
+    token = await getAccessToken(storeId, mlUserId);
+  } catch (e) {
+    tecnico.push(`FALHOU renovar o acesso · ${msgDe(e)}`);
+  }
+  if (!token) return { estado: "reconectar", tecnico: tecnico.length ? tecnico : ["Sem acesso válido ao Mercado Livre"] };
+  const d: Diario = { linhas: tecnico, acesso: false };
+  const an = await anunciante(d, token);
+  if (an.estado !== "ok") return { estado: an.estado, tecnico };
+  const hoje = diaNoFuso("America/Sao_Paulo");
+  const r = await buscar(d, token, an.site, an.advId, `limit=1&offset=0&date_from=${hoje}&date_to=${hoje}&metrics=cost`, "teste");
+  if (r.v) return { estado: "ok", tecnico, info: `anunciante ${an.advId}` };
+  if (r.status === 401 || r.status === 403) return { estado: "sem_permissao", tecnico };
+  return { estado: "erro", tecnico };
 }

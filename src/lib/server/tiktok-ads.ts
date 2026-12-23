@@ -394,3 +394,27 @@ export async function mudarStatusCampanha(storeId: string, advertiserId: string,
     corpo: { advertiser_id: advertiserId, campaign_ids: [campaignId], operation_status: acao === "pausar" ? "DISABLE" : "ENABLE" },
   });
 }
+
+// Teste de conexão de uma conta de anúncios (tela de conexões): só lê os dados da conta.
+export async function sondarContaAds(storeId: string, advertiserId: string): Promise<{ estado: "ok" | "sem_permissao" | "reconectar" | "erro"; tecnico: string[]; info?: string }> {
+  const d: Diario = { linhas: [], acesso: false, parar: false };
+  const conta = await contaAds(storeId, advertiserId);
+  if (!conta) return { estado: "reconectar", tecnico: [`Conta de anúncios ${advertiserId} não encontrada`] };
+  let token: string;
+  try {
+    token = await tokenAds(storeId, conta);
+  } catch (e) {
+    return { estado: "reconectar", tecnico: [`ERRO  renovar o acesso → ${e instanceof Error ? e.message : String(e)}`] };
+  }
+  const info = await tentar(
+    d,
+    "GET /advertiser/info/",
+    () => chamar<{ list?: Record<string, unknown>[] }>("GET", "/advertiser/info/", token, { query: { advertiser_ids: [advertiserId], fields: ["name", "status", "currency"] } }),
+    (v) => `${v.list?.length ?? 0} conta(s)`
+  );
+  if (info) {
+    const it = info.list?.[0] ?? {};
+    return { estado: "ok", tecnico: d.linhas, info: texto(it.currency) || undefined };
+  }
+  return { estado: d.acesso ? "sem_permissao" : "erro", tecnico: d.linhas };
+}

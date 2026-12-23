@@ -3,7 +3,6 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { apiFetch } from "@/lib/supabase/client";
 import { mensagemErro } from "@/lib/types";
-import { SQL_ADS_TIKTOK } from "@/lib/sql-ads-tiktok";
 import {
   acaoDaCampanha,
   inteiroTxt,
@@ -247,29 +246,10 @@ export default function AdsTikTokPage() {
       {erro && <Caixa tom="erro">{erro}</Caixa>}
       {!status && !erro && <p className="text-sm text-slate-500">Carregando…</p>}
 
-      {status?.precisaSQL && (
-        <div className="card space-y-2 text-sm">
-          <p className="font-semibold">Falta criar a tabela no Supabase (uma vez só)</p>
-          <p className="text-slate-600">Copie o SQL, cole no SQL Editor do Supabase e toque em Run. Depois volte aqui.</p>
-          <button type="button" className="btn-ghost" onClick={() => copiar("sql", SQL_ADS_TIKTOK)}>{copiou === "sql" ? "Copiado!" : "Copiar SQL"}</button>
-        </div>
-      )}
-
-      {status && !status.configurado && (
-        <div className="card space-y-3 text-sm">
-          <p className="font-semibold">Ligar o ADS da TikTok</p>
-          <p className="text-slate-600">A TikTok exige um app próprio para ler anúncios. É uma vez só:</p>
-          <ol className="list-decimal space-y-1.5 pl-5 text-slate-700">
-            <li>Em <b>business-api.tiktok.com/portal</b> → <b>My Apps</b> → crie o app (e-mail da empresa).</li>
-            <li>Em “Redirect URL”, use o link abaixo. Permissões: Ad Account Management, Ads Management e Reporting.</li>
-            <li>Quando a TikTok aprovar, coloque o <b>App ID</b> e o <b>Secret</b> na Vercel como <code className="rounded bg-slate-100 px-1 text-xs">TIKTOK_ADS_APP_ID</code> e <code className="rounded bg-slate-100 px-1 text-xs">TIKTOK_ADS_APP_SECRET</code> e publique de novo.</li>
-            <li>Volte aqui e toque em Conectar.</li>
-          </ol>
-          <div className="flex items-center gap-2">
-            <p className="min-w-0 flex-1 select-all break-all rounded-xl bg-slate-50 px-3 py-2 font-mono text-xs text-slate-700" aria-label="Redirect URL">{status.redirectUri}</p>
-            <button type="button" className="btn-ghost shrink-0" onClick={() => copiar("url", status.redirectUri)}>{copiou === "url" ? "Copiado!" : "Copiar"}</button>
-          </div>
-          <p className="text-xs text-slate-500">A conta de anúncios (GMV Max), a conta TikTok e a loja precisam estar no mesmo Business Center.</p>
+      {status && (!status.configurado || status.precisaSQL) && (
+        <div className="card space-y-1.5 text-sm">
+          <p className="font-semibold">ADS da TikTok ainda não disponível</p>
+          <p className="text-slate-600">A leitura dos anúncios da TikTok (GMV Max) ainda não está liberada no sistema. Assim que for liberada, você conecta a conta de anúncios por aqui.</p>
         </div>
       )}
 

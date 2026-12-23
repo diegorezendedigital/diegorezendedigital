@@ -664,8 +664,12 @@ export default function InicioPage() {
                     </div>
                   </div>
                   {x.sem_leitura > 0 && x.contas > 0 && (
-                    <p className="text-[11px] text-amber-700">{x.sem_leitura === x.contas ? "Sem leitura dos ads desta conta" : `${x.sem_leitura} de ${x.contas} contas sem leitura`}</p>
+                    <p className="text-[11px] text-amber-700">
+                      {x.sem_leitura === x.contas ? "Sem leitura dos ads desta conta" : `${x.sem_leitura} de ${x.contas} contas sem leitura`} ·{" "}
+                      <Link href="/dashboard/ads" className="font-semibold underline underline-offset-2">ver conexões</Link>
+                    </p>
                   )}
+                  {x.contas === 0 && <p className="text-[11px] text-slate-500">Sem conta de ads conectada</p>}
                 </div>
               ))}
             </div>

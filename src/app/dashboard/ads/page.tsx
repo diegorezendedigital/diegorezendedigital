@@ -5,6 +5,7 @@ import { apiFetch } from "@/lib/supabase/client";
 import { mensagemErro } from "@/lib/types";
 import LogoMarketplace from "@/components/LogoMarketplace";
 import AdsCanal from "@/components/AdsCanal";
+import ConexoesAds from "@/components/ConexoesAds";
 import AdsTikTokPage from "../ads-tiktok/page";
 
 // ADS dos três marketplaces: gasto de hoje e do mês e as métricas de cada um, só leitura.
@@ -33,6 +34,8 @@ export default function AdsPage() {
         <h1 className="page-title">ADS</h1>
         <p className="text-sm text-slate-600">Gasto de hoje, do mês e as métricas dos anúncios pagos em cada marketplace.</p>
       </div>
+
+      <ConexoesAds />
 
       <div className="flex flex-wrap gap-2" role="tablist">
         {ABAS.map((a) => (
