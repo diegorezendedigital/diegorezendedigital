@@ -205,3 +205,6 @@ Regra do Diego: peça da bermuda = R$ 20; kit = quantidade × R$ 20 (2 → R$ 40
 
 ## v2.159.1 — Pedidos: horário perto da loja
 - Coluna da loja com largura fixa (7.5rem, nome longo corta com o nome inteiro no título) e grade alinhada à esquerda: o horário fica logo depois da loja, ainda alinhado entre as linhas.
+
+## v2.159.2 — Painel do pedido: "Comissão em detalhe" recolhida
+- A seção começa fechada: o cabeçalho é um botão com seta (aria-expanded) que mostra o total da comissão e o % da venda. Ao abrir, aparece o detalhe e só então o extrato é buscado no marketplace (economiza chamadas às APIs).

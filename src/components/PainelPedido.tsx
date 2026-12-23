@@ -131,6 +131,7 @@ export default function PainelPedido<I extends ItemPainel>({ pedido: l, loja, on
   const aoFechar = useRef(onFechar);
   aoFechar.current = onFechar;
   const [copiado, setCopiado] = useState(false);
+  const [verComissao, setVerComissao] = useState(false);
 
   // Extrato real do pedido no marketplace (busca ao abrir; se falhar, fica a divisão pela tabela)
   const chaveExtrato = l.itens
@@ -142,7 +143,7 @@ export default function PainelPedido<I extends ItemPainel>({ pedido: l, loja, on
     return c && Date.now() - c.quando < 10 * 60 * 1000 ? c.r : "carregando";
   });
   useEffect(() => {
-    if (extrato !== "carregando") return;
+    if (!verComissao || extrato !== "carregando") return;
     let vivo = true;
     apiFetch<RespostaExtrato>("/api/vendas/extrato", { method: "POST", body: JSON.stringify({ sale_ids: chaveExtrato.split(",") }) })
       .then((r) => {
@@ -155,7 +156,7 @@ export default function PainelPedido<I extends ItemPainel>({ pedido: l, loja, on
     return () => {
       vivo = false;
     };
-  }, [chaveExtrato, extrato]);
+  }, [chaveExtrato, extrato, verComissao]);
 
   // Só ao abrir: foco no X e Esc fecha (a função muda a cada render da página; o ref evita roubar o foco de quem digita)
   useEffect(() => {
@@ -410,11 +411,39 @@ export default function PainelPedido<I extends ItemPainel>({ pedido: l, loja, on
             ))}
           </section>
 
-          <section aria-labelledby="painel-comissao" aria-busy={extrato === "carregando"}>
-            <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-2">
-              <h3 id="painel-comissao" className="text-[13px] font-semibold text-slate-600">
-                Comissão em detalhe
-              </h3>
+          <section aria-labelledby="painel-comissao" aria-busy={verComissao && extrato === "carregando"}>
+            <h3 id="painel-comissao">
+              <button
+                type="button"
+                onClick={() => setVerComissao((v) => !v)}
+                aria-expanded={verComissao}
+                aria-controls="painel-comissao-corpo"
+                className="-mx-2 flex w-[calc(100%+1rem)] items-center justify-between gap-3 rounded-lg px-2 py-2 text-left hover:bg-slate-50"
+              >
+                <span className="text-[13px] font-semibold text-slate-600">Comissão em detalhe</span>
+                <span className="flex items-center gap-3 tabular-nums">
+                  <span className="text-xs text-slate-500">{pctDe(ex ? ex.total : l.comissao, l.preco)}</span>
+                  <span className="text-sm font-semibold text-slate-900">{brl(ex ? ex.total : l.comissao)}</span>
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                    className={`text-slate-500 transition-transform motion-reduce:transition-none ${verComissao ? "rotate-180" : ""}`}
+                  >
+                    <path d="m6 9 6 6 6-6" />
+                  </svg>
+                </span>
+              </button>
+            </h3>
+            {verComissao && (
+            <div id="painel-comissao-corpo" className="pt-1">
+            <div className="mb-1.5 flex flex-wrap items-baseline justify-end gap-2">
               {ex ? (
                 <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${ex.situacao === "real" ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-800"}`}>
                   {ex.situacao === "real" ? `Valores reais ${DO_MP[l.mp] ?? "do marketplace"}` : "Estimado pela TikTok"}
@@ -503,6 +532,8 @@ export default function PainelPedido<I extends ItemPainel>({ pedido: l, loja, on
               </div>
             )}
             <p className="mt-2 text-xs leading-relaxed text-slate-500">{ex ? ex.fonte : FONTE[l.mp] ?? "Valores informados pelo marketplace no pedido."}</p>
+            </div>
+            )}
           </section>
 
           <section className="grid grid-cols-2 gap-2.5">
