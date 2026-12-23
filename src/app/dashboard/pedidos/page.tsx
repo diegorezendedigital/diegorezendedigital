@@ -1320,8 +1320,8 @@ export default function PedidosPage() {
               <table className="w-full min-w-[1730px] table-fixed whitespace-nowrap text-[13px]">
                 <colgroup>
                   <col style={{ width: "23.3%" }} />
-                  <col style={{ width: "12.25%" }} />
                   <col style={{ width: "2.8%" }} />
+                  <col style={{ width: "12.25%" }} />
                   <col style={{ width: "5.55%" }} />
                   <col style={{ width: "2.55%" }} />
                   <col style={{ width: "5.15%" }} />
@@ -1339,8 +1339,8 @@ export default function PedidosPage() {
                 <thead>
                   <tr className="text-left text-[12px] font-medium text-slate-500">
                     {cab("data", "Pedido", "whitespace-nowrap py-3 pl-4 pr-2")}
-                    {cab("produto", "Produto", "whitespace-nowrap px-2 py-3")}
                     {cab("qtd", "Qtd", "whitespace-nowrap px-2 py-3 text-center", false, "Unidades vendidas no pedido")}
+                    {cab("produto", "Produto", "whitespace-nowrap px-2 py-3")}
                     {cab("sku", "SKU", "whitespace-nowrap px-2 py-3")}
                     {cab("uf", "UF", "whitespace-nowrap px-1.5 py-3")}
                     {cab("preco", "Venda", "whitespace-nowrap px-2 py-3", true)}
@@ -1412,13 +1412,13 @@ export default function PedidosPage() {
                               <span className="tabular-nums">{quando}</span>
                             </div>
                           </td>
+                          <td className={`px-2 py-2.5 text-center tabular-nums ${qtdTotal > 1 ? "font-semibold text-amber-700" : ""}`} title={l.itens.length > 1 ? l.itens.map((i) => `${i.qtd}x ${i.sku || i.produto}`).join("\n") : undefined}>
+                            {qtdTotal}
+                          </td>
                           <td className="px-2 py-2.5">
                             <div className="truncate" title={l.itens.map((i) => `${i.qtd}x ${i.produto}`).join("\n")}>
                               {l.itens.map((i) => i.produto).join(" + ")}
                             </div>
-                          </td>
-                          <td className={`px-2 py-2.5 text-center tabular-nums ${qtdTotal > 1 ? "font-semibold text-amber-700" : ""}`} title={l.itens.length > 1 ? l.itens.map((i) => `${i.qtd}x ${i.sku || i.produto}`).join("\n") : undefined}>
-                            {qtdTotal}
                           </td>
                           <td className="px-2 py-2.5">
                             <div className="truncate font-mono text-[11.5px] text-slate-600" title={l.itens.map((i) => i.sku).filter(Boolean).join(", ")}>
@@ -1562,11 +1562,11 @@ export default function PedidosPage() {
                     )}
                     {b.titulo && !b.depois && (
                       <tr className="border-t border-slate-200 bg-slate-50/60 font-semibold text-slate-700">
-                        <td colSpan={2} className="py-2.5 pl-4 pr-2">
+                        <td className="py-2.5 pl-4 pr-2">
                           Subtotal · {b.t.n} {b.t.n === 1 ? "pedido" : "pedidos"}
                         </td>
                         <td className="px-2 py-2.5 text-center tabular-nums">{b.t.un}</td>
-                        <td colSpan={2} />
+                        <td colSpan={3} />
                         <td className="px-2 py-2.5 text-right tabular-nums">{num(b.t.preco)}</td>
                         <td className="px-2 py-2.5 text-right tabular-nums">{num(b.t.preco - b.t.comissao - b.t.frete)}</td>
                         <td className="px-2 py-2.5 text-right tabular-nums">{num(b.t.comissao - b.t.afiliado)}</td>
@@ -1584,13 +1584,13 @@ export default function PedidosPage() {
                 ))}
                 <tfoot>
                   <tr className="font-semibold text-slate-900">
-                    <td colSpan={2} className="sticky bottom-0 border-t border-slate-300 bg-white py-3 pl-4 pr-2 shadow-[0_-1px_0_#e2e8f0]">
+                    <td className="sticky bottom-0 border-t border-slate-300 bg-white py-3 pl-4 pr-2 shadow-[0_-1px_0_#e2e8f0]">
                       Total do período · {grupos.length} {grupos.length === 1 ? "pedido" : "pedidos"}
                     </td>
                     <td className="sticky bottom-0 border-t border-slate-300 bg-white px-2 py-3 text-center tabular-nums shadow-[0_-1px_0_#e2e8f0]" title="Unidades vendidas no período">
                       {totalUnidades}
                     </td>
-                    <td colSpan={2} className="sticky bottom-0 border-t border-slate-300 bg-white shadow-[0_-1px_0_#e2e8f0]" />
+                    <td colSpan={3} className="sticky bottom-0 border-t border-slate-300 bg-white shadow-[0_-1px_0_#e2e8f0]" />
                     <td className="sticky bottom-0 border-t border-slate-300 bg-white px-2 py-3 text-right tabular-nums shadow-[0_-1px_0_#e2e8f0]">
                       <Tip titulo="Venda total" nota="Soma das vendas listadas.">{num(totalPreco)}</Tip>
                     </td>

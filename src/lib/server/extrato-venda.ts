@@ -81,10 +81,9 @@ export async function extratoML(storeId: string, conta: string, pedidos: string[
 
 // ---------- Shopee: extrato do pedido (escrow) ----------
 
-// Campos que entram na conta das taxas (os mesmos que a importação dos pedidos usa)
+// Campos que entram na conta das taxas (os mesmos que a importação dos pedidos usa). Comissão e taxa de serviço vêm à parte:
+// a Shopee manda a bruta e a líquida (net_..., depois dos rebates); vale a líquida quando existe.
 const CAMPOS_SHOPEE: [string, string, TipoLinhaExtrato][] = [
-  ["commission_fee", "Comissão da Shopee", "comissao"],
-  ["service_fee", "Taxa de serviço", "servico"],
   ["seller_transaction_fee", "Taxa de transação", "servico"],
   ["credit_card_transaction_fee", "Taxa de cartão de crédito", "servico"],
   ["voucher_from_seller", "Cupom de desconto pago por você", "outro"],
@@ -98,6 +97,20 @@ const EXTRAS_SHOPEE: Record<string, string> = {
   order_processing_fee: "Taxa de processamento do pedido",
   seller_order_processing_fee: "Taxa de processamento do pedido",
 };
+// Valores informativos do extrato (não são taxas cobradas de você): aparecem fora da soma
+const INFO_SHOPEE: [string, string, string?][] = [
+  ["discount_pix", "Desconto no Pix para o comprador", "não muda a sua comissão"],
+  ["pix_discount", "Desconto no Pix para o comprador", "não muda a sua comissão"],
+  ["ads_voucher_discount", "Cupom Smart Voucher (Shopee Ads)"],
+  ["remaining_voucher", "Voucher restante"],
+];
+const temValor = (v: unknown) => v !== undefined && v !== null && v !== "";
+// Soma um campo do bloco de rebates, que pode vir como objeto ou lista
+function somaRebate(bloco: unknown, campo: string): number {
+  if (!bloco || typeof bloco !== "object") return 0;
+  if (Array.isArray(bloco)) return bloco.reduce((t: number, x) => t + somaRebate(x, campo), 0);
+  return Math.abs(num((bloco as Record<string, unknown>)[campo]));
+}
 
 export async function extratoShopee(storeId: string, shopId: string, orderSn: string): Promise<RespostaExtrato> {
   const token = await tokenShopee(storeId, shopId);
@@ -114,6 +127,18 @@ export async function extratoShopee(storeId: string, shopId: string, orderSn: st
   }
   if (!r) return falha("sem_extrato", "A Shopee ainda não liberou o extrato deste pedido. Ele costuma aparecer depois que o pedido é enviado.");
   const linhas: LinhaExtrato[] = [];
+  // Comissão e taxa de serviço: líquidas (o que foi cobrado), com a bruta e o rebate no detalhe
+  const rebates = r.seller_product_rebate;
+  const liquidaComRebate = (net: string, bruta: string, offset: string, rotulo: string, tipo: TipoLinhaExtrato) => {
+    const b = Math.abs(num(r && r[bruta]));
+    const temNet = temValor(r && r[net]);
+    const v = temNet ? Math.abs(num(r && r[net])) : b;
+    const rebate = temNet ? somaRebate(rebates, offset) || Math.max(0, b - v) : 0;
+    if (v > 0.004 || b > 0.004)
+      linhas.push({ rotulo, valor: r2(v), tipo, ...(rebate > 0.004 ? { detalhe: `bruta ${brl(b)} − rebate da Shopee ${brl(rebate)} = valor líquido cobrado` } : {}) });
+  };
+  liquidaComRebate("net_commission_fee", "commission_fee", "commission_fee_offset", "Comissão da Shopee", "comissao");
+  liquidaComRebate("net_service_fee", "service_fee", "service_fee_offset", "Taxa de serviço", "servico");
   CAMPOS_SHOPEE.forEach(([campo, rotulo, tipo]) => {
     const v = Math.abs(num(r && r[campo]));
     if (v > 0.004) linhas.push({ rotulo, valor: r2(v), tipo });
@@ -121,8 +146,20 @@ export async function extratoShopee(storeId: string, shopId: string, orderSn: st
   const ams = Math.abs(num(r.ams_commission_fee)) || Math.abs(num(r.order_ams_commission_fee));
   if (ams > 0.004) linhas.push({ rotulo: "Comissão do afiliado (Shopee Afiliados)", valor: r2(ams), tipo: "afiliado" });
   // Outros valores com cara de tarifa que a Shopee mandou: aparecem para conferência, fora da soma
-  const conhecidos = CAMPOS_SHOPEE.map((c) => c[0]).concat(["ams_commission_fee", "order_ams_commission_fee"]);
+  const conhecidos = CAMPOS_SHOPEE.map((c) => c[0]).concat([
+    "commission_fee",
+    "service_fee",
+    "net_commission_fee",
+    "net_service_fee",
+    "ams_commission_fee",
+    "order_ams_commission_fee",
+    ...INFO_SHOPEE.map((c) => c[0]),
+  ]);
   const extras: LinhaExtrato[] = [];
+  INFO_SHOPEE.forEach(([campo, rotulo, detalhe]) => {
+    const v = num(r && r[campo]);
+    if (Math.abs(v) > 0.004) extras.push({ rotulo, valor: r2(Math.abs(v)), tipo: "outro", ...(detalhe ? { detalhe } : {}) });
+  });
   Object.keys(r).forEach((k) => {
     if (conhecidos.indexOf(k) >= 0) return;
     if (!/(fee|commission|cash_back|tax)/i.test(k) || /(shipping|rebate|3pl|_pri$|^buyer_|^original_|^estimated|rate|percent)/i.test(k)) return;

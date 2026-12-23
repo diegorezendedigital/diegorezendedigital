@@ -33,8 +33,10 @@ type Pedido = {
   item_list?: ItemPedido[];
 };
 type Renda = {
-  commission_fee?: number;
-  service_fee?: number;
+  commission_fee?: number; // bruta
+  service_fee?: number; // bruta
+  net_commission_fee?: number | null; // líquida: o que a Shopee cobrou de fato depois dos rebates (Shopee BR, 2026)
+  net_service_fee?: number | null;
   seller_transaction_fee?: number;
   credit_card_transaction_fee?: number;
   voucher_from_seller?: number;
@@ -46,6 +48,8 @@ type Renda = {
 };
 
 const n = (v: unknown) => Number(v) || 0;
+// Usa a taxa líquida (depois dos rebates) quando a Shopee manda; senão, a bruta
+const liquida = (net: unknown, bruta: unknown) => (net !== undefined && net !== null && net !== "" ? n(net) : n(bruta));
 const chaveAnuncio = (i: ItemPedido) => (n(i.model_id) > 0 ? `${i.item_id}:${i.model_id}` : String(i.item_id));
 
 // Importa os pedidos pagos da Shopee como vendas (uma linha por item). Mesmas regras do Mercado Livre:
@@ -215,7 +219,7 @@ export async function POST(req: Request) {
       const r = renda.get(p.order_sn);
       // Taxas do pedido: do extrato quando existe; senão, pela tabela de taxas por faixa de preço (por item)
       const amsExtrato = r ? n(r.ams_commission_fee) || n(r.order_ams_commission_fee) : 0;
-      const taxasExtrato = r ? n(r.commission_fee) + n(r.service_fee) + n(r.seller_transaction_fee) + n(r.credit_card_transaction_fee) + n(r.voucher_from_seller) + amsExtrato : null;
+      const taxasExtrato = r ? liquida(r.net_commission_fee, r.commission_fee) + liquida(r.net_service_fee, r.service_fee) + n(r.seller_transaction_fee) + n(r.credit_card_transaction_fee) + n(r.voucher_from_seller) + amsExtrato : null;
       const freteLiquido = r ? Math.max(0, n(r.actual_shipping_fee) - n(r.shopee_shipping_rebate) - n(r.buyer_paid_shipping_fee)) : 0;
       const freteComprador = r ? n(r.buyer_paid_shipping_fee) : 0;
       return itensP.map((it, idx) => {

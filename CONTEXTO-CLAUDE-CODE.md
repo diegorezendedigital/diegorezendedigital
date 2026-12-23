@@ -212,3 +212,9 @@ Regra do Diego: peça da bermuda = R$ 20; kit = quantidade × R$ 20 (2 → R$ 40
 ## v2.160.0 — Pedidos: coluna Qtd separada
 - Coluna "Qtd" (unidades do pedido) logo depois de Produto, centralizada, em destaque quando passa de 1, ordenável (`ColOrdem` "qtd"); com vários itens, o título mostra a quantidade de cada SKU. O nome do produto ficou sem o "1×".
 - Subtotal do dia e total do período mostram as unidades vendidas na coluna Qtd. Tabela com 16 colunas e `min-w-[1730px]`.
+
+## v2.161.0 — Shopee: comissão e taxa de serviço líquidas (rebates) + Qtd antes de Produto
+- Shopee BR (anúncio da Open Platform, recap de 21/07/2026): `get_escrow_detail` traz `net_commission_fee` e `net_service_fee` (valor cobrado de fato depois dos rebates, bloco `seller_product_rebate` com `commission_fee_offset` / `service_fee_offset`). A importação (`src/app/api/shopee/sync/route.ts`, `liquida()`) passa a usar a líquida quando vem e a bruta senão; a sincronização regrava `fees_total` das vendas já importadas que entram na janela.
+- Extrato no painel (`extratoShopee`): comissão e taxa de serviço líquidas, com "bruta − rebate da Shopee" no detalhe; desconto no Pix (`discount_pix` / `pix_discount`), `ads_voucher_discount` (Smart Voucher) e `remaining_voucher` aparecem fora da soma, só para conferência. As listas `net_*_info_list` ainda não são mostradas (formato não conferido).
+- Pedidos: coluna Qtd antes de Produto; subtotal e total com o rótulo só na coluna Pedido.
+- Não testado com pedidos reais.
