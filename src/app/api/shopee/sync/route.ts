@@ -37,6 +37,8 @@ type Renda = {
   service_fee?: number; // bruta
   net_commission_fee?: number | null; // líquida: o que a Shopee cobrou de fato depois dos rebates (Shopee BR, 2026)
   net_service_fee?: number | null;
+  seller_coin_cash_back?: number; // cashback em moedas que o vendedor criou e paga
+  escrow_amount?: number; // renda do pedido (o que a Shopee libera)
   seller_transaction_fee?: number;
   credit_card_transaction_fee?: number;
   voucher_from_seller?: number;
@@ -219,8 +221,16 @@ export async function POST(req: Request) {
       const r = renda.get(p.order_sn);
       // Taxas do pedido: do extrato quando existe; senão, pela tabela de taxas por faixa de preço (por item)
       const amsExtrato = r ? n(r.ams_commission_fee) || n(r.order_ams_commission_fee) : 0;
-      const taxasExtrato = r ? liquida(r.net_commission_fee, r.commission_fee) + liquida(r.net_service_fee, r.service_fee) + n(r.seller_transaction_fee) + n(r.credit_card_transaction_fee) + n(r.voucher_from_seller) + amsExtrato : null;
       const freteLiquido = r ? Math.max(0, n(r.actual_shipping_fee) - n(r.shopee_shipping_rebate) - n(r.buyer_paid_shipping_fee)) : 0;
+      // Na Shopee BR a Taxa de Serviço líquida já inclui a taxa de transação (Minha Renda); a API também manda a transação à parte.
+      // Para não contar duas vezes, confere com a renda do pedido (escrow_amount): se a conta só fecha sem a transação, ela já está dentro.
+      const transacao = r ? n(r.seller_transaction_fee) + n(r.credit_card_transaction_fee) : 0;
+      const semTransacao = r ? liquida(r.net_commission_fee, r.commission_fee) + liquida(r.net_service_fee, r.service_fee) + n(r.voucher_from_seller) + n(r.seller_coin_cash_back) + amsExtrato : 0;
+      let taxasExtrato: number | null = r ? semTransacao + transacao : null;
+      if (r && transacao > 0 && r.net_service_fee !== undefined && r.net_service_fee !== null && r.escrow_amount !== undefined && r.escrow_amount !== null) {
+        const fecha = (t: number) => Math.abs(totalPedido - t - freteLiquido - n(r.escrow_amount)) <= 0.05;
+        if (fecha(semTransacao) && !fecha(semTransacao + transacao)) taxasExtrato = semTransacao;
+      }
       const freteComprador = r ? n(r.buyer_paid_shipping_fee) : 0;
       return itensP.map((it, idx) => {
         const q = n(it.model_quantity_purchased) || 1;

@@ -79,17 +79,10 @@ export async function extratoML(storeId: string, conta: string, pedidos: string[
   return { ok: true, extrato, gravado: 0 };
 }
 
-// ---------- Shopee: extrato do pedido (escrow) ----------
+// ---------- Shopee: extrato do pedido (escrow), com os nomes da página Minha Renda ----------
 
-// Campos que entram na conta das taxas (os mesmos que a importação dos pedidos usa). Comissão e taxa de serviço vêm à parte:
-// a Shopee manda a bruta e a líquida (net_..., depois dos rebates); vale a líquida quando existe.
-const CAMPOS_SHOPEE: [string, string, TipoLinhaExtrato][] = [
-  ["seller_transaction_fee", "Taxa de transação", "servico"],
-  ["credit_card_transaction_fee", "Taxa de cartão de crédito", "servico"],
-  ["voucher_from_seller", "Cupom de desconto pago por você", "outro"],
-];
+// Outros valores com cara de tarifa que a Shopee mandou: aparecem para conferência, fora da soma
 const EXTRAS_SHOPEE: Record<string, string> = {
-  seller_coin_cash_back: "Cashback em moedas pago por você",
   campaign_fee: "Taxa de campanha",
   escrow_tax: "Imposto retido",
   final_product_vat_tax: "Imposto sobre o produto",
@@ -112,7 +105,7 @@ function somaRebate(bloco: unknown, campo: string): number {
   return Math.abs(num((bloco as Record<string, unknown>)[campo]));
 }
 
-export async function extratoShopee(storeId: string, shopId: string, orderSn: string): Promise<RespostaExtrato> {
+export async function extratoShopee(storeId: string, shopId: string, orderSn: string, vendaTotal: number): Promise<RespostaExtrato> {
   const token = await tokenShopee(storeId, shopId);
   if (!token) return falha("sem_conexao", "A loja da Shopee desta venda não está conectada. Reconecte em Integrações para ver o extrato.");
   let r: Record<string, unknown> | undefined;
@@ -126,55 +119,87 @@ export async function extratoShopee(storeId: string, shopId: string, orderSn: st
     return falha("erro", "A Shopee não devolveu o extrato agora. Tente de novo em instantes.");
   }
   if (!r) return falha("sem_extrato", "A Shopee ainda não liberou o extrato deste pedido. Ele costuma aparecer depois que o pedido é enviado.");
+  const o = r;
+  const v = (campo: string) => Math.abs(num(o[campo]));
+
+  // Comissão e taxa de serviço: a líquida (o que foi cobrado), com a bruta e o ajuste por ação comercial no detalhe
+  const comBruta = v("commission_fee");
+  const comLiq = temValor(o.net_commission_fee) ? v("net_commission_fee") : comBruta;
+  const comAjuste = temValor(o.net_commission_fee) ? somaRebate(o.seller_product_rebate, "commission_fee_offset") || Math.max(0, comBruta - comLiq) : 0;
+  const servBruta = v("service_fee");
+  const servLiq = temValor(o.net_service_fee) ? v("net_service_fee") : servBruta;
+  const servAjuste = temValor(o.net_service_fee) ? somaRebate(o.seller_product_rebate, "service_fee_offset") || Math.max(0, servBruta - servLiq) : 0;
+  const transacao = v("seller_transaction_fee");
+  const cartao = v("credit_card_transaction_fee");
+  const cupom = v("voucher_from_seller");
+  const moedas = v("seller_coin_cash_back");
+  const ams = v("ams_commission_fee") || v("order_ams_commission_fee");
+  const frete = Math.max(0, num(o.actual_shipping_fee) - num(o.shopee_shipping_rebate) - num(o.buyer_paid_shipping_fee));
+  const recebe = temValor(o.escrow_amount) ? num(o.escrow_amount) : null;
+
+  // A taxa de serviço líquida já inclui a transação quando a conta só fecha com a renda do pedido sem somá-la de novo
+  const semTransacao = comLiq + servLiq + cupom + moedas + ams;
+  const fecha = (t: number) => recebe !== null && vendaTotal > 0 && Math.abs(vendaTotal - t - frete - recebe) <= 0.05;
+  const transacaoDentro = transacao + cartao > 0 && temValor(o.net_service_fee) && fecha(semTransacao) && !fecha(semTransacao + transacao + cartao);
+
   const linhas: LinhaExtrato[] = [];
-  // Comissão e taxa de serviço: líquidas (o que foi cobrado), com a bruta e o rebate no detalhe
-  const rebates = r.seller_product_rebate;
-  const liquidaComRebate = (net: string, bruta: string, offset: string, rotulo: string, tipo: TipoLinhaExtrato) => {
-    const b = Math.abs(num(r && r[bruta]));
-    const temNet = temValor(r && r[net]);
-    const v = temNet ? Math.abs(num(r && r[net])) : b;
-    const rebate = temNet ? somaRebate(rebates, offset) || Math.max(0, b - v) : 0;
-    if (v > 0.004 || b > 0.004)
-      linhas.push({ rotulo, valor: r2(v), tipo, ...(rebate > 0.004 ? { detalhe: `bruta ${brl(b)} − rebate da Shopee ${brl(rebate)} = valor líquido cobrado` } : {}) });
-  };
-  liquidaComRebate("net_commission_fee", "commission_fee", "commission_fee_offset", "Comissão da Shopee", "comissao");
-  liquidaComRebate("net_service_fee", "service_fee", "service_fee_offset", "Taxa de serviço", "servico");
-  CAMPOS_SHOPEE.forEach(([campo, rotulo, tipo]) => {
-    const v = Math.abs(num(r && r[campo]));
-    if (v > 0.004) linhas.push({ rotulo, valor: r2(v), tipo });
-  });
-  const ams = Math.abs(num(r.ams_commission_fee)) || Math.abs(num(r.order_ams_commission_fee));
-  if (ams > 0.004) linhas.push({ rotulo: "Comissão do afiliado (Shopee Afiliados)", valor: r2(ams), tipo: "afiliado" });
-  // Outros valores com cara de tarifa que a Shopee mandou: aparecem para conferência, fora da soma
-  const conhecidos = CAMPOS_SHOPEE.map((c) => c[0]).concat([
+  if (comLiq > 0.004 || comBruta > 0.004)
+    linhas.push({
+      rotulo: "Taxa de comissão líquida",
+      valor: r2(comLiq),
+      tipo: "comissao",
+      ...(comAjuste > 0.004 ? { detalhe: `bruta ${brl(comBruta)} − ajuste por participação em ação comercial ${brl(comAjuste)}` } : {}),
+    });
+  if (servLiq > 0.004 || servBruta > 0.004) {
+    const det = [
+      transacaoDentro ? `inclui taxa de transação ${brl(transacao + cartao)}` : "",
+      servAjuste > 0.004 ? `bruta ${brl(servBruta)} − ajuste por participação em ação comercial ${brl(servAjuste)}` : "",
+    ].filter(Boolean);
+    linhas.push({ rotulo: "Taxa de serviço líquida", valor: r2(servLiq), tipo: "servico", ...(det.length ? { detalhe: det.join(" · ") } : {}) });
+  }
+  if (!transacaoDentro) {
+    if (transacao > 0.004) linhas.push({ rotulo: "Taxa de transação", valor: r2(transacao), tipo: "servico", detalhe: "varia com o meio de pagamento (Pix, cartão à vista ou parcelado)" });
+    if (cartao > 0.004) linhas.push({ rotulo: "Taxa de cartão de crédito", valor: r2(cartao), tipo: "servico" });
+  }
+  if (cupom > 0.004) linhas.push({ rotulo: "Cupom de desconto pago por você", valor: r2(cupom), tipo: "outro" });
+  if (moedas > 0.004) linhas.push({ rotulo: "Cashback de moedas pago por você", valor: r2(moedas), tipo: "outro" });
+  if (ams > 0.004) linhas.push({ rotulo: "Comissão de afiliados do vendedor", valor: r2(ams), tipo: "afiliado" });
+
+  const conhecidos = [
     "commission_fee",
     "service_fee",
     "net_commission_fee",
     "net_service_fee",
+    "seller_transaction_fee",
+    "credit_card_transaction_fee",
+    "voucher_from_seller",
+    "seller_coin_cash_back",
     "ams_commission_fee",
     "order_ams_commission_fee",
-    ...INFO_SHOPEE.map((c) => c[0]),
-  ]);
+  ].concat(INFO_SHOPEE.map((c) => c[0]));
   const extras: LinhaExtrato[] = [];
   INFO_SHOPEE.forEach(([campo, rotulo, detalhe]) => {
-    const v = num(r && r[campo]);
-    if (Math.abs(v) > 0.004) extras.push({ rotulo, valor: r2(Math.abs(v)), tipo: "outro", ...(detalhe ? { detalhe } : {}) });
+    const x = num(o[campo]);
+    if (Math.abs(x) > 0.004) extras.push({ rotulo, valor: r2(Math.abs(x)), tipo: "outro", ...(detalhe ? { detalhe } : {}) });
   });
-  Object.keys(r).forEach((k) => {
+  Object.keys(o).forEach((k) => {
     if (conhecidos.indexOf(k) >= 0) return;
     if (!/(fee|commission|cash_back|tax)/i.test(k) || /(shipping|rebate|3pl|_pri$|^buyer_|^original_|^estimated|rate|percent)/i.test(k)) return;
-    const v = num(r && r[k]);
-    if (Math.abs(v) > 0.004) extras.push({ rotulo: EXTRAS_SHOPEE[k] ?? "Outro valor da Shopee", valor: r2(Math.abs(v)), tipo: "outro", ...(EXTRAS_SHOPEE[k] ? {} : { detalhe: `nome no extrato: ${k}` }) });
+    const x = num(o[k]);
+    if (Math.abs(x) > 0.004) extras.push({ rotulo: EXTRAS_SHOPEE[k] ?? "Outro valor da Shopee", valor: r2(Math.abs(x)), tipo: "outro", ...(EXTRAS_SHOPEE[k] ? {} : { detalhe: `nome no extrato: ${k}` }) });
   });
-  const frete = Math.max(0, num(r.actual_shipping_fee) - num(r.shopee_shipping_rebate) - num(r.buyer_paid_shipping_fee));
+
+  const total = soma(linhas);
   const extrato: Extrato = {
     mp: "shopee",
     situacao: "real",
-    fonte: "Extrato do pedido na Shopee (o mesmo do Seller Center). Até o pedido ser concluído, a Shopee ainda pode ajustar estes valores.",
+    fonte:
+      "Extrato do pedido na Shopee, com os mesmos nomes da página Minha Renda. Desde 16/12/2025 a Shopee mostra a comissão e a taxa de serviço líquidas (depois do ajuste por ação comercial). Até o pedido ser concluído, ela ainda pode ajustar estes valores.",
     linhas,
-    total: soma(linhas),
+    total,
     extras,
-    resumo: { frete: r2(frete), ...(r.escrow_amount !== undefined && r.escrow_amount !== null ? { repasse: r2(num(r.escrow_amount)) } : {}) },
+    resumo: { frete: r2(frete), ...(recebe !== null ? { repasse: r2(recebe) } : {}) },
+    ...(recebe !== null && vendaTotal > 0 ? { conferencia: { rotulo: "Renda do pedido", recebe: r2(recebe), diferenca: r2(recebe - (vendaTotal - total - frete)) } } : {}),
     pedidos: [orderSn],
   };
   return { ok: true, extrato, gravado: 0 };

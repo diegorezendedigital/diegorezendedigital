@@ -221,3 +221,10 @@ Regra do Diego: peça da bermuda = R$ 20; kit = quantidade × R$ 20 (2 → R$ 40
 
 ## v2.162.0 — Painel do pedido: comissão pela regra padrão
 - Na conta "Para onde foi a venda", a linha "− Comissão do marketplace" virou botão com seta (aria-expanded). Aberta, mostra a comissão pela regra padrão do marketplace (tabela pública de `taxas-publicas`, item por item: percentual da faixa + programa de frete grátis da TikTok + taxa fixa por unidade), o total padrão e a diferença para o que foi cobrado (a menos: rebate/campanha ou categoria com percentual menor no ML; a mais: outras taxas ou anúncio Premium no ML), com a nota da tabela.
+
+## v2.163.0 — Shopee no padrão da página "Minha Renda"
+- Base: artigo "Tudo sobre Minha Renda" (Centro de Educação do Vendedor Shopee BR, 24/03/2026). Desde 16/12/2025 a comissão e a taxa de serviço aparecem líquidas; a Taxa de Serviço líquida inclui a taxa de transação e a taxa por item; "Cashback de moeda absorvida do vendedor" é custo do vendedor; "Renda do pedido" é o valor a receber.
+- Importação (`shopee/sync`): soma também `seller_coin_cash_back`. A taxa de transação (`seller_transaction_fee` + `credit_card_transaction_fee`) só deixa de ser somada à parte quando a taxa de serviço líquida existe e a conta venda − taxas − frete só fecha com `escrow_amount` sem ela (tolerância R$ 0,05); senão continua somada como antes.
+- Extrato no painel (`extratoShopee(…, vendaTotal)`): linhas com os nomes da Minha Renda (Taxa de comissão líquida, com bruta − ajuste por participação em ação comercial; Taxa de serviço líquida, com "inclui taxa de transação" quando for o caso; Taxa de transação à parte só quando não está incluída; Cupom de desconto pago por você; Cashback de moedas pago por você; Comissão de afiliados do vendedor), "Renda do pedido" no resumo e conferência venda − taxas − frete × renda do pedido (`Extrato.conferencia`), em verde quando fecha e em amarelo com a diferença quando não fecha.
+- A rota manda a soma de `sale_price` do pedido para a conferência.
+- Não testado com pedidos reais.

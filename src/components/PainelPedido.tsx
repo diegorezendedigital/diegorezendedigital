@@ -584,11 +584,18 @@ export default function PainelPedido<I extends ItemPainel>({ pedido: l, loja, on
                 )}
                 {ex.resumo.repasse != null && (
                   <div>
-                    <p className="text-slate-500">{ex.situacao === "real" ? "Você recebe (extrato)" : "Você deve receber"}</p>
+                    <p className="text-slate-500">{l.mp === "shopee" ? "Renda do pedido" : ex.situacao === "real" ? "Você recebe (extrato)" : "Você deve receber"}</p>
                     <p className="mt-0.5 text-sm font-semibold text-slate-900">{brl(ex.resumo.repasse)}</p>
                   </div>
                 )}
               </div>
+            )}
+            {ex && ex.conferencia && (
+              <p className={`mt-2 rounded-lg px-3 py-2 text-xs leading-snug ${Math.abs(ex.conferencia.diferenca) <= 0.05 ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-900"}`}>
+                {Math.abs(ex.conferencia.diferenca) <= 0.05
+                  ? `Confere: venda − taxas − frete = ${brl(ex.conferencia.recebe)}, igual à ${ex.conferencia.rotulo} ${DO_MP[l.mp] ?? ""}.`
+                  : `A conta (venda − taxas − frete) fica ${brl(Math.abs(ex.conferencia.diferenca))} ${ex.conferencia.diferenca > 0 ? "abaixo" : "acima"} da ${ex.conferencia.rotulo} ${DO_MP[l.mp] ?? ""} (${brl(ex.conferencia.recebe)}). Pode ser reembolso, frete de devolução ou outro ajuste do pedido.`}
+              </p>
             )}
             {ex && ex.extras.length > 0 && (
               <div className="mt-2 rounded-xl border border-slate-200 p-3">

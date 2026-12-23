@@ -13,6 +13,8 @@ export type Extrato = {
   total: number;
   extras: LinhaExtrato[]; // outros valores do extrato que não entram na soma (mostrados para conferência)
   resumo: { frete?: number; repasse?: number };
+  // Conta de conferência: venda − taxas − frete comparada com o que o marketplace diz que você recebe
+  conferencia?: { rotulo: string; recebe: number; diferenca: number };
   pedidos: string[];
 };
 
