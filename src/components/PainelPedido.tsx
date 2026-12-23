@@ -1,0 +1,305 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import MarcaMP from "@/components/MarcaMP";
+import EtiquetaAfiliado from "@/components/EtiquetaAfiliado";
+import { situacaoAfiliado } from "@/lib/criador";
+import { brl, pct } from "@/lib/types";
+
+// Painel lateral da tela de Pedidos: tudo de um pedido (itens, conta da venda até o que sobrou, origem e frete do comprador)
+// e a edição do custo de cada item. Abre ao clicar no pedido na tabela; fecha no X, no fundo escuro ou com Esc.
+
+const NOME_MP: Record<string, string> = { mercado_livre: "Mercado Livre", shopee: "Shopee", tiktok_shop: "TikTok Shop" };
+
+export type ItemPainel = { id: string; produto: string; sku: string; qtd: number; preco: number; custo: number; sobra: number; margem: number; manual: boolean };
+
+export type PedidoDoPainel<I extends ItemPainel> = {
+  mp: string;
+  pedido: string;
+  pedidosML: string[];
+  data: string;
+  uf: string;
+  itens: I[];
+  preco: number;
+  comissao: number; // total cobrado, já com a parte do afiliado
+  comissaoPadrao: number;
+  taxaFixa: number;
+  afiliado: number;
+  origem: string;
+  criador: string;
+  frete: number;
+  freteComprador: number;
+  impostos: number;
+  custo: number;
+  sobra: number;
+  margem: number;
+  roi: number | null;
+};
+
+type Props<I extends ItemPainel> = {
+  pedido: PedidoDoPainel<I>;
+  loja: string;
+  onFechar: () => void;
+  retorno?: { ok: boolean; texto: string } | null; // resposta do último "Salvar custo"
+  edicao: { id: string | null; valor: string; senha: string; salvando: boolean };
+  onEditar: (i: I) => void;
+  onCancelar: () => void;
+  onValor: (v: string) => void;
+  onSenha: (v: string) => void;
+  onSalvar: (i: I) => void;
+};
+
+type LinhaConta = { rotulo: string; valor: string; pct: string; nota?: string; tipo: "base" | "menos" | "total" | "final" };
+
+const pctDe = (parte: number, base: number) => (base > 0 ? `${((parte / base) * 100).toFixed(1).replace(".", ",")}%` : "—");
+const numero = (txt: string) => Number(txt.replace(/\./g, "").replace(",", "."));
+
+export default function PainelPedido<I extends ItemPainel>({ pedido: l, loja, onFechar, retorno, edicao, onEditar, onCancelar, onValor, onSenha, onSalvar }: Props<I>) {
+  const fechar = useRef<HTMLButtonElement>(null);
+  const aoFechar = useRef(onFechar);
+  aoFechar.current = onFechar;
+  const [copiado, setCopiado] = useState(false);
+
+  // Só ao abrir: foco no X e Esc fecha (a função muda a cada render da página; o ref evita roubar o foco de quem digita)
+  useEffect(() => {
+    fechar.current?.focus();
+    const tecla = (e: KeyboardEvent) => {
+      if (e.key === "Escape") aoFechar.current();
+    };
+    document.addEventListener("keydown", tecla);
+    return () => document.removeEventListener("keydown", tecla);
+  }, []);
+
+  const nomeMp = NOME_MP[l.mp] ?? "Marketplace";
+  const plataforma = Math.max(0, l.comissao - l.afiliado);
+  const repasse = l.preco - l.comissao - l.frete;
+  const demais = Math.max(0, plataforma - l.comissaoPadrao - l.taxaFixa);
+  const qtd = l.itens.reduce((t, i) => t + i.qtd, 0);
+  const sit = situacaoAfiliado(l);
+  const semCusto = l.itens.some((i) => !(i.custo > 0));
+  const quando = new Date(l.data).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }).replace(",", " às");
+
+  const conta: LinhaConta[] = [
+    { rotulo: "Venda", valor: brl(l.preco), pct: "100%", nota: l.itens.length > 1 ? `Soma dos ${l.itens.length} itens do pacote, sem o frete do comprador` : undefined, tipo: "base" },
+    {
+      rotulo: "− Comissão do marketplace",
+      valor: brl(plataforma),
+      pct: pctDe(plataforma, l.preco),
+      nota: l.taxaFixa > 0 ? `comissão ${brl(l.comissaoPadrao)} · taxa fixa ${brl(l.taxaFixa)} · demais taxas ${brl(demais)}` : undefined,
+      tipo: "menos",
+    },
+    {
+      rotulo: "− Comissão do afiliado",
+      valor: brl(l.afiliado),
+      pct: pctDe(l.afiliado, l.preco),
+      nota: l.afiliado > 0 || sit.origem ? [sit.origem && `Venda por ${sit.origem}`, sit.criadorCompleto && `criador ${sit.criadorCompleto}`].filter(Boolean).join(" · ") || undefined : undefined,
+      tipo: "menos",
+    },
+    { rotulo: "− Frete pago por você", valor: brl(l.frete), pct: pctDe(l.frete, l.preco), tipo: "menos" },
+    { rotulo: "= Repasse do marketplace", valor: brl(repasse), pct: pctDe(repasse, l.preco), nota: "O que o marketplace libera para você", tipo: "total" },
+    { rotulo: "− Impostos", valor: brl(l.impostos), pct: pctDe(l.impostos, l.preco), nota: "Pelo regime do CNPJ ligado ao anúncio", tipo: "menos" },
+    {
+      rotulo: "− Custo dos produtos",
+      valor: l.custo > 0 ? brl(l.custo) : "sem custo",
+      pct: l.custo > 0 ? pctDe(l.custo, l.preco) : "—",
+      nota: semCusto
+        ? "Falta o custo de algum item: o lucro aparece maior que o real"
+        : l.itens.length === 1 && l.itens[0].qtd > 1
+        ? `${l.itens[0].qtd} × ${brl(l.custo / l.itens[0].qtd)}`
+        : undefined,
+      tipo: "menos",
+    },
+    { rotulo: "= Sobrou", valor: brl(l.sobra), pct: pctDe(l.sobra, l.preco), tipo: "final" },
+  ];
+
+  async function copiar() {
+    try {
+      await navigator.clipboard.writeText(l.pedido);
+      setCopiado(true);
+      setTimeout(() => setCopiado(false), 2000);
+    } catch {
+      /* sem permissão para copiar */
+    }
+  }
+
+  const corSobra = l.sobra < 0 ? "text-red-700" : "text-emerald-700";
+  const linkMl = l.mp === "mercado_livre" ? `https://www.mercadolivre.com.br/vendas/${l.pedidosML[0] || l.pedido}/detalhe` : "";
+
+  return (
+    <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-labelledby="painel-pedido-titulo">
+      <div className="absolute inset-0 bg-slate-900/30" onClick={onFechar} aria-hidden="true" />
+      <aside className="absolute right-0 top-0 flex h-full w-full max-w-[480px] flex-col bg-white shadow-2xl">
+        <div className="space-y-3 border-b border-slate-100 px-6 pb-4 pt-5">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <MarcaMP mp={l.mp} tamanho={28} />
+              <p className="truncate text-sm text-slate-600">
+                {nomeMp}
+                {loja ? ` · loja ${loja}` : ""}
+              </p>
+            </div>
+            <button ref={fechar} type="button" onClick={onFechar} aria-label="Fechar pedido" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-50">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                <path d="M6 6l12 12M18 6 6 18" />
+              </svg>
+            </button>
+          </div>
+          <div>
+            <div className="flex flex-wrap items-center gap-2">
+              <h2 id="painel-pedido-titulo" className="break-all font-mono text-lg font-medium text-slate-900">
+                {l.pedido}
+              </h2>
+              <button type="button" onClick={copiar} className="rounded-lg px-2 py-1 text-xs font-medium text-slate-600 underline underline-offset-4 hover:text-slate-900">
+                {copiado ? "Copiado" : "Copiar"}
+              </button>
+            </div>
+            <p className="mt-1 text-[13px] text-slate-500">
+              {quando}
+              {l.uf ? ` · entrega para ${l.uf}` : ""}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5 text-xs">
+            {(sit.origem || sit.criador) && <EtiquetaAfiliado venda={l} className="text-[12px]" />}
+            {l.pedidosML.length > 1 && (
+              <span className="rounded-md bg-slate-100 px-2 py-1 text-slate-600" title={l.pedidosML.join(", ")}>
+                Pacote com {l.pedidosML.length} pedidos: {l.pedidosML.map((x) => `…${x.slice(-6)}`).join(", ")}
+              </span>
+            )}
+            <span className="rounded-md bg-slate-100 px-2 py-1 text-slate-600">
+              {qtd} {qtd === 1 ? "unidade" : "unidades"}
+              {l.itens.length > 1 ? ` · ${l.itens.length} produtos` : ""}
+            </span>
+          </div>
+        </div>
+
+        <div className="flex-1 space-y-6 overflow-y-auto px-6 py-5">
+          <section className="space-y-2.5">
+            <h3 className="text-[13px] font-semibold text-slate-600">Itens</h3>
+            {retorno && (
+              <p role={retorno.ok ? "status" : "alert"} className={`rounded-lg border px-3 py-2 text-sm ${retorno.ok ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-red-200 bg-red-50 text-red-700"}`}>
+                {retorno.texto}
+              </p>
+            )}
+            {l.itens.map((i) => {
+              const editando = edicao.id === i.id;
+              const unit = numero(edicao.valor);
+              return (
+                <div key={i.id} className="rounded-xl border border-slate-200 p-3">
+                  <div className="flex justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-sm leading-snug text-slate-800">
+                        <b className={i.qtd > 1 ? "text-amber-700" : "text-slate-500"}>{i.qtd}×</b> {i.produto}
+                      </p>
+                      <p className="mt-1 font-mono text-[11.5px] text-slate-500">{i.sku || "sem SKU"}</p>
+                    </div>
+                    <div className="shrink-0 text-right tabular-nums">
+                      <p className="text-sm font-semibold text-slate-900">{brl(i.preco)}</p>
+                      <p className={`mt-1 text-xs ${i.custo > 0 ? "text-slate-500" : "text-amber-700"}`}>
+                        {i.custo > 0 ? `custo ${i.qtd > 1 ? `${i.qtd} × ${brl(i.custo / i.qtd)}` : brl(i.custo)}${i.manual ? " · manual" : ""}` : "sem custo"}
+                      </p>
+                      {l.itens.length > 1 && i.custo > 0 && (
+                        <p className={`mt-0.5 text-xs ${i.sobra < 0 ? "text-red-700" : "text-slate-500"}`}>
+                          sobrou {brl(i.sobra)} · {pct(i.margem)}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                  {editando ? (
+                    <div
+                      className="mt-3 space-y-2 border-t border-slate-100 pt-3"
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && !edicao.salvando) onSalvar(i);
+                        if (e.key === "Escape") {
+                          e.stopPropagation();
+                          onCancelar();
+                        }
+                      }}
+                    >
+                      <label className="block text-xs font-medium text-slate-600">
+                        Custo de 1 peça
+                        <input autoFocus className="input mt-1 text-right" inputMode="decimal" placeholder="0,00" value={edicao.valor} onChange={(e) => onValor(e.target.value)} />
+                      </label>
+                      {i.qtd > 1 && (
+                        <p className="text-right text-xs text-slate-500">
+                          {unit > 0 ? (
+                            <>
+                              {i.qtd} × {brl(unit)} = <b className="text-slate-800">{brl(unit * i.qtd)}</b>
+                            </>
+                          ) : (
+                            <>será multiplicado por {i.qtd}</>
+                          )}
+                        </p>
+                      )}
+                      <label className="block text-xs font-medium text-slate-600">
+                        Senha master
+                        <input type="password" className="input mt-1" autoComplete="off" value={edicao.senha} onChange={(e) => onSenha(e.target.value)} />
+                      </label>
+                      <div className="flex gap-2">
+                        <button type="button" className="btn flex-1" onClick={() => onSalvar(i)} disabled={edicao.salvando}>
+                          {edicao.salvando ? "Salvando…" : "Salvar custo"}
+                        </button>
+                        <button type="button" className="btn-ghost" onClick={onCancelar}>
+                          Cancelar
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="mt-2 text-right">
+                      <button type="button" onClick={() => onEditar(i)} className={`text-xs font-medium underline underline-offset-4 ${i.custo > 0 ? "text-slate-600 hover:text-slate-900" : "text-amber-700"}`}>
+                        {i.custo > 0 ? "Editar custo" : "Informar custo"}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </section>
+
+          <section>
+            <h3 className="mb-1.5 text-[13px] font-semibold text-slate-600">Para onde foi a venda</h3>
+            {conta.map((c, k) => (
+              <div key={c.rotulo} className={`py-2.5 ${k === 0 ? "" : c.tipo === "total" || c.tipo === "final" ? "border-t border-slate-300" : "border-t border-slate-100"}`}>
+                <div className="flex items-baseline justify-between gap-3 tabular-nums">
+                  <span className={c.tipo === "final" ? `text-lg font-bold ${corSobra}` : c.tipo === "menos" ? "text-sm text-slate-700" : "text-sm font-semibold text-slate-900"}>{c.rotulo}</span>
+                  <span className="flex items-baseline gap-3 whitespace-nowrap">
+                    <span className="text-xs text-slate-500">{c.pct}</span>
+                    <span className={`min-w-[96px] text-right ${c.tipo === "final" ? `text-lg font-bold ${corSobra}` : c.tipo === "menos" ? "text-sm text-slate-800" : "text-sm font-semibold text-slate-900"}`}>{c.valor}</span>
+                  </span>
+                </div>
+                {c.nota && <p className="mt-0.5 text-xs text-slate-500">{c.nota}</p>}
+              </div>
+            ))}
+          </section>
+
+          <section className="grid grid-cols-2 gap-2.5">
+            <div className="rounded-xl bg-slate-50 p-3">
+              <p className="text-xs text-slate-500">Margem de contribuição</p>
+              <p className={`mt-1 text-lg font-semibold tabular-nums ${l.sobra < 0 ? "text-red-700" : "text-slate-900"}`}>{pct(l.margem)}</p>
+            </div>
+            <div className="rounded-xl bg-slate-50 p-3">
+              <p className="text-xs text-slate-500">ROI sobre o custo</p>
+              <p className={`mt-1 text-lg font-semibold tabular-nums ${l.roi != null && l.roi < 0 ? "text-red-700" : "text-slate-900"}`}>{l.roi == null ? "—" : pct(l.roi)}</p>
+              {l.roi == null && <p className="text-xs text-amber-700">falta o custo</p>}
+            </div>
+          </section>
+          <p className="text-xs leading-relaxed text-slate-500">Frete pago pelo comprador: {brl(l.freteComprador)}. Só informativo, não entra no lucro.</p>
+        </div>
+
+        <div className="flex gap-2 border-t border-slate-100 px-6 py-3.5">
+          <button type="button" onClick={copiar} className="btn-ghost flex-1">
+            {copiado ? "Número copiado" : "Copiar nº do pedido"}
+          </button>
+          {linkMl ? (
+            <a href={linkMl} target="_blank" rel="noopener noreferrer" className="btn flex-1 text-center">
+              Abrir no Mercado Livre
+            </a>
+          ) : (
+            <button type="button" onClick={onFechar} className="btn flex-1">
+              Fechar
+            </button>
+          )}
+        </div>
+      </aside>
+    </div>
+  );
+}

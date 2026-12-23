@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { apiFetch, supabase } from "@/lib/supabase/client";
 import { sincronizarVendas } from "@/lib/sincronizar";
@@ -10,7 +10,8 @@ import { filtrarPorCusto, passaBusca, totaisPorMarketplace } from "@/lib/pedidos
 import { CANAIS, faixaDoPreco } from "@/lib/taxas-publicas";
 import IdentificarCriadores from "@/components/IdentificarCriadores";
 import EtiquetaAfiliado from "@/components/EtiquetaAfiliado";
-import { diasDeAfiliado, lerCriador, origemDoGrupo, pendentesDeCriador, situacaoAfiliado } from "@/lib/criador";
+import { diaBrasilia, diasDeAfiliado, lerCriador, origemDoGrupo, pendentesDeCriador, situacaoAfiliado } from "@/lib/criador";
+import PainelPedido from "@/components/PainelPedido";
 import SeletorPeriodo from "@/components/SeletorPeriodo";
 import { Sale, brl, mensagemErro, pct } from "@/lib/types";
 
@@ -88,6 +89,8 @@ const passaOrigem = (l: { mp: string; origem: string; afiliado: number; criador:
         ? ["sem", "aguardando", "provavel"].includes(situacaoAfiliado(l).criadorTipo)
         : l.origem === f);
 const soma = (l: Linha[], k: Chave) => l.reduce((a, x) => a + x[k], 0);
+// Valor sem "R$" para a tabela caber em uma linha (o título avisa que é em R$)
+const num = (v: number) => v.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 // Datas no horário de Brasília
 const hojeBR = () => new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
@@ -376,6 +379,8 @@ export default function PedidosPage() {
   const [custoManual, setCustoManual] = useState("");
   const [senha, setSenha] = useState("");
   const [salvando, setSalvando] = useState(false);
+  const [aberto, setAberto] = useState<string | null>(null); // pedido aberto no painel lateral
+  const [retornoCusto, setRetornoCusto] = useState<{ ok: boolean; texto: string } | null>(null); // resposta do último "Salvar custo", mostrada no painel
 
   async function reprocessar(lojaIds: string[]) {
     setErro("");
@@ -495,9 +500,11 @@ export default function PedidosPage() {
 
   async function salvarCusto(l: Linha) {
     setErro("");
+    setRetornoCusto(null);
     const unit = Number(custoManual.replace(/\./g, "").replace(",", "."));
     if (!(unit > 0)) {
       setErro("Informe o custo de 1 unidade (maior que zero).");
+      setRetornoCusto({ ok: false, texto: "Informe o custo de 1 unidade (maior que zero)." });
       return;
     }
     // O campo pede o custo de UMA peça; a venda guarda o custo total (peça × quantidade)
@@ -505,21 +512,22 @@ export default function PedidosPage() {
     setSalvando(true);
     try {
       const r = await apiFetch<{ produto?: string; sku?: string | null; editado?: boolean }>("/api/vendas/custo", { method: "POST", body: JSON.stringify({ sale_id: l.id, custo: v, senha }) });
-      setAviso(
-        r.editado
-          ? "Custo da venda alterado. O custo do produto no armazém não foi mexido."
-          : r.produto === "sim"
-          ? `Custo salvo na venda e também no produto ${r.sku ?? ""} do armazém.`
-          : r.produto === "ja_tinha_custo"
-          ? `Custo salvo na venda. O produto ${r.sku ?? ""} já tinha custo no armazém, então ele não foi alterado.`
-          : "Custo salvo na venda. Não achei produto do armazém ligado a ela (ligue em Anúncios Marketplace para atualizar o custo do produto)."
-      );
+      const texto = r.editado
+        ? "Custo da venda alterado. O custo do produto no armazém não foi mexido."
+        : r.produto === "sim"
+        ? `Custo salvo na venda e também no produto ${r.sku ?? ""} do armazém.`
+        : r.produto === "ja_tinha_custo"
+        ? `Custo salvo na venda. O produto ${r.sku ?? ""} já tinha custo no armazém, então ele não foi alterado.`
+        : "Custo salvo na venda. Não achei produto do armazém ligado a ela (ligue em Anúncios Marketplace para atualizar o custo do produto).";
+      setAviso(texto);
+      setRetornoCusto({ ok: true, texto });
       setEditId(null);
       setCustoManual("");
       setSenha("");
       await carregar();
     } catch (e) {
       setErro(mensagemErro(e));
+      setRetornoCusto({ ok: false, texto: mensagemErro(e) });
     } finally {
       setSalvando(false);
     }
@@ -772,6 +780,41 @@ export default function PedidosPage() {
   const totalSobra = soma(visiveis, "sobra");
   const totalTaxa = soma(visiveis, "comissao");
   const totalAfiliado = soma(visiveis, "afiliado");
+  // Na ordem por data (padrão), a lista vem separada por dia com subtotal; ordenada por outra coluna, vem numa lista só
+  type Grupo = (typeof grupos)[number];
+  const blocos = useMemo(() => {
+    const somaDia = (lista: Grupo[]) =>
+      lista.reduce(
+        (t, g) => ({
+          n: t.n + 1,
+          preco: t.preco + g.preco,
+          comissao: t.comissao + g.comissao,
+          afiliado: t.afiliado + g.afiliado,
+          frete: t.frete + g.frete,
+          freteComprador: t.freteComprador + g.freteComprador,
+          impostos: t.impostos + g.impostos,
+          custo: t.custo + g.custo,
+          sobra: t.sobra + g.sobra,
+        }),
+        { n: 0, preco: 0, comissao: 0, afiliado: 0, frete: 0, freteComprador: 0, impostos: 0, custo: 0, sobra: 0 },
+      );
+    if (ordem.col !== "data") return [{ chave: "todos", titulo: "", lista: ordenados, t: somaDia(ordenados) }];
+    const hojeStr = hojeBR();
+    const ontem = somarDias(hojeStr, -1);
+    const mapa = new Map<string, Grupo[]>();
+    ordenados.forEach((g) => {
+      const d = diaBrasilia(g.data);
+      mapa.set(d, [...(mapa.get(d) ?? []), g]);
+    });
+    return Array.from(mapa.entries()).map(([dia, lista]) => {
+      const data = new Date(`${dia}T12:00:00-03:00`);
+      const nome = dia === hojeStr ? "Hoje" : dia === ontem ? "Ontem" : data.toLocaleDateString("pt-BR", { weekday: "long", timeZone: "America/Sao_Paulo" });
+      const titulo = `${nome.charAt(0).toUpperCase()}${nome.slice(1)} · ${data.toLocaleDateString("pt-BR", { day: "numeric", month: "long", year: dia.slice(0, 4) === hojeStr.slice(0, 4) ? undefined : "numeric", timeZone: "America/Sao_Paulo" })}`;
+      return { chave: dia, titulo, lista, t: somaDia(lista) };
+    });
+  }, [ordenados, ordem.col]);
+  const pedidoAberto = useMemo(() => (aberto ? grupos.find((g) => g.pedido === aberto) ?? null : null), [aberto, grupos]);
+
   const [verRanking, setVerRanking] = useState(false);
   const ranking = useMemo(() => {
     const m = new Map<string, { criador: string; pedidos: Set<string>; fat: number; afil: number; lucro: number; live: number; provaveis: number }>();
@@ -1226,288 +1269,285 @@ export default function PedidosPage() {
               </>
             )}
           </div>
+          <p className="hidden text-xs text-slate-500 md:block">Valores em R$. Clique em um pedido para ver tudo dele e editar o custo.</p>
           <div className="card hidden max-h-[72vh] overflow-auto p-0 md:block [scrollbar-width:auto]">
             {!linhas ? (
               <p className="p-5 text-sm text-slate-500">Carregando…</p>
             ) : visiveis.length === 0 ? (
               <p className="p-5 text-sm text-slate-500">Nenhum pedido neste período. Escolha outras datas ou reprocesse os pedidos.</p>
             ) : (
-              <table className="w-full min-w-[1400px] text-[15px]">
+              <table className="w-full min-w-[1480px] table-fixed whitespace-nowrap text-[13px]">
+                <colgroup>
+                  <col style={{ width: "14%" }} />
+                  <col style={{ width: "14%" }} />
+                  <col style={{ width: "6.5%" }} />
+                  <col style={{ width: "3%" }} />
+                  <col style={{ width: "6%" }} />
+                  <col style={{ width: "6%" }} />
+                  <col style={{ width: "6%" }} />
+                  <col style={{ width: "6.5%" }} />
+                  <col style={{ width: "5%" }} />
+                  <col style={{ width: "5.5%" }} />
+                  <col style={{ width: "5.5%" }} />
+                  <col style={{ width: "5.5%" }} />
+                  <col style={{ width: "6%" }} />
+                  <col style={{ width: "5.25%" }} />
+                  <col style={{ width: "5.25%" }} />
+                </colgroup>
                 <thead>
-                  <tr className="border-b border-slate-200 text-left text-[13px] font-medium text-slate-500">
-                    {cab("data", "Pedido", "px-5 py-4")}
-                    {cab("produto", "Produto")}
-                    {cab("sku", "SKU")}
-                    {cab("uf", "UF")}
-                    {cab("preco", "Venda", "px-4 py-4", true)}
-                    {cab("repasse", "Repasse", "px-4 py-4", true, "Venda – comissão – frete: o que o marketplace libera para você")}
-                    {cab("comissao", "Comissão", "px-4 py-4", true, "Comissão padrão do marketplace (sem a parte do afiliado)")}
-                    {cab("afiliado", "Afiliado", "px-4 py-4", true, "Comissão paga ao afiliado/criador e de onde veio a venda")}
-                    {cab("frete", "Frete", "px-4 py-4", true)}
-                    {cab("freteComprador", "Frete comprador", "px-4 py-4", true, "Informativo: não entra na conta do lucro")}
-                    {cab("impostos", "Impostos", "px-4 py-4", true)}
-                    {cab("custo", "Custo", "px-4 py-4", true)}
-                    {cab("sobra", "Sobrou", "px-4 py-4", true)}
-                    {cab("margem", "Margem contrib.", "px-4 py-4", true)}
-                    {cab("roi", "ROI", "px-5 py-4", true)}
+                  <tr className="text-left text-[12px] font-medium text-slate-500">
+                    {cab("data", "Pedido", "whitespace-nowrap py-3 pl-4 pr-2")}
+                    {cab("produto", "Produto", "whitespace-nowrap px-2 py-3")}
+                    {cab("sku", "SKU", "whitespace-nowrap px-2 py-3")}
+                    {cab("uf", "UF", "whitespace-nowrap px-1.5 py-3")}
+                    {cab("preco", "Venda", "whitespace-nowrap px-2 py-3", true)}
+                    {cab("repasse", "Repasse", "whitespace-nowrap px-2 py-3", true, "Venda – comissão – frete: o que o marketplace libera para você")}
+                    {cab("comissao", "Comissão", "whitespace-nowrap px-2 py-3", true, "Comissão padrão do marketplace (sem a parte do afiliado)")}
+                    {cab("afiliado", "Afiliado", "whitespace-nowrap px-2 py-3", true, "Comissão paga ao afiliado/criador e de onde veio a venda")}
+                    {cab("frete", "Frete", "whitespace-nowrap px-2 py-3", true, "Frete pago por você")}
+                    {cab("freteComprador", "Frete compr.", "whitespace-nowrap px-2 py-3", true, "Frete pago pelo comprador: informativo, não entra no lucro")}
+                    {cab("impostos", "Impostos", "whitespace-nowrap px-2 py-3", true)}
+                    {cab("custo", "Custo", "whitespace-nowrap px-2 py-3", true)}
+                    {cab("sobra", "Sobrou", "whitespace-nowrap px-2 py-3", true)}
+                    {cab("margem", "Margem", "whitespace-nowrap px-2 py-3", true, "Margem de contribuição: sobrou ÷ venda")}
+                    {cab("roi", "ROI", "whitespace-nowrap py-3 pl-2 pr-4", true, "Retorno sobre o custo do produto: sobrou ÷ custo")}
                   </tr>
                 </thead>
-                <tbody>
-                  {ordenados.map((l) => (
-                    <Fragment key={l.id}>
-                      <tr className="border-b border-slate-100 align-top">
-                        <td className="px-5 py-5">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <MarcaMP mp={l.mp} />
-                            <span className="font-mono text-sm">{l.pedido}</span>
-                            {lojas.length > 1 && nomeLoja(l.contaId) && <span className="rounded bg-brand-light px-1.5 py-0.5 text-[10px] font-semibold text-brand">{nomeLoja(l.contaId)}</span>}
-                            <EtiquetaAfiliado venda={l} parte="origem" />
+                {blocos.map((b) => (
+                  <tbody key={b.chave}>
+                    {b.titulo && (
+                      <tr>
+                        <td colSpan={15} className="border-t border-slate-200 bg-slate-50 px-4 py-2">
+                          <div className="flex flex-wrap items-baseline justify-between gap-2">
+                            <span className="text-[13px] font-semibold text-slate-800">{b.titulo}</span>
+                            <span className="text-xs text-slate-500">
+                              {b.t.n} {b.t.n === 1 ? "pedido" : "pedidos"} · venda {brl(b.t.preco)} · sobrou {brl(b.t.sobra)}
+                            </span>
                           </div>
-                          <div className="mt-0.5 text-xs text-slate-500">
-                            {new Date(l.data).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}
-                            {lojas.length <= 1 && nomeLoja(l.contaId) ? ` · ${nomeLoja(l.contaId)}` : ""}
-                          </div>
-                          {l.pedidosML.length > 1 && <div className="mt-0.5 font-mono text-[10px] text-slate-400">pedidos {l.pedidosML.map((x) => x.slice(-6)).join(" · ")}</div>}
                         </td>
-                        <td className="max-w-[340px] px-4 py-5 leading-snug">
-                          {l.itens.map((i) => (
-                            <div key={i.id} className={`flex items-start gap-2 ${l.itens.length > 1 ? "mb-1.5 last:mb-0" : ""}`}>
-                              <span
-                                className={`shrink-0 font-bold tabular-nums ${i.qtd > 1 ? "text-amber-600" : "text-slate-500"}`}
-                                title={`Quantidade comprada: ${i.qtd} ${i.qtd > 1 ? "unidades" : "unidade"}`}
-                              >
-                                {i.qtd}x
-                              </span>
-                              <span>
-                              {i.produto}
-                              {l.itens.length > 1 && i.sku && <span className="ml-2 font-mono text-[11px] text-slate-500">{i.sku}</span>}
-                              </span>
-                            </div>
-                          ))}
-                        </td>
-                        <td className="px-4 py-5 font-mono text-xs">
-                          {l.itens.length > 1 ? (
-                            <>
-                              <div className="font-semibold text-slate-700">{l.itens.reduce((t, i) => t + i.qtd, 0)} itens</div>
-                              <div className="mt-0.5 text-[11px] text-slate-500">{l.itens.length} {l.itens.length === 1 ? "variação" : "variações"}</div>
-                            </>
-                          ) : (
-                            l.sku || "—"
-                          )}
-                        </td>
-                        <td className="px-4 py-5">{l.uf}</td>
-                        {(() => {
-                          const rep = l.preco - l.comissao - l.frete;
-                          const f = (n: number) => pCel(n, l.preco);
-                          const plat = Math.max(0, l.comissao - l.afiliado);
-                          return (
-                            <>
-                              <td className="px-4 py-5 text-right">
-                                <Tip titulo="Venda" nota={l.itens.length > 1 ? "Soma do preço dos itens do pacote (preço unitário × quantidade). Não inclui o frete que o comprador pagou." : "Preço do produto × quantidade vendida. Não inclui o frete que o comprador pagou."}>
-                                  {brl(l.preco)}
-                                </Tip>
-                              </td>
-                              <td className="px-4 py-5 text-right font-medium">
-                                <Tip titulo={`Repasse · ${NOME_MP[l.mp] ?? "Marketplace"}`} linhas={[["Venda", brl(l.preco)], ["− Comissão" + (l.taxaFixa > 0 ? " + taxa fixa" : ""), brl(l.comissao)], ["− Frete (por sua conta)", brl(l.frete)], ["= Repasse", brl(rep)]]} nota={`Ainda não desconta imposto nem custo do produto. ${l.mp === "shopee" ? "Confere com o extrato do pedido na Shopee." : l.mp === "tiktok_shop" ? "Confere com o extrato financeiro do pedido na TikTok Shop (estimado até o pedido ser liquidado)." : "Confere com o “Total” do Detalhe do recebimento do Mercado Livre."}`}>
-                                  {brl(rep)}
-                                  <Pc v={f(rep)} />
-                                </Tip>
-                              </td>
-                              <td className="px-4 py-5 text-right">
-                                <Tip
-                                  titulo={`Comissão · ${NOME_MP[l.mp] ?? "Marketplace"}`}
-                                  linhas={
-                                    l.taxaFixa > 0
-                                      ? [
-                                          ["Comissão padrão", `${brl(l.comissaoPadrao)} · ${f(l.comissaoPadrao) ?? "—"}`],
-                                          ["Taxa fixa", `${brl(l.taxaFixa)} · ${f(l.taxaFixa) ?? "—"}`],
-                                          ["Demais taxas", `${brl(Math.max(0, plat - l.comissaoPadrao - l.taxaFixa))} · ${f(Math.max(0, plat - l.comissaoPadrao - l.taxaFixa)) ?? "—"}`],
-                                          ["Total cobrado", `${brl(plat)} · ${f(plat) ?? "—"}`],
-                                        ]
-                                      : [[`Cobrado ${l.mp === "shopee" || l.mp === "tiktok_shop" ? "pela" : "pelo"} ${NOME_MP[l.mp] ?? "marketplace"}`, brl(plat)], ["% da venda", f(plat) ?? "—"]]
-                                  }
-                                  nota={l.mp === "shopee" ? "Tarifa da Shopee: comissão padrão (por faixa de preço) + taxa fixa por item + demais taxas do extrato (serviço adicional, transação…)." : l.mp === "tiktok_shop" ? "Tarifa da TikTok Shop: comissão (por faixa de preço, com o programa de frete grátis) + tarifa fixa por item. Vem do extrato financeiro do pedido quando a TikTok informa; senão, da tabela de taxas." : "Tarifa de venda do Mercado Livre (percentual + valor fixo por unidade, quando houver)."}
-                                >
-                                  {brl(plat)}
-                                  <Pc v={f(plat)} />
-                                  {l.taxaFixa > 0 && <div className="text-[11px] text-slate-500">fixa {brl(l.taxaFixa)} · demais {brl(Math.max(0, plat - l.comissaoPadrao - l.taxaFixa))}</div>}
-                                </Tip>
-                              </td>
-                              <td className="px-4 py-5 text-right">
-                                {l.afiliado > 0 || l.criador || l.origem ? (
-                                  <Tip
-                                    titulo="Afiliado"
-                                    linhas={[
-                                      ["Comissão do afiliado", `${brl(l.afiliado)} · ${f(l.afiliado) ?? "—"}`],
-                                      ["Origem", situacaoAfiliado(l).origem || "não informada"],
-                                      ["Criador", situacaoAfiliado(l).criadorCompleto || "não identificado"],
-                                    ]}
-                                    nota={`Parte da comissão total que foi paga ao afiliado/criador. Já está dentro do que o marketplace cobrou (Repasse e Sobrou não mudam).${situacaoAfiliado(l).criadorTipo === "certo" || !situacaoAfiliado(l).dica ? "" : ` ${situacaoAfiliado(l).dica}`}`}
-                                  >
-                                    {l.afiliado > 0 ? brl(l.afiliado) : "—"}
-                                    {l.afiliado > 0 && <Pc v={f(l.afiliado)} />}
-                                    {situacaoAfiliado(l).criador && <div className="mt-0.5 text-[11px]"><EtiquetaAfiliado venda={l} parte="criador" /></div>}
-                                  </Tip>
-                                ) : (
-                                  <span className="text-slate-300">—</span>
-                                )}
-                              </td>
-                              <td className="px-4 py-5 text-right">
-                                <Tip titulo="Frete pago por você" linhas={[["Mercado Envios (sua conta)", brl(l.frete)], ["% da venda", f(l.frete) ?? "—"]]} nota="Em pacote com vários pedidos o frete é cobrado uma vez só.">
-                                  {brl(l.frete)}
-                                  <Pc v={f(l.frete)} />
-                                </Tip>
-                              </td>
-                              <td className="px-4 py-5 text-right text-slate-500">
-                                <Tip titulo="Frete pago pelo comprador" nota="Só informativo: esse valor não entra na conta do lucro.">
-                                  {brl(l.freteComprador)}
-                                </Tip>
-                              </td>
-                              <td className="px-4 py-5 text-right">
-                                <Tip titulo="Impostos" linhas={[["Imposto calculado", brl(l.impostos)], ["% da venda", f(l.impostos) ?? "—"]]} nota="Calculado pelo regime do CNPJ ligado ao anúncio (Simples Nacional ou Lucro Real), configurado em Configurações.">
-                                  {brl(l.impostos)}
-                                  <Pc v={f(l.impostos)} />
-                                </Tip>
-                              </td>
-                              <td className="px-4 py-5 text-right">
-                                {l.custo > 0 && (
-                                  <Tip titulo="Custo do produto" linhas={[...(l.itens.length > 1 ? l.itens.map((i) => [`${i.qtd}x ${i.sku || i.produto.slice(0, 24)}`, i.custo > 0 ? `${i.qtd} × ${brl(i.custo / Math.max(1, i.qtd))} = ${brl(i.custo)}` : "sem custo"] as [string, string]) : []), ...(l.itens.length === 1 && l.itens[0].qtd > 1 ? [["Custo de 1 peça", brl(l.custo / l.itens[0].qtd)] as [string, string], ["× Quantidade", String(l.itens[0].qtd)] as [string, string]] : []), ["Custo total da venda", brl(l.custo)], ["% da venda", f(l.custo) ?? "—"]]} nota={l.manual ? "Algum custo foi informado manualmente com a senha master." : "Custo cadastrado no Armazém na data da venda × unidades. Mudar o custo depois não altera esta venda."}>
-                                    {brl(l.custo)}
-                                    <Pc v={f(l.custo)} />
-                                    {l.itens.length === 1 && l.itens[0].qtd > 1 && (
-                                      <div className="text-[11px] font-medium text-amber-700 tabular-nums">{l.itens[0].qtd} × {brl(l.custo / l.itens[0].qtd)}</div>
-                                    )}
-                                    {l.manual && l.itens.length === 1 && <div className="text-[11px] text-slate-500">manual</div>}
-                                  </Tip>
-                                )}
-                                <div className={l.itens.length > 1 ? "mt-2 space-y-1 border-t border-slate-100 pt-2" : "mt-0.5"}>
-                                  {l.itens.map((i) => (
-                                    <div key={i.id}>
-                                      {editId === i.id ? (
-                                        <div className="ml-auto flex w-44 flex-col gap-1.5 text-left" onKeyDown={(e) => { if (e.key === "Enter") salvarCusto(i); if (e.key === "Escape") setEditId(null); }}>
-                                          {l.itens.length > 1 && <div className="truncate font-mono text-[10px] text-slate-500" title={i.produto}>{i.qtd}x {i.sku || i.produto}</div>}
-                                          <input autoFocus className="input py-1 text-right text-[13px]" inputMode="decimal" placeholder="Custo de 1 peça" title={`Custo de 1 peça; o sistema multiplica por ${i.qtd}`} value={custoManual} onChange={(e) => setCustoManual(e.target.value)} />
-                                          <p className="text-right text-[11px] text-slate-500">
-                                            Custo de <b>1 peça</b>
-                                            {i.qtd > 1 && (Number(custoManual.replace(/\./g, "").replace(",", ".")) > 0
-                                              ? <> · {i.qtd} × {brl(Number(custoManual.replace(/\./g, "").replace(",", ".")))} = <b className="text-slate-800">{brl(Number(custoManual.replace(/\./g, "").replace(",", ".")) * i.qtd)}</b></>
-                                              : <> · será × {i.qtd}</>)}
-                                          </p>
-                                          <input type="password" className="input py-1 text-[13px]" placeholder="Senha master" autoComplete="off" value={senha} onChange={(e) => setSenha(e.target.value)} />
-                                          <div className="flex gap-1.5">
-                                            <button className="btn flex-1 !px-2 !py-1 text-xs" onClick={() => salvarCusto(i)} disabled={salvando}>{salvando ? "Salvando…" : "Salvar"}</button>
-                                            <button className="btn-ghost !px-2 !py-1 text-xs" onClick={() => setEditId(null)}>Cancelar</button>
-                                          </div>
-                                        </div>
-                                      ) : l.itens.length > 1 ? (
-                                        <button
-                                          className="flex w-full items-baseline justify-end gap-1.5 text-[11px] hover:text-indigo-700"
-                                          title={`${i.produto} · clique para ${i.custo > 0 ? "editar" : "informar"} o custo (senha master)`}
-                                          onClick={() => { setEditId(i.id); setCustoManual(i.custo > 0 ? String(Math.round((i.custo / Math.max(1, i.qtd)) * 100) / 100).replace(".", ",") : ""); setSenha(""); }}
-                                        >
-                                          <span className="max-w-[90px] truncate font-mono text-slate-400">{i.sku || i.produto}</span>
-                                          {i.custo > 0 ? (
-                                            <span className="tabular-nums text-slate-600">
-                                              {i.qtd > 1 && <span className="text-amber-700">{i.qtd} × {brl(i.custo / i.qtd)} = </span>}
-                                              {brl(i.custo)}
-                                              {i.manual ? "*" : ""}
-                                            </span>
-                                          ) : (
-                                            <span className="text-amber-700 underline">informar</span>
-                                          )}
-                                        </button>
-                                      ) : i.custo > 0 ? (
-                                        <button className="text-[11px] text-slate-400 underline hover:text-indigo-700" title="Editar o custo desta venda (senha master)" onClick={() => { setEditId(i.id); setCustoManual(String(Math.round((i.custo / Math.max(1, i.qtd)) * 100) / 100).replace(".", ",")); setSenha(""); }}>
-                                          editar
-                                        </button>
-                                      ) : (
-                                        <button className="block w-full text-right text-amber-700 underline" onClick={() => { setEditId(i.id); setCustoManual(""); setSenha(""); }}>
-                                          sem custo · informar
-                                        </button>
-                                      )}
-                                    </div>
-                                  ))}
-                                  {l.itens.length > 1 && l.itens.some((i) => i.manual) && <div className="text-[10px] text-slate-400">* informado manualmente</div>}
-                                </div>
-                              </td>
-                              <td className={`px-4 py-5 text-right font-semibold ${cor(l.sobra)}`}>
-                                <Tip titulo="Sobrou (lucro da venda)" linhas={[["Venda", brl(l.preco)], ["− Comissão", brl(l.comissao)], ["− Frete", brl(l.frete)], ["− Impostos", brl(l.impostos)], ["− Custo", brl(l.custo)], ["= Sobrou", brl(l.sobra)]]}>
-                                  {brl(l.sobra)}
-                                </Tip>
-                              </td>
-                              <td className={`px-4 py-5 text-right ${cor(l.margem)}`}>
-                                <Tip
-                                  titulo="Margem de contribuição"
-                                  linhas={[
-                                    ...(l.itens.length > 1 ? l.itens.map((i) => [`${i.qtd}x ${i.sku || i.produto.slice(0, 24)}`, `${brl(i.sobra)} · ${pct(i.margem)}`] as [string, string]) : []),
-                                    ["Sobrou", brl(l.sobra)],
-                                    ["÷ Venda", brl(l.preco)],
-                                    ["= Margem total", pct(l.margem)],
-                                  ]}
-                                  nota={l.itens.length > 1 ? "Margem de cada item = o que sobrou do item ÷ preço do item. O frete do pacote entra no primeiro item." : "Quanto de cada R$ 100 vendidos virou lucro."}
-                                >
-                                  <span className="font-semibold">{pct(l.margem)}</span>
-                                  {l.itens.length > 1 && <div className="text-[10px] uppercase tracking-wide text-slate-400">total</div>}
-                                </Tip>
-                                {l.itens.length > 1 && (
-                                  <div className="mt-2 space-y-1 border-t border-slate-100 pt-2">
-                                    {l.itens.map((i) => (
-                                      <div key={i.id} className="flex items-baseline justify-end gap-1.5 text-[11px]" title={`${i.produto} · sobrou ${brl(i.sobra)} de ${brl(i.preco)}`}>
-                                        <span className="max-w-[110px] truncate font-mono text-slate-400">{i.qtd}x {i.sku || i.produto}</span>
-                                        <span className={`tabular-nums ${cor(i.margem)}`}>{pct(i.margem)}</span>
-                                      </div>
-                                    ))}
-                                  </div>
-                                )}
-                              </td>
-                              <td className={`px-5 py-5 text-right ${l.roi == null ? "" : cor(l.roi)}`}>
-                                <Tip titulo="ROI: retorno sobre o investimento" linhas={[["Sobrou", brl(l.sobra)], ["÷ Custo do produto", brl(l.custo)], ["= ROI", l.roi == null ? "—" : pct(l.roi)]]} nota="Quanto você ganhou para cada R$ 100 investidos no produto. Sem custo cadastrado, não dá para calcular.">
-                                  {l.roi == null ? "—" : pct(l.roi)}
-                                </Tip>
-                              </td>
-                            </>
-                          );
-                        })()}
                       </tr>
-                    </Fragment>
-                  ))}
-                </tbody>
-                <tfoot>
-                  <tr className="font-semibold">
-                    <td className="px-5 py-4" colSpan={4}>Total ({grupos.length})</td>
-                    {(() => {
-                      const repT = totalPreco - totalTaxa - totalFrete;
-                      return (
-                        <>
-                          <td className="px-4 py-4 text-right">
-                            <Tip titulo="Venda total" nota="Soma das vendas listadas.">{brl(totalPreco)}</Tip>
-                          </td>
-                          <td className="px-4 py-4 text-right">
-                            <Tip titulo="Repasse total" linhas={[["Venda", brl(totalPreco)], ["− Comissão", brl(totalTaxa)], ["− Frete", brl(totalFrete)], ["= Repasse", brl(repT)]]}>
-                              {brl(repT)}
-                              <Pc v={pCel(repT, totalPreco)} />
-                            </Tip>
-                          </td>
-                          <td className="px-4 py-4 text-right">{brl(totalTaxa - totalAfiliado)}<Pc v={pCel(totalTaxa - totalAfiliado, totalPreco)} /></td>
-                          <td className="px-4 py-4 text-right">{totalAfiliado > 0 ? <>{brl(totalAfiliado)}<Pc v={pCel(totalAfiliado, totalPreco)} /></> : <span className="text-slate-300">—</span>}</td>
-                          <td className="px-4 py-4 text-right">{brl(totalFrete)}<Pc v={pCel(totalFrete, totalPreco)} /></td>
-                          <td className="px-4 py-4 text-right text-slate-500">{brl(totalFreteComprador)}</td>
-                          <td className="px-4 py-4 text-right">{brl(totalImpostos)}<Pc v={pCel(totalImpostos, totalPreco)} /></td>
-                          <td className="px-4 py-4 text-right">{brl(totalCusto)}<Pc v={pCel(totalCusto, totalPreco)} /></td>
-                          <td className={`px-4 py-4 text-right ${cor(totalSobra)}`}>
-                            <Tip titulo="Sobrou total" linhas={[["Venda", brl(totalPreco)], ["− Comissão", brl(totalTaxa)], ["− Frete", brl(totalFrete)], ["− Impostos", brl(totalImpostos)], ["− Custo", brl(totalCusto)], ["= Sobrou", brl(totalSobra)]]}>
-                              {brl(totalSobra)}
-                            </Tip>
-                          </td>
-                          <td className="px-4 py-4 text-right">
-                            <Tip titulo="Margem de contribuição" linhas={[["Sobrou", brl(totalSobra)], ["÷ Venda", brl(totalPreco)]]}>{margemTotal != null ? pct(margemTotal) : "—"}</Tip>
-                          </td>
-                          <td className="px-5 py-4 text-right">
-                            <Tip titulo="ROI" linhas={[["Sobrou", brl(totalSobra)], ["÷ Custo", brl(totalCusto)]]}>{roiTotal != null ? pct(roiTotal) : "—"}</Tip>
-                          </td>
-                        </>
+                    )}
+                    {b.lista.map((l) => {
+                      const rep = l.preco - l.comissao - l.frete;
+                      const plat = Math.max(0, l.comissao - l.afiliado);
+                      const f = (n: number) => pCel(n, l.preco) ?? "—";
+                      const loja = nomeLoja(l.contaId);
+                      const qtdTotal = l.itens.reduce((t, i) => t + i.qtd, 0);
+                      const quando = new Date(l.data).toLocaleString(
+                        "pt-BR",
+                        b.titulo
+                          ? { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" }
+                          : { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" },
                       );
-                    })()}
+                      const sit = situacaoAfiliado(l);
+                      return (
+                        <tr key={l.id} onClick={() => { setAberto(l.pedido); setEditId(null); setRetornoCusto(null); }} className={`cursor-pointer border-t border-slate-100 ${aberto === l.pedido ? "bg-sky-50" : "hover:bg-slate-50"}`}>
+                          <td className="py-2.5 pl-4 pr-2">
+                            <div className="flex items-center gap-2 overflow-hidden whitespace-nowrap">
+                              <MarcaMP mp={l.mp} tamanho={18} />
+                              <button
+                                type="button"
+                                className="font-mono text-[12px] text-slate-800 hover:underline"
+                                title={`Pedido ${l.pedido}${l.pedidosML.length > 1 ? ` · pacote: ${l.pedidosML.join(", ")}` : ""}`}
+                                aria-label={`Abrir o pedido ${l.pedido}`}
+                              >
+                                …{l.pedido.slice(-6)}
+                              </button>
+                              {lojas.length > 1 && loja && <span className="truncate rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-600">{loja}</span>}
+                              <span className="text-slate-500">{quando}</span>
+                            </div>
+                          </td>
+                          <td className="px-2 py-2.5">
+                            <div className="flex gap-1.5 overflow-hidden whitespace-nowrap" title={l.itens.map((i) => `${i.qtd}x ${i.produto}`).join("\n")}>
+                              <b className={`shrink-0 tabular-nums ${qtdTotal > 1 ? "text-amber-700" : "text-slate-500"}`}>{qtdTotal}×</b>
+                              <span className="truncate">{l.itens.map((i) => i.produto).join(" + ")}</span>
+                            </div>
+                          </td>
+                          <td className="px-2 py-2.5">
+                            <div className="truncate font-mono text-[11.5px] text-slate-600" title={l.itens.map((i) => i.sku).filter(Boolean).join(", ")}>
+                              {l.itens.length > 1 ? `${l.itens.length} SKUs` : l.sku || "—"}
+                            </div>
+                          </td>
+                          <td className="px-1.5 py-2.5 text-slate-600">{l.uf}</td>
+                          <td className="px-2 py-2.5 text-right tabular-nums">
+                            <Tip titulo="Venda" nota={l.itens.length > 1 ? "Soma do preço dos itens do pacote (preço unitário × quantidade). Não inclui o frete que o comprador pagou." : "Preço do produto × quantidade vendida. Não inclui o frete que o comprador pagou."}>
+                              {num(l.preco)}
+                            </Tip>
+                          </td>
+                          <td className="px-2 py-2.5 text-right font-medium tabular-nums">
+                            <Tip
+                              titulo={`Repasse · ${NOME_MP[l.mp] ?? "Marketplace"}`}
+                              linhas={[["Venda", brl(l.preco)], ["− Comissão" + (l.taxaFixa > 0 ? " + taxa fixa" : ""), brl(l.comissao)], ["− Frete (por sua conta)", brl(l.frete)], ["= Repasse", `${brl(rep)} · ${f(rep)}`]]}
+                              nota={`Ainda não desconta imposto nem custo do produto. ${l.mp === "shopee" ? "Confere com o extrato do pedido na Shopee." : l.mp === "tiktok_shop" ? "Confere com o extrato financeiro do pedido na TikTok Shop (estimado até o pedido ser liquidado)." : "Confere com o “Total” do Detalhe do recebimento do Mercado Livre."}`}
+                            >
+                              {num(rep)}
+                            </Tip>
+                          </td>
+                          <td className="px-2 py-2.5 text-right tabular-nums">
+                            <Tip
+                              titulo={`Comissão · ${NOME_MP[l.mp] ?? "Marketplace"}`}
+                              linhas={
+                                l.taxaFixa > 0
+                                  ? [
+                                      ["Comissão padrão", `${brl(l.comissaoPadrao)} · ${f(l.comissaoPadrao)}`],
+                                      ["Taxa fixa", `${brl(l.taxaFixa)} · ${f(l.taxaFixa)}`],
+                                      ["Demais taxas", `${brl(Math.max(0, plat - l.comissaoPadrao - l.taxaFixa))} · ${f(Math.max(0, plat - l.comissaoPadrao - l.taxaFixa))}`],
+                                      ["Total cobrado", `${brl(plat)} · ${f(plat)}`],
+                                    ]
+                                  : [[`Cobrado ${l.mp === "shopee" || l.mp === "tiktok_shop" ? "pela" : "pelo"} ${NOME_MP[l.mp] ?? "marketplace"}`, brl(plat)], ["% da venda", f(plat)]]
+                              }
+                              nota={
+                                l.mp === "shopee"
+                                  ? "Tarifa da Shopee: comissão padrão (por faixa de preço) + taxa fixa por item + demais taxas do extrato (serviço adicional, transação…)."
+                                  : l.mp === "tiktok_shop"
+                                  ? "Tarifa da TikTok Shop: comissão (por faixa de preço, com o programa de frete grátis) + tarifa fixa por item. Vem do extrato financeiro do pedido quando a TikTok informa; senão, da tabela de taxas."
+                                  : "Tarifa de venda do Mercado Livre (percentual + valor fixo por unidade, quando houver)."
+                              }
+                            >
+                              {num(plat)}
+                            </Tip>
+                          </td>
+                          <td className="px-2 py-2.5 text-right tabular-nums">
+                            {l.afiliado > 0 || l.criador || l.origem ? (
+                              <span className="inline-flex max-w-full items-center justify-end gap-1.5 overflow-hidden">
+                                <EtiquetaAfiliado venda={l} parte="origem" />
+                                <Tip
+                                  titulo="Afiliado"
+                                  linhas={[
+                                    ["Comissão do afiliado", `${brl(l.afiliado)} · ${f(l.afiliado)}`],
+                                    ["Origem", sit.origem || "não informada"],
+                                    ["Criador", sit.criadorCompleto || "não identificado"],
+                                  ]}
+                                  nota={`Parte da comissão total que foi paga ao afiliado/criador. Já está dentro do que o marketplace cobrou (Repasse e Sobrou não mudam).${sit.criadorTipo === "certo" || !sit.dica ? "" : ` ${sit.dica}`}`}
+                                >
+                                  {l.afiliado > 0 ? num(l.afiliado) : "—"}
+                                </Tip>
+                              </span>
+                            ) : (
+                              <span className="text-slate-300">—</span>
+                            )}
+                          </td>
+                          <td className="px-2 py-2.5 text-right tabular-nums">
+                            <Tip titulo="Frete pago por você" linhas={[["Frete (por sua conta)", brl(l.frete)], ["% da venda", f(l.frete)]]} nota="Em pacote com vários pedidos o frete é cobrado uma vez só.">
+                              {num(l.frete)}
+                            </Tip>
+                          </td>
+                          <td className="px-2 py-2.5 text-right tabular-nums text-slate-500">
+                            <Tip titulo="Frete pago pelo comprador" nota="Só informativo: esse valor não entra na conta do lucro.">
+                              {num(l.freteComprador)}
+                            </Tip>
+                          </td>
+                          <td className="px-2 py-2.5 text-right tabular-nums">
+                            <Tip titulo="Impostos" linhas={[["Imposto calculado", brl(l.impostos)], ["% da venda", f(l.impostos)]]} nota="Calculado pelo regime do CNPJ ligado ao anúncio (Simples Nacional ou Lucro Real), configurado em Configurações.">
+                              {num(l.impostos)}
+                            </Tip>
+                          </td>
+                          <td className="px-2 py-2.5 text-right tabular-nums">
+                            {l.custo > 0 ? (
+                              <Tip
+                                titulo="Custo do produto"
+                                linhas={[
+                                  ...(l.itens.length > 1 ? l.itens.map((i) => [`${i.qtd}x ${i.sku || i.produto.slice(0, 24)}`, i.custo > 0 ? `${i.qtd} × ${brl(i.custo / Math.max(1, i.qtd))} = ${brl(i.custo)}` : "sem custo"] as TipLinha) : []),
+                                  ...(l.itens.length === 1 && l.itens[0].qtd > 1 ? [["Custo de 1 peça", brl(l.custo / l.itens[0].qtd)] as TipLinha, ["× Quantidade", String(l.itens[0].qtd)] as TipLinha] : []),
+                                  ["Custo total da venda", brl(l.custo)],
+                                  ["% da venda", f(l.custo)],
+                                ]}
+                                nota={`${l.manual ? "* Algum custo foi informado manualmente com a senha master." : "Custo cadastrado no Armazém na data da venda × unidades. Mudar o custo depois não altera esta venda."} Clique no pedido para editar.`}
+                              >
+                                {num(l.custo)}
+                                {l.manual ? "*" : ""}
+                                {l.pendente ? (
+                                  <span className="ml-1 font-semibold text-amber-700" title="Algum item do pedido está sem custo">
+                                    !
+                                  </span>
+                                ) : null}
+                              </Tip>
+                            ) : (
+                              <span className="font-semibold text-amber-700">informar</span>
+                            )}
+                          </td>
+                          <td className={`px-2 py-2.5 text-right font-semibold tabular-nums ${cor(l.sobra)}`}>
+                            <Tip
+                              titulo="Sobrou (lucro da venda)"
+                              linhas={[["Venda", brl(l.preco)], ["− Comissão", brl(l.comissao)], ["− Frete", brl(l.frete)], ["− Impostos", brl(l.impostos)], ["− Custo", brl(l.custo)], ["= Sobrou", brl(l.sobra)]]}
+                            >
+                              {num(l.sobra)}
+                            </Tip>
+                          </td>
+                          <td className={`px-2 py-2.5 text-right tabular-nums ${l.margem < 0 ? "text-red-700" : "text-slate-800"}`}>
+                            <Tip
+                              titulo="Margem de contribuição"
+                              linhas={[
+                                ...(l.itens.length > 1 ? l.itens.map((i) => [`${i.qtd}x ${i.sku || i.produto.slice(0, 24)}`, `${brl(i.sobra)} · ${pct(i.margem)}`] as TipLinha) : []),
+                                ["Sobrou", brl(l.sobra)],
+                                ["÷ Venda", brl(l.preco)],
+                                ["= Margem total", pct(l.margem)],
+                              ]}
+                              nota={l.itens.length > 1 ? "Margem de cada item = o que sobrou do item ÷ preço do item. O frete do pacote entra no primeiro item." : "Quanto de cada R$ 100 vendidos virou lucro."}
+                            >
+                              {pct(l.margem)}
+                            </Tip>
+                          </td>
+                          <td className={`py-2.5 pl-2 pr-4 text-right tabular-nums ${l.roi != null && l.roi < 0 ? "text-red-700" : "text-slate-800"}`}>
+                            <Tip titulo="ROI: retorno sobre o investimento" linhas={[["Sobrou", brl(l.sobra)], ["÷ Custo do produto", brl(l.custo)], ["= ROI", l.roi == null ? "—" : pct(l.roi)]]} nota="Quanto você ganhou para cada R$ 100 investidos no produto. Sem custo cadastrado, não dá para calcular.">
+                              {l.roi == null ? "—" : pct(l.roi)}
+                            </Tip>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    {b.titulo && (
+                      <tr className="border-t border-slate-200 bg-slate-50/60 font-semibold text-slate-700">
+                        <td colSpan={4} className="py-2.5 pl-4 pr-2">
+                          Subtotal · {b.t.n} {b.t.n === 1 ? "pedido" : "pedidos"}
+                        </td>
+                        <td className="px-2 py-2.5 text-right tabular-nums">{num(b.t.preco)}</td>
+                        <td className="px-2 py-2.5 text-right tabular-nums">{num(b.t.preco - b.t.comissao - b.t.frete)}</td>
+                        <td className="px-2 py-2.5 text-right tabular-nums">{num(b.t.comissao - b.t.afiliado)}</td>
+                        <td className="px-2 py-2.5 text-right tabular-nums">{b.t.afiliado > 0 ? num(b.t.afiliado) : "—"}</td>
+                        <td className="px-2 py-2.5 text-right tabular-nums">{num(b.t.frete)}</td>
+                        <td className="px-2 py-2.5 text-right tabular-nums text-slate-500">{num(b.t.freteComprador)}</td>
+                        <td className="px-2 py-2.5 text-right tabular-nums">{num(b.t.impostos)}</td>
+                        <td className="px-2 py-2.5 text-right tabular-nums">{num(b.t.custo)}</td>
+                        <td className={`px-2 py-2.5 text-right tabular-nums ${cor(b.t.sobra)}`}>{num(b.t.sobra)}</td>
+                        <td className="px-2 py-2.5 text-right tabular-nums">{b.t.preco > 0 ? pct((b.t.sobra / b.t.preco) * 100) : "—"}</td>
+                        <td className="py-2.5 pl-2 pr-4 text-right tabular-nums">{b.t.custo > 0 ? pct((b.t.sobra / b.t.custo) * 100) : "—"}</td>
+                      </tr>
+                    )}
+                  </tbody>
+                ))}
+                <tfoot>
+                  <tr className="font-semibold text-slate-900">
+                    <td colSpan={4} className="sticky bottom-0 border-t border-slate-300 bg-white py-3 pl-4 pr-2 shadow-[0_-1px_0_#e2e8f0]">
+                      Total · {grupos.length} {grupos.length === 1 ? "pedido" : "pedidos"}
+                    </td>
+                    <td className="sticky bottom-0 border-t border-slate-300 bg-white px-2 py-3 text-right tabular-nums shadow-[0_-1px_0_#e2e8f0]">
+                      <Tip titulo="Venda total" nota="Soma das vendas listadas.">{num(totalPreco)}</Tip>
+                    </td>
+                    <td className="sticky bottom-0 border-t border-slate-300 bg-white px-2 py-3 text-right tabular-nums shadow-[0_-1px_0_#e2e8f0]">
+                      <Tip titulo="Repasse total" linhas={[["Venda", brl(totalPreco)], ["− Comissão", brl(totalTaxa)], ["− Frete", brl(totalFrete)], ["= Repasse", `${brl(totalPreco - totalTaxa - totalFrete)} · ${pCel(totalPreco - totalTaxa - totalFrete, totalPreco) ?? "—"}`]]}>
+                        {num(totalPreco - totalTaxa - totalFrete)}
+                      </Tip>
+                    </td>
+                    <td className="sticky bottom-0 border-t border-slate-300 bg-white px-2 py-3 text-right tabular-nums shadow-[0_-1px_0_#e2e8f0]">
+                      <Tip titulo="Comissão total" linhas={[["Cobrado pelos marketplaces", brl(totalTaxa - totalAfiliado)], ["% do faturamento", pCel(totalTaxa - totalAfiliado, totalPreco) ?? "—"]]}>{num(totalTaxa - totalAfiliado)}</Tip>
+                    </td>
+                    <td className="sticky bottom-0 border-t border-slate-300 bg-white px-2 py-3 text-right tabular-nums shadow-[0_-1px_0_#e2e8f0]">{totalAfiliado > 0 ? num(totalAfiliado) : "—"}</td>
+                    <td className="sticky bottom-0 border-t border-slate-300 bg-white px-2 py-3 text-right tabular-nums shadow-[0_-1px_0_#e2e8f0]">{num(totalFrete)}</td>
+                    <td className="sticky bottom-0 border-t border-slate-300 bg-white px-2 py-3 text-right tabular-nums text-slate-500 shadow-[0_-1px_0_#e2e8f0]">{num(totalFreteComprador)}</td>
+                    <td className="sticky bottom-0 border-t border-slate-300 bg-white px-2 py-3 text-right tabular-nums shadow-[0_-1px_0_#e2e8f0]">{num(totalImpostos)}</td>
+                    <td className="sticky bottom-0 border-t border-slate-300 bg-white px-2 py-3 text-right tabular-nums shadow-[0_-1px_0_#e2e8f0]">{num(totalCusto)}</td>
+                    <td className={`sticky bottom-0 border-t border-slate-300 bg-white px-2 py-3 text-right tabular-nums shadow-[0_-1px_0_#e2e8f0] ${cor(totalSobra)}`}>
+                      <Tip titulo="Sobrou total" linhas={[["Venda", brl(totalPreco)], ["− Comissão", brl(totalTaxa)], ["− Frete", brl(totalFrete)], ["− Impostos", brl(totalImpostos)], ["− Custo", brl(totalCusto)], ["= Sobrou", brl(totalSobra)]]}>
+                        {num(totalSobra)}
+                      </Tip>
+                    </td>
+                    <td className="sticky bottom-0 border-t border-slate-300 bg-white px-2 py-3 text-right tabular-nums shadow-[0_-1px_0_#e2e8f0]">
+                      <Tip titulo="Margem de contribuição" linhas={[["Sobrou", brl(totalSobra)], ["÷ Venda", brl(totalPreco)]]}>{margemTotal != null ? pct(margemTotal) : "—"}</Tip>
+                    </td>
+                    <td className="sticky bottom-0 border-t border-slate-300 bg-white py-3 pl-2 pr-4 text-right tabular-nums shadow-[0_-1px_0_#e2e8f0]">
+                      <Tip titulo="ROI" linhas={[["Sobrou", brl(totalSobra)], ["÷ Custo", brl(totalCusto)]]}>{roiTotal != null ? pct(roiTotal) : "—"}</Tip>
+                    </td>
                   </tr>
                 </tfoot>
               </table>
@@ -1517,6 +1557,30 @@ export default function PedidosPage() {
             Repasse = venda – comissão – frete (o que o marketplace libera). Sobrou = venda − comissão − frete − impostos − custo. Margem de contribuição = sobrou ÷ venda. Retorno sobre o investimento (ROI) = sobrou ÷ custo do produto.
           </p>
         </>
+      )}
+
+      {pedidoAberto && (
+        <PainelPedido
+          pedido={pedidoAberto}
+          loja={nomeLoja(pedidoAberto.contaId)}
+          onFechar={() => {
+            setAberto(null);
+            setEditId(null);
+            setRetornoCusto(null);
+          }}
+          retorno={retornoCusto}
+          edicao={{ id: editId, valor: custoManual, senha, salvando }}
+          onEditar={(i) => {
+            setRetornoCusto(null);
+            setEditId(i.id);
+            setCustoManual(i.custo > 0 ? String(Math.round((i.custo / Math.max(1, i.qtd)) * 100) / 100).replace(".", ",") : "");
+            setSenha("");
+          }}
+          onCancelar={() => setEditId(null)}
+          onValor={setCustoManual}
+          onSenha={setSenha}
+          onSalvar={(i) => salvarCusto(i)}
+        />
       )}
     </div>
   );
