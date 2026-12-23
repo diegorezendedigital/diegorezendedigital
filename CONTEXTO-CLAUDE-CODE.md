@@ -185,3 +185,8 @@ Regra do Diego: peça da bermuda = R$ 20; kit = quantidade × R$ 20 (2 → R$ 40
 - Painel (`src/components/PainelPedido.tsx`): seção "Comissão em detalhe" com partes que somam exatamente o total cobrado (por item, depois somadas): percentual (com a taxa e a faixa da tabela, ou o efetivo quando o marketplace cobrou menos), taxa fixa por unidade × quantidade, outras taxas (diferença: serviço, transação, cupom), comissão do afiliado (%, origem, criador), total descontado, lista por item no pacote e de onde vêm os números. Mercado Livre: o total é a tarifa do pedido (`sale_fee`); a separação entre percentual e custo fixo usa a tabela do ML. Shopee/TikTok: o total vem do extrato (ou da tabela, sem extrato) e a divisão segue a tabela.
 - Próximo passo possível: buscar as linhas do extrato do marketplace ao abrir o pedido (Shopee get_escrow_detail, TikTok statement_transactions, ML orders + listing_prices) para trocar a divisão pela tabela pelos valores reais.
 - Não conferido com dados reais na tela.
+
+## v2.158.0 — Pedidos em páginas
+- `src/app/dashboard/pedidos/page.tsx`: acima de 50 pedidos a lista (computador e celular) vem em páginas de 50, 100 ou 200 (`Paginacao`, `OPCOES_POR_PAGINA`), com "Mostrando X a Y de N pedidos", Anterior/Próxima e números de página. Volta para a página 1 quando muda período, busca, filtros, ordem ou itens por página; salvar um custo mantém a página.
+- O resumo do topo e o total do rodapé ("Total do período") continuam somando o período inteiro. Cabeçalho e subtotal de cada dia somam o dia inteiro; dia que continua na outra página mostra "(continuação)" e o subtotal só aparece onde o dia termina.
+- Não conferido com dados reais na tela.

@@ -781,6 +781,25 @@ export default function PedidosPage() {
   const totalTaxa = soma(visiveis, "comissao");
   const totalAfiliado = soma(visiveis, "afiliado");
   // Na ordem por data (padrão), a lista vem separada por dia com subtotal; ordenada por outra coluna, vem numa lista só
+  // Páginas: com muitos pedidos (ex.: o mês todo), a lista vem dividida; o resumo de cima e o total do rodapé são sempre do período inteiro
+  const [pagina, setPagina] = useState(1);
+  const [porPagina, setPorPagina] = useState(50);
+  const caixaTabela = useRef<HTMLDivElement>(null);
+  const listaCelular = useRef<HTMLDivElement>(null);
+  useEffect(() => setPagina(1), [de, ate, busca, buscaAtiva, mpSel, lojaSel, filtroOrigem, filtroCusto, ordem.col, ordem.dir, porPagina]);
+  const totalPaginas = Math.max(1, Math.ceil(ordenados.length / porPagina));
+  const paginaAtual = Math.min(pagina, totalPaginas);
+  const inicioPagina = (paginaAtual - 1) * porPagina;
+  const daPagina = useMemo(() => ordenados.slice(inicioPagina, inicioPagina + porPagina), [ordenados, inicioPagina, porPagina]);
+  const irParaPagina = (n: number) => {
+    setPagina(Math.min(Math.max(1, n), totalPaginas));
+    caixaTabela.current?.scrollTo({ top: 0 });
+    caixaTabela.current?.scrollIntoView({ block: "nearest" });
+    listaCelular.current?.scrollIntoView({ block: "start" });
+  };
+
+  // Na ordem por data (padrão), a lista vem separada por dia com subtotal; ordenada por outra coluna, vem numa lista só.
+  // O cabeçalho e o subtotal de cada dia somam o dia inteiro, mesmo quando ele continua em outra página.
   type Grupo = (typeof grupos)[number];
   const blocos = useMemo(() => {
     const somaDia = (lista: Grupo[]) =>
@@ -798,21 +817,38 @@ export default function PedidosPage() {
         }),
         { n: 0, preco: 0, comissao: 0, afiliado: 0, frete: 0, freteComprador: 0, impostos: 0, custo: 0, sobra: 0 },
       );
-    if (ordem.col !== "data") return [{ chave: "todos", titulo: "", lista: ordenados, t: somaDia(ordenados) }];
+    const fimPagina = inicioPagina + porPagina;
+    if (ordem.col !== "data") return [{ chave: "todos", titulo: "", lista: daPagina, t: somaDia(daPagina), antes: false, depois: false }];
     const hojeStr = hojeBR();
     const ontem = somarDias(hojeStr, -1);
-    const mapa = new Map<string, Grupo[]>();
-    ordenados.forEach((g) => {
+    const diaInteiro = new Map<string, { todos: Grupo[]; primeiro: number; ultimo: number }>();
+    ordenados.forEach((g, idx) => {
       const d = diaBrasilia(g.data);
-      mapa.set(d, [...(mapa.get(d) ?? []), g]);
+      const e = diaInteiro.get(d);
+      if (e) {
+        e.todos.push(g);
+        e.ultimo = idx;
+      } else diaInteiro.set(d, { todos: [g], primeiro: idx, ultimo: idx });
     });
-    return Array.from(mapa.entries()).map(([dia, lista]) => {
+    const dias: string[] = [];
+    const naPagina = new Map<string, Grupo[]>();
+    daPagina.forEach((g) => {
+      const d = diaBrasilia(g.data);
+      const lista = naPagina.get(d);
+      if (lista) lista.push(g);
+      else {
+        naPagina.set(d, [g]);
+        dias.push(d);
+      }
+    });
+    return dias.map((dia) => {
+      const e = diaInteiro.get(dia) ?? { todos: naPagina.get(dia) ?? [], primeiro: inicioPagina, ultimo: inicioPagina };
       const data = new Date(`${dia}T12:00:00-03:00`);
       const nome = dia === hojeStr ? "Hoje" : dia === ontem ? "Ontem" : data.toLocaleDateString("pt-BR", { weekday: "long", timeZone: "America/Sao_Paulo" });
       const titulo = `${nome.charAt(0).toUpperCase()}${nome.slice(1)} · ${data.toLocaleDateString("pt-BR", { day: "numeric", month: "long", year: dia.slice(0, 4) === hojeStr.slice(0, 4) ? undefined : "numeric", timeZone: "America/Sao_Paulo" })}`;
-      return { chave: dia, titulo, lista, t: somaDia(lista) };
+      return { chave: dia, titulo, lista: naPagina.get(dia) ?? [], t: somaDia(e.todos), antes: e.primeiro < inicioPagina, depois: e.ultimo >= fimPagina };
     });
-  }, [ordenados, ordem.col]);
+  }, [ordenados, daPagina, ordem.col, inicioPagina, porPagina]);
   const pedidoAberto = useMemo(() => (aberto ? grupos.find((g) => g.pedido === aberto) ?? null : null), [aberto, grupos]);
 
   const [verRanking, setVerRanking] = useState(false);
@@ -1179,7 +1215,7 @@ export default function PedidosPage() {
               </button>
             </p>
           )}
-          <div className="space-y-2 md:hidden">
+          <div ref={listaCelular} className="scroll-mt-4 space-y-2 md:hidden">
             {!linhas ? (
               <p className="text-sm text-slate-500">Carregando…</p>
             ) : visiveis.length === 0 ? (
@@ -1190,7 +1226,7 @@ export default function PedidosPage() {
                   <span className="text-slate-500">{grupos.length} pedidos · {brl(totalPreco)}</span>
                   <span className={`font-bold ${cor(totalSobra)}`}>{brl(totalSobra)}</span>
                 </div>
-                {ordenados.map((l) => {
+                {daPagina.map((l) => {
                   const it0 = l.itens[0];
                   const qtdT = l.itens.reduce((t, i) => t + i.qtd, 0);
                   const semCusto = l.custo <= 0;
@@ -1270,7 +1306,7 @@ export default function PedidosPage() {
             )}
           </div>
           <p className="hidden text-xs text-slate-500 md:block">Valores em R$. Clique em um pedido para ver tudo dele e editar o custo.</p>
-          <div className="card hidden max-h-[72vh] overflow-auto p-0 md:block [scrollbar-width:auto]">
+          <div ref={caixaTabela} className="card hidden max-h-[72vh] overflow-auto p-0 md:block [scrollbar-width:auto]">
             {!linhas ? (
               <p className="p-5 text-sm text-slate-500">Carregando…</p>
             ) : visiveis.length === 0 ? (
@@ -1319,7 +1355,10 @@ export default function PedidosPage() {
                       <tr>
                         <td colSpan={15} className="border-t border-slate-200 bg-slate-50 px-4 py-2">
                           <div className="flex flex-wrap items-baseline justify-between gap-2">
-                            <span className="text-[13px] font-semibold text-slate-800">{b.titulo}</span>
+                            <span className="text-[13px] font-semibold text-slate-800">
+                              {b.titulo}
+                              {b.antes ? " (continuação)" : ""}
+                            </span>
                             <span className="text-xs text-slate-500">
                               {b.t.n} {b.t.n === 1 ? "pedido" : "pedidos"} · venda {brl(b.t.preco)} · sobrou {brl(b.t.sobra)}
                             </span>
@@ -1503,7 +1542,14 @@ export default function PedidosPage() {
                         </tr>
                       );
                     })}
-                    {b.titulo && (
+                    {b.titulo && b.depois && (
+                      <tr className="border-t border-slate-200">
+                        <td colSpan={15} className="py-2.5 pl-4 pr-2 text-xs text-slate-500">
+                          {b.titulo.split(" · ")[0]} continua na próxima página. O subtotal do dia aparece no fim dele.
+                        </td>
+                      </tr>
+                    )}
+                    {b.titulo && !b.depois && (
                       <tr className="border-t border-slate-200 bg-slate-50/60 font-semibold text-slate-700">
                         <td colSpan={4} className="py-2.5 pl-4 pr-2">
                           Subtotal · {b.t.n} {b.t.n === 1 ? "pedido" : "pedidos"}
@@ -1526,7 +1572,7 @@ export default function PedidosPage() {
                 <tfoot>
                   <tr className="font-semibold text-slate-900">
                     <td colSpan={4} className="sticky bottom-0 border-t border-slate-300 bg-white py-3 pl-4 pr-2 shadow-[0_-1px_0_#e2e8f0]">
-                      Total · {grupos.length} {grupos.length === 1 ? "pedido" : "pedidos"}
+                      Total do período · {grupos.length} {grupos.length === 1 ? "pedido" : "pedidos"}
                     </td>
                     <td className="sticky bottom-0 border-t border-slate-300 bg-white px-2 py-3 text-right tabular-nums shadow-[0_-1px_0_#e2e8f0]">
                       <Tip titulo="Venda total" nota="Soma das vendas listadas.">{num(totalPreco)}</Tip>
@@ -1560,6 +1606,18 @@ export default function PedidosPage() {
               </table>
             )}
           </div>
+          {ordenados.length > OPCOES_POR_PAGINA[0] && (
+            <Paginacao
+              pagina={paginaAtual}
+              total={totalPaginas}
+              inicio={inicioPagina}
+              naPagina={daPagina.length}
+              pedidos={ordenados.length}
+              porPagina={porPagina}
+              onPagina={irParaPagina}
+              onPorPagina={setPorPagina}
+            />
+          )}
           <p className="text-xs text-slate-500">
             Repasse = venda – comissão – frete (o que o marketplace libera). Sobrou = venda − comissão − frete − impostos − custo. Margem de contribuição = sobrou ÷ venda. Retorno sobre o investimento (ROI) = sobrou ÷ custo do produto.
           </p>
@@ -1594,6 +1652,68 @@ export default function PedidosPage() {
 }
 
 type TipLinha = [string, string];
+
+const OPCOES_POR_PAGINA = [50, 100, 200];
+
+// Páginas 1 … 4 5 6 … 25: primeira, última e as vizinhas da atual
+function paginasVisiveis(atual: number, total: number): (number | "…")[] {
+  const lista = Array.from(new Set([1, total, atual - 1, atual, atual + 1]))
+    .filter((p) => p >= 1 && p <= total)
+    .sort((a, b) => a - b);
+  const saida: (number | "…")[] = [];
+  lista.forEach((p, i) => {
+    if (i > 0 && p - lista[i - 1] > 1) saida.push("…");
+    saida.push(p);
+  });
+  return saida;
+}
+
+function Paginacao({ pagina, total, inicio, naPagina, pedidos, porPagina, onPagina, onPorPagina }: { pagina: number; total: number; inicio: number; naPagina: number; pedidos: number; porPagina: number; onPagina: (n: number) => void; onPorPagina: (n: number) => void }) {
+  const fmt = (n: number) => n.toLocaleString("pt-BR");
+  return (
+    <nav aria-label="Páginas dos pedidos" className="flex flex-wrap items-center justify-between gap-3 text-sm">
+      <p className="text-slate-600">
+        Mostrando {fmt(inicio + 1)} a {fmt(inicio + naPagina)} de {fmt(pedidos)} pedidos
+      </p>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <button type="button" className="btn-ghost !px-3 !py-1.5" onClick={() => onPagina(pagina - 1)} disabled={pagina <= 1}>
+          Anterior
+        </button>
+        {paginasVisiveis(pagina, total).map((p, i) =>
+          p === "…" ? (
+            <span key={`r${i}`} className="px-1 text-slate-400" aria-hidden="true">
+              …
+            </span>
+          ) : (
+            <button
+              key={p}
+              type="button"
+              onClick={() => onPagina(p)}
+              aria-current={p === pagina ? "page" : undefined}
+              aria-label={`Página ${p}`}
+              className={`h-9 min-w-[36px] rounded-lg px-2 tabular-nums ${p === pagina ? "bg-brand font-semibold text-white" : "text-slate-700 hover:bg-slate-100"}`}
+            >
+              {p}
+            </button>
+          ),
+        )}
+        <button type="button" className="btn-ghost !px-3 !py-1.5" onClick={() => onPagina(pagina + 1)} disabled={pagina >= total}>
+          Próxima
+        </button>
+      </div>
+      <label className="flex items-center gap-2 text-slate-600">
+        Por página
+        <select className="input !w-auto !py-1.5" value={porPagina} onChange={(e) => onPorPagina(Number(e.target.value))}>
+          {OPCOES_POR_PAGINA.map((n) => (
+            <option key={n} value={n}>
+              {n}
+            </option>
+          ))}
+        </select>
+      </label>
+    </nav>
+  );
+}
 
 // Botão pequeno de copiar ao lado do número do pedido (não abre o painel do pedido)
 function BotaoCopiar({ texto, rotulo }: { texto: string; rotulo: string }) {
