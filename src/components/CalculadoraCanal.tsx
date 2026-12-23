@@ -5,7 +5,7 @@ import { supabase } from "@/lib/supabase/client";
 import { Product, brl, campo, num, pct } from "@/lib/types";
 import { calcularLucro, precoParaMargem, type EntradaPreco } from "@/lib/pricing";
 import { CANAIS, type CanalId } from "@/lib/taxas-publicas";
-import { medidasDoProduto, pesoCubicoKg, pesoFaturavelKg } from "@/lib/frete-ml";
+import { custoEnvioMl, limitesEnvioMl, medidasDoProduto, pesoCubicoKg } from "@/lib/frete-ml";
 import { linkContato } from "@/lib/contato";
 
 // O que muda de um canal para outro: onde a margem/preço são salvos no produto e quais campos aparecem.
@@ -49,6 +49,10 @@ export default function CalculadoraCanal({ canal, publico = false }: { canal: Ca
   const [larg, setLarg] = useState("");
   const [alt, setAlt] = useState("");
   const [freteGratis, setFreteGratis] = useState("6");
+  // Mercado Livre: o custo de envio sai da tabela do ML pelo preço e pelo peso da embalagem.
+  // "Digitar o valor" serve para o que fica fora da tabela (Full Super, livros, reputação amarela ou pior...).
+  const [freteManual, setFreteManual] = useState(false);
+  const [freteRapido, setFreteRapido] = useState(false);
 
   // Anúncios: ao ligar, ROAS e ACOS andam juntos (ACOS = 100 / ROAS) e entra a comissão do afiliado.
   // Na Shopee a janela de ads fica sempre aberta e já ligada; o botão liga e desliga.
@@ -137,6 +141,9 @@ export default function CalculadoraCanal({ canal, publico = false }: { canal: Ca
         setFreteGratis(String(cfg.freteGratis ?? "6"));
         setExtra(String(cfg.extra ?? "0"));
         setFrete(String(cfg.frete ?? "0"));
+        // configuração antiga (antes da tabela): frete digitado e sem peso continua à mão
+        setFreteManual(cfg.freteManual === true || (cfg.freteManual === undefined && num(String(cfg.frete ?? "0")) > 0 && !(med.pesoKg > 0)));
+        setFreteRapido(cfg.freteRapido === true);
         setComissao(String(cfg.comissao ?? ""));
         setCpf(cfg.cpf === true);
         setUsarAds(cfg.usarAds === true || (cfg.usarAds === undefined && cfgCanal.adsSempreAberto));
@@ -178,7 +185,7 @@ export default function CalculadoraCanal({ canal, publico = false }: { canal: Ca
     const dados = {
       [cfgCanal.margemKey]: margemSalva,
       [cfgCanal.precoKey]: precoN,
-      [cfgCanal.configKey]: { imposto, freteGratis, extra, frete, comissao, cpf, usarAds, roas, acos, afiliado, afiliadoSemAds },
+      [cfgCanal.configKey]: { imposto, freteGratis, extra, frete, freteManual, freteRapido, comissao, cpf, usarAds, roas, acos, afiliado, afiliadoSemAds },
       ...(cfgCanal.fretePago
         ? {
             peso_kg: peso.trim() ? num(peso) : null,
@@ -247,38 +254,55 @@ export default function CalculadoraCanal({ canal, publico = false }: { canal: Ca
     return { com, fixa, metade };
   }
 
+  // Custo de envio do Mercado Livre no preço p: pela tabela (peso da embalagem) ou o valor digitado.
+  const pesoN = num(peso);
+  const envioPelaTabela = cfgCanal.fretePago && !freteManual;
+  function envioDe(p: number): { valor: number; metade: boolean } | null {
+    if (!cfgCanal.fretePago) return null;
+    if (freteManual) return { valor: num(frete), metade: false };
+    const c = custoEnvioMl(p, pesoN, freteRapido);
+    return c ? { valor: c.valor, metade: c.regra === "metade" } : null;
+  }
+
   function entrada(p: number): EntradaPreco {
     const t = taxasDe(p);
+    const env = envioDe(p);
+    // Abaixo de R$ 19 o envio pode ser metade do preço: entra como +50% para o preço mínimo sair certo.
+    const envMetade = env?.metade === true;
     return {
       custo: custoN,
       credito: 0,
-      feePct: t.com + (t.metade ? 50 : 0) + afiliadoPct + (cfgCanal.freteGratis ? num(freteGratis) : 0) + adsPct,
+      feePct: t.com + (t.metade ? 50 : 0) + (envMetade ? 50 : 0) + afiliadoPct + (cfgCanal.freteGratis ? num(freteGratis) : 0) + adsPct,
       feeFixo: t.fixa,
-      frete: num(extra) + (cfgCanal.fretePago ? num(frete) : 0),
+      frete: num(extra) + (env && !envMetade ? env.valor : 0),
       empresa,
     };
   }
 
   const medidas = { pesoKg: num(peso), comprimentoCm: num(comp), larguraCm: num(larg), alturaCm: num(alt) };
   const cubico = pesoCubicoKg(medidas);
-  const faturavel = pesoFaturavelKg(medidas);
+  const envioInfo = envioPelaTabela ? custoEnvioMl(precoN, pesoN, freteRapido) : null;
+  const envioAgora = envioDe(precoN);
 
   const t = taxasDe(precoN);
   const r = calcularLucro(precoN, entrada(precoN));
   const roi = custoN > 0 ? (r.lucro / custoN) * 100 : 0;
 
-  // Menor preço que entrega a margem, faixa por faixa (a tarifa muda no limite de R$ 50).
+  // Onde a conta muda: faixas de comissão do canal e, no Mercado Livre, as do custo de envio pelo preço.
+  const limites = Array.from(new Set(CAN.faixas.map((f) => f.ate).concat(envioPelaTabela ? limitesEnvioMl(pesoN) : []))).sort((a, b) => a - b);
+
+  // Menor preço que entrega a margem, faixa por faixa.
   function precoMinimo(m: number): number | null {
     let inicio = 0;
-    for (const f of CAN.faixas) {
-      const ent = entrada(Math.min(f.ate, inicio + 0.01));
+    for (const ate of limites) {
+      const ent = entrada(Math.min(ate, inicio + 0.01));
       const p = precoParaMargem(m, ent);
-      if (p != null && p <= f.ate) {
+      if (p != null && p <= ate) {
         if (p > inicio) return p;
         const piso = inicio + 0.01;
         if (calcularLucro(piso, entrada(piso)).margem >= m) return piso;
       }
-      inicio = f.ate;
+      inicio = ate;
     }
     return null;
   }
@@ -286,18 +310,18 @@ export default function CalculadoraCanal({ canal, publico = false }: { canal: Ca
   // Menor preço que deixa "v" reais de sobra por venda, faixa por faixa.
   function precoParaSobra(v: number): number | null {
     let inicio = 0;
-    for (const f of CAN.faixas) {
-      const ent = entrada(Math.min(f.ate, inicio + 0.01));
+    for (const ate of limites) {
+      const ent = entrada(Math.min(ate, inicio + 0.01));
       const denom = 1 - (ent.feePct + num(imposto)) / 100;
       if (denom > 0) {
         const p = (v + custoN + ent.frete + ent.feeFixo) / denom;
-        if (p <= f.ate) {
+        if (p <= ate) {
           if (p > inicio) return p;
           const piso = inicio + 0.01;
           if (calcularLucro(piso, entrada(piso)).lucro >= v) return piso;
         }
       }
-      inicio = f.ate;
+      inicio = ate;
     }
     return null;
   }
@@ -322,7 +346,7 @@ export default function CalculadoraCanal({ canal, publico = false }: { canal: Ca
     { nome: `Comissão ${CAN.nome} (${pct(t.com)})`, valor: (precoN * t.com) / 100, cor: "#f43f5e" },
     { nome: cfgCanal.rotuloTarifa, valor: precoN > 0 ? (t.metade ? precoN / 2 : t.fixa) : 0, cor: "#fb923c" },
     { nome: `Frete grátis (${pct(num(freteGratis))})`, valor: cfgCanal.freteGratis ? (precoN * num(freteGratis)) / 100 : 0, cor: "#f59e0b" },
-    { nome: "Frete pago por você", valor: cfgCanal.fretePago ? num(frete) : 0, cor: "#14b8a6" },
+    { nome: freteManual ? "Frete pago por você" : "Custo de envio", valor: envioAgora?.valor ?? 0, cor: "#14b8a6" },
     { nome: `Afiliado (${pct(afiliadoPct)})`, valor: (precoN * afiliadoPct) / 100, cor: "#a855f7" },
     { nome: `Publicidade (${pct(adsPct)})`, valor: (precoN * adsPct) / 100, cor: "#06b6d4" },
     { nome: `Imposto (${pct(num(imposto))})`, valor: r.impostos, cor: "#64748b" },
@@ -513,13 +537,6 @@ export default function CalculadoraCanal({ canal, publico = false }: { canal: Ca
                 <p className="mt-1 text-[11px] text-slate-500">Vale com ou sem publicidade</p>
               </div>
             )}
-            {cfgCanal.fretePago && (
-              <div>
-                <label className="label">Frete pago por você (R$)</label>
-                <input className="input" inputMode="decimal" value={frete} onChange={(e) => setFrete(e.target.value)} />
-                <p className="mt-1 text-[11px] text-slate-500">Envio que sai do seu bolso</p>
-              </div>
-            )}
             {cfgCanal.comissaoEditavel && (
               <div>
                 <label className="label">Comissão (%)</label>
@@ -548,7 +565,13 @@ export default function CalculadoraCanal({ canal, publico = false }: { canal: Ca
 
           {cfgCanal.fretePago && (
             <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-              <p className="mb-2 text-sm font-semibold">Peso e medidas</p>
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm font-semibold">Custo de envio do Mercado Livre</p>
+                <label className="flex items-center gap-1.5 text-xs text-slate-600">
+                  <input type="checkbox" checked={freteManual} onChange={(e) => setFreteManual(e.target.checked)} />
+                  Digitar o valor
+                </label>
+              </div>
               <div className="grid grid-cols-4 gap-2">
                 {([["Peso (kg)", peso, setPeso], ["Compr. (cm)", comp, setComp], ["Larg. (cm)", larg, setLarg], ["Alt. (cm)", alt, setAlt]] as const).map(([rot, val, set]) => (
                   <div key={rot}>
@@ -557,12 +580,62 @@ export default function CalculadoraCanal({ canal, publico = false }: { canal: Ca
                   </div>
                 ))}
               </div>
-              <p className="mt-2 text-xs text-slate-600">
-                {cubico > 0 || num(peso) > 0
-                  ? `Peso cúbico ${campo(Math.round(cubico * 1000) / 1000)} kg · peso que o frete considera ${campo(Math.round(faturavel * 1000) / 1000)} kg`
-                  : "Informe o peso e as 3 medidas para calcular o peso cúbico."}
+              <p className="mt-1 text-[11px] text-slate-500">
+                Da embalagem pronta para envio. No kit, o kit inteiro embalado: ele paga um envio só.{!publico && " Vem do armazém e é salvo junto."}
               </p>
-              {!publico && <p className="mt-1 text-[11px] text-slate-500">Vem do armazém e é salvo junto. A regra de frete por faixa de valor e peso entra aqui em seguida.</p>}
+              {freteManual ? (
+                <div className="mt-2">
+                  <label className="label">Custo de envio por venda (R$)</label>
+                  <input className="input" inputMode="decimal" value={frete} onChange={(e) => setFrete(e.target.value)} />
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    Para o que fica fora da tabela: Full Super, livros, categorias especiais, alimentos para animais, usados, anúncio grátis,
+                    atacado e reputação amarela, laranja ou vermelha.
+                  </p>
+                </div>
+              ) : (
+                <div className="mt-2 space-y-1.5">
+                  {!(pesoN > 0) ? (
+                    <p className="text-xs font-medium text-amber-700">Informe o peso para calcular o custo de envio. Sem ele, o envio não entra na conta.</p>
+                  ) : envioInfo ? (
+                    <>
+                      <p className="text-sm text-slate-800">
+                        <span className="font-semibold">{brl(envioInfo.valor)}</span> por venda (peso {envioInfo.faixaPeso}, {envioInfo.faixaPreco}).
+                      </p>
+                      {envioInfo.regra === "metade" && (
+                        <p className="text-xs text-slate-600">
+                          Abaixo de R$ 19 o envio é no máximo metade do preço: {brl(envioInfo.valor)} em vez de {brl(envioInfo.tabela)} da tabela.
+                        </p>
+                      )}
+                      {envioInfo.noLimite && (
+                        <p className="text-xs text-amber-700">
+                          O peso está bem no limite entre duas faixas, e o Mercado Livre não diz em qual ele entra. A conta usa a faixa {envioInfo.faixaPeso}; na
+                          faixa {envioInfo.noLimite.faixa}, o envio seria {brl(envioInfo.noLimite.valor)}.
+                        </p>
+                      )}
+                    </>
+                  ) : null}
+                  {pesoN > 0 && cubico > pesoN && (
+                    <p className="text-xs text-amber-700">
+                      Pelas medidas o pacote é volumoso (peso cúbico estimado de {campo(Math.round(cubico * 1000) / 1000)} kg). O Mercado Livre também considera as
+                      medidas, mas não publica a fórmula: confira o custo de envio no seu anúncio.
+                    </p>
+                  )}
+                  <label className="flex items-center gap-2 pt-1 text-sm">
+                    <input type="checkbox" checked={freteRapido} onChange={(e) => setFreteRapido(e.target.checked)} />
+                    Ofereço frete grátis rápido abaixo de R$ 79
+                  </label>
+                  {freteRapido && (
+                    <p className="text-[11px] text-slate-500">Abaixo de R$ 79 vale só essa tarifa, no lugar da faixa normal, com os valores da faixa de R$ 79 a 99,99.</p>
+                  )}
+                  <p className="text-[11px] text-slate-500">
+                    Tabela do Mercado Livre consultada em 23/12/2026, cobrada em todas as vendas, mesmo quando o comprador paga o envio. Vale para MercadoLíder,
+                    reputação verde ou sem reputação e produto novo, por Full, Coleta ou Agências.{" "}
+                    <a className="underline" href="https://www.mercadolivre.com.br/ajuda/40538" target="_blank" rel="noopener noreferrer">
+                      Ver a tabela
+                    </a>
+                  </p>
+                </div>
+              )}
             </div>
           )}
 

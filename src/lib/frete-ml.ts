@@ -1,6 +1,6 @@
 // Peso e medidas do produto para o frete do Mercado Livre.
-// Peso cúbico (kg) = comprimento x largura x altura (cm) / 6000. A regra de frete por faixa de
-// valor e peso entra aqui quando for definida; o peso faturável é o maior entre o real e o cúbico.
+// Peso cúbico (kg) = comprimento x largura x altura (cm) / 6000: só uma estimativa para avisar de pacote volumoso,
+// porque a página do Mercado Livre não publica a fórmula. O custo de envio (custoEnvioMl) usa o peso da embalagem.
 export const DIVISOR_CUBICO = 6000;
 
 export type Medidas = { pesoKg: number; comprimentoCm: number; larguraCm: number; alturaCm: number };
@@ -42,35 +42,35 @@ const ROTULO_PRECO_ENVIO = ["preço até R$ 18,99", "preço de R$ 19 a 48,99", "
 /** Custo em R$ por faixa de peso (linhas) e de preço (colunas, na ordem de FAIXAS_PRECO_ENVIO_ML). */
 export const TABELA_ENVIO_ML: { ate: number; rotulo: string; v: number[] }[] = [
   { ate: 0.3, rotulo: "até 0,3 kg", v: [5.65, 6.85, 8.15, 12.95, 14.95, 16.95, 19.05, 21.65] },
-  { ate: 0.5, rotulo: "0,3 a 0,5 kg", v: [5.95, 6.95, 8.25, 13.85, 16.15, 18.15, 20.45, 23.25] },
-  { ate: 1, rotulo: "0,5 a 1 kg", v: [6.05, 7.15, 8.45, 14.45, 16.85, 19.05, 21.35, 24.45] },
-  { ate: 1.5, rotulo: "1 a 1,5 kg", v: [6.15, 7.35, 8.65, 14.75, 17.15, 19.45, 21.75, 25.45] },
-  { ate: 2, rotulo: "1,5 a 2 kg", v: [6.25, 7.45, 8.75, 15.05, 17.65, 19.85, 22.25, 25.55] },
-  { ate: 3, rotulo: "2 a 3 kg", v: [6.35, 8.65, 9.15, 16.45, 19.15, 21.65, 24.35, 27.05] },
-  { ate: 4, rotulo: "3 a 4 kg", v: [6.45, 8.75, 9.75, 17.85, 20.75, 23.35, 26.35, 29.25] },
-  { ate: 5, rotulo: "4 a 5 kg", v: [6.55, 8.85, 10.25, 19.75, 22.85, 26.05, 29.25, 32.45] },
-  { ate: 6, rotulo: "5 a 6 kg", v: [6.65, 8.95, 10.35, 25.95, 29.15, 33.35, 36.45, 40.85] },
-  { ate: 7, rotulo: "6 a 7 kg", v: [6.75, 9.05, 10.45, 27.55, 31.65, 36.75, 40.85, 45.25] },
-  { ate: 8, rotulo: "7 a 8 kg", v: [6.85, 9.25, 10.55, 29.45, 34.35, 39.25, 44.15, 49.35] },
-  { ate: 9, rotulo: "8 a 9 kg", v: [6.95, 9.35, 10.65, 30.25, 35.25, 40.35, 45.35, 50.75] },
-  { ate: 10, rotulo: "9 a 10 kg", v: [7.05, 9.45, 10.85, 38.25, 45.05, 51.95, 58.75, 65.85] },
-  { ate: 11, rotulo: "10 a 11 kg", v: [7.05, 9.65, 11.05, 41.65, 48.55, 55.45, 62.35, 69.35] },
-  { ate: 13, rotulo: "11 a 13 kg", v: [7.15, 10.05, 11.45, 42.55, 49.75, 56.85, 63.85, 70.95] },
-  { ate: 15, rotulo: "13 a 15 kg", v: [7.25, 10.25, 11.65, 45.55, 52.95, 60.55, 68.15, 75.65] },
-  { ate: 17, rotulo: "15 a 17 kg", v: [7.35, 10.45, 11.85, 48.95, 56.55, 64.05, 71.35, 79.35] },
-  { ate: 20, rotulo: "17 a 20 kg", v: [7.45, 10.65, 12.05, 55.15, 64.35, 73.55, 82.75, 91.95] },
-  { ate: 25, rotulo: "20 a 25 kg", v: [7.65, 11.05, 12.25, 64.55, 75.75, 85.45, 96.25, 106.85] },
-  { ate: 30, rotulo: "25 a 30 kg", v: [7.75, 11.25, 12.45, 66.45, 76.05, 86.25, 97.15, 107.85] },
-  { ate: 40, rotulo: "30 a 40 kg", v: [7.85, 11.45, 12.65, 68.35, 79.65, 89.75, 100.05, 107.95] },
-  { ate: 50, rotulo: "40 a 50 kg", v: [7.95, 11.65, 12.85, 70.95, 81.85, 92.85, 103.45, 111.65] },
-  { ate: 60, rotulo: "50 a 60 kg", v: [8.05, 11.85, 13.05, 75.55, 87.25, 99.05, 110.25, 119.05] },
-  { ate: 70, rotulo: "60 a 70 kg", v: [8.15, 12.05, 13.25, 80.95, 93.75, 105.95, 118.05, 127.45] },
-  { ate: 80, rotulo: "70 a 80 kg", v: [8.25, 12.25, 13.45, 84.65, 97.95, 110.75, 123.35, 133.15] },
-  { ate: 90, rotulo: "80 a 90 kg", v: [8.35, 12.45, 13.65, 94.05, 108.35, 122.95, 136.95, 147.85] },
-  { ate: 100, rotulo: "90 a 100 kg", v: [8.45, 12.65, 13.85, 107.45, 124.85, 140.45, 156.45, 168.85] },
-  { ate: 125, rotulo: "100 a 125 kg", v: [8.55, 12.85, 14.05, 120.15, 138.95, 156.95, 174.85, 188.85] },
-  { ate: 150, rotulo: "125 a 150 kg", v: [8.65, 12.85, 14.25, 127.45, 147.05, 166.55, 185.55, 200.35] },
-  { ate: Infinity, rotulo: "mais de 150 kg", v: [8.75, 12.85, 14.45, 167.05, 193.35, 218.45, 243.45, 262.85] },
+  { ate: 0.5, rotulo: "de 0,3 a 0,5 kg", v: [5.95, 6.95, 8.25, 13.85, 16.15, 18.15, 20.45, 23.25] },
+  { ate: 1, rotulo: "de 0,5 a 1 kg", v: [6.05, 7.15, 8.45, 14.45, 16.85, 19.05, 21.35, 24.45] },
+  { ate: 1.5, rotulo: "de 1 a 1,5 kg", v: [6.15, 7.35, 8.65, 14.75, 17.15, 19.45, 21.75, 25.45] },
+  { ate: 2, rotulo: "de 1,5 a 2 kg", v: [6.25, 7.45, 8.75, 15.05, 17.65, 19.85, 22.25, 25.55] },
+  { ate: 3, rotulo: "de 2 a 3 kg", v: [6.35, 8.65, 9.15, 16.45, 19.15, 21.65, 24.35, 27.05] },
+  { ate: 4, rotulo: "de 3 a 4 kg", v: [6.45, 8.75, 9.75, 17.85, 20.75, 23.35, 26.35, 29.25] },
+  { ate: 5, rotulo: "de 4 a 5 kg", v: [6.55, 8.85, 10.25, 19.75, 22.85, 26.05, 29.25, 32.45] },
+  { ate: 6, rotulo: "de 5 a 6 kg", v: [6.65, 8.95, 10.35, 25.95, 29.15, 33.35, 36.45, 40.85] },
+  { ate: 7, rotulo: "de 6 a 7 kg", v: [6.75, 9.05, 10.45, 27.55, 31.65, 36.75, 40.85, 45.25] },
+  { ate: 8, rotulo: "de 7 a 8 kg", v: [6.85, 9.25, 10.55, 29.45, 34.35, 39.25, 44.15, 49.35] },
+  { ate: 9, rotulo: "de 8 a 9 kg", v: [6.95, 9.35, 10.65, 30.25, 35.25, 40.35, 45.35, 50.75] },
+  { ate: 10, rotulo: "de 9 a 10 kg", v: [7.05, 9.45, 10.85, 38.25, 45.05, 51.95, 58.75, 65.85] },
+  { ate: 11, rotulo: "de 10 a 11 kg", v: [7.05, 9.65, 11.05, 41.65, 48.55, 55.45, 62.35, 69.35] },
+  { ate: 13, rotulo: "de 11 a 13 kg", v: [7.15, 10.05, 11.45, 42.55, 49.75, 56.85, 63.85, 70.95] },
+  { ate: 15, rotulo: "de 13 a 15 kg", v: [7.25, 10.25, 11.65, 45.55, 52.95, 60.55, 68.15, 75.65] },
+  { ate: 17, rotulo: "de 15 a 17 kg", v: [7.35, 10.45, 11.85, 48.95, 56.55, 64.05, 71.35, 79.35] },
+  { ate: 20, rotulo: "de 17 a 20 kg", v: [7.45, 10.65, 12.05, 55.15, 64.35, 73.55, 82.75, 91.95] },
+  { ate: 25, rotulo: "de 20 a 25 kg", v: [7.65, 11.05, 12.25, 64.55, 75.75, 85.45, 96.25, 106.85] },
+  { ate: 30, rotulo: "de 25 a 30 kg", v: [7.75, 11.25, 12.45, 66.45, 76.05, 86.25, 97.15, 107.85] },
+  { ate: 40, rotulo: "de 30 a 40 kg", v: [7.85, 11.45, 12.65, 68.35, 79.65, 89.75, 100.05, 107.95] },
+  { ate: 50, rotulo: "de 40 a 50 kg", v: [7.95, 11.65, 12.85, 70.95, 81.85, 92.85, 103.45, 111.65] },
+  { ate: 60, rotulo: "de 50 a 60 kg", v: [8.05, 11.85, 13.05, 75.55, 87.25, 99.05, 110.25, 119.05] },
+  { ate: 70, rotulo: "de 60 a 70 kg", v: [8.15, 12.05, 13.25, 80.95, 93.75, 105.95, 118.05, 127.45] },
+  { ate: 80, rotulo: "de 70 a 80 kg", v: [8.25, 12.25, 13.45, 84.65, 97.95, 110.75, 123.35, 133.15] },
+  { ate: 90, rotulo: "de 80 a 90 kg", v: [8.35, 12.45, 13.65, 94.05, 108.35, 122.95, 136.95, 147.85] },
+  { ate: 100, rotulo: "de 90 a 100 kg", v: [8.45, 12.65, 13.85, 107.45, 124.85, 140.45, 156.45, 168.85] },
+  { ate: 125, rotulo: "de 100 a 125 kg", v: [8.55, 12.85, 14.05, 120.15, 138.95, 156.95, 174.85, 188.85] },
+  { ate: 150, rotulo: "de 125 a 150 kg", v: [8.65, 12.85, 14.25, 127.45, 147.05, 166.55, 185.55, 200.35] },
+  { ate: Infinity, rotulo: "acima de 150 kg", v: [8.75, 12.85, 14.45, 167.05, 193.35, 218.45, 243.45, 262.85] },
 ];
 
 export type CustoEnvioMl = {
@@ -88,9 +88,9 @@ export type CustoEnvioMl = {
 function calcularEnvio(preco: number, iPeso: number, rapido: boolean) {
   const linha = TABELA_ENVIO_ML[iPeso];
   const iPreco = FAIXAS_PRECO_ENVIO_ML.findIndex((a) => preco <= a + 1e-9);
-  const rapidoVale = rapido && preco < 79;
+  const rapidoVale = rapido && iPreco <= 2;
   const tabela = linha.v[rapidoVale ? 3 : iPreco];
-  const metade = !rapidoVale && preco < 19 && preco / 2 < tabela;
+  const metade = !rapidoVale && iPreco === 0 && preco / 2 < tabela;
   return { linha, iPreco, rapidoVale, tabela, metade, valor: Math.round((metade ? preco / 2 : tabela) * 100) / 100 };
 }
 
@@ -105,8 +105,20 @@ export function custoEnvioMl(preco: number, pesoKg: number, rapido = false): Cus
     valor: c.valor,
     tabela: c.tabela,
     faixaPeso: c.linha.rotulo,
-    faixaPreco: c.rapidoVale ? "frete grátis rápido (coluna de R$ 79 a 99,99)" : ROTULO_PRECO_ENVIO[c.iPreco],
+    faixaPreco: c.rapidoVale ? "frete grátis rápido" : ROTULO_PRECO_ENVIO[c.iPreco],
     regra: c.rapidoVale ? "rapido" : c.metade ? "metade" : "tabela",
     noLimite: deCima && deCima.valor !== c.valor ? { faixa: deCima.linha.rotulo, valor: deCima.valor } : null,
   };
+}
+
+/** Preços em que o custo de envio muda (para achar o preço mínimo faixa por faixa): limites da tabela e,
+ *  abaixo de R$ 19, onde metade do preço passa a ser maior que a tabela. */
+export function limitesEnvioMl(pesoKg: number): number[] {
+  const lim = FAIXAS_PRECO_ENVIO_ML.slice();
+  if (pesoKg > 0) {
+    const linha = TABELA_ENVIO_ML[TABELA_ENVIO_ML.findIndex((f) => pesoKg <= f.ate + 1e-9)];
+    const corte = linha.v[0] * 2;
+    if (corte < FAIXAS_PRECO_ENVIO_ML[0]) lim.push(corte);
+  }
+  return lim.sort((a, b) => a - b);
 }

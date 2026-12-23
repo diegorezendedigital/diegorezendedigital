@@ -29,7 +29,7 @@ export const CANAIS: Canal[] = [
       { ate: 79, comissao: 14, fixa: 6.75 },
       { ate: Infinity, comissao: 14, fixa: 0 },
     ],
-    nota: "Anúncio Clássico, comissão de 14% (varia por categoria, de 10% a 14%) e taxa fixa só abaixo de R$ 79.",
+    nota: "Anúncio Clássico, comissão de 14% (varia por categoria, de 10% a 14%) e taxa fixa só abaixo de R$ 79. O custo de envio entra à parte, pela tabela do Mercado Livre.",
   },
   {
     id: "shopee",
