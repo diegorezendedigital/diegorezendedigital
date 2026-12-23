@@ -244,3 +244,9 @@ Regra do Diego: peça da bermuda = R$ 20; kit = quantidade × R$ 20 (2 → R$ 40
 ## v2.165.0 — Pedidos: aviso de pedidos sem custo explica o motivo
 - Cada venda ganhou `armazem` ("sem_produto" | "sem_custo" | "com_custo"): o produto ligado à venda (`product_id`, se ainda existe) ou o produto do armazém com o mesmo SKU (sem diferenciar maiúsculas), e se ele tem custo. A carga dos pedidos agora lê `products.cost_price`.
 - O aviso "Você tem N pedidos sem ter informado o custo…" diz quantos são sem o produto cadastrado no armazém, quantos têm o produto no armazém sem custo e quantos já têm custo no armazém (é só reprocessar). Cada pedido conta uma vez, pelo pior item (sem produto > sem custo > reprocessar), então as partes somam o total.
+
+## v2.166.0 — Pedidos: cadastrar no armazém os produtos que faltam
+- A situação `armazem` da venda agora usa o mesmo `IndiceSku` do servidor (sem diferenciar acento, maiúscula, espaço/hífen), com peso 1 para produto com custo.
+- No aviso de pedidos sem custo, botão "Cadastrar no armazém (N SKUs)" quando há pedidos sem o produto no armazém. Abre um quadro com os SKUs distintos desses pedidos (agrupados por `chaveSku`, mais pedidos primeiro): marcar/desmarcar, nome (vem do título da venda) e custo de 1 unidade (kit: custo do kit inteiro), com quantos pedidos e unidades cada um tem. Pedidos sem SKU aparecem só como contagem (ligar o anúncio em Anúncios Marketplace).
+- "Cadastrar": `products.upsert` com `store_id` = `lojaAtual()`, `onConflict: "store_id,sku"`, `ignoreDuplicates: true` (nunca sobrescreve produto existente), estoque 0. Se algum entrou com custo, roda o "Reprocessar sem custo" do período (`modo: "sem_custo_atual"`); senão só recarrega e avisa para completar o custo depois.
+- Não testado com dados reais.

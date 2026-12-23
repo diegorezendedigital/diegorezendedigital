@@ -3,6 +3,8 @@
 import { Fragment, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { apiFetch, supabase } from "@/lib/supabase/client";
+import { lojaAtual } from "@/lib/loja";
+import { IndiceSku, chaveSku } from "@/lib/sku";
 import { sincronizarVendas } from "@/lib/sincronizar";
 import MarcaMP from "@/components/MarcaMP";
 import FaixaMarketplaces from "@/components/FaixaMarketplaces";
@@ -571,8 +573,8 @@ export default function PedidosPage() {
       const skus = new Map<string, string>((pr.data ?? []).map((x: { id: string; sku: string }) => [x.id, x.sku]));
       // Produto do armazém de cada venda: o ligado à venda ou, se não houver, o do mesmo SKU
       const custoProduto = new Map<string, number>((pr.data ?? []).map((x: { id: string; cost_price: number | null }) => [x.id, Number(x.cost_price) || 0]));
-      const normSku = (x: string) => x.trim().toUpperCase();
-      const produtoPorSku = new Map<string, string>((pr.data ?? []).filter((x: { sku: string | null }) => x.sku).map((x: { id: string; sku: string }) => [normSku(x.sku), x.id]));
+      const indiceArmazem = new IndiceSku<string>();
+      (pr.data ?? []).forEach((x: { id: string; sku: string | null; cost_price: number | null }) => indiceArmazem.add(x.sku, x.id, Number(x.cost_price) > 0 ? 1 : 0));
       // Venda antiga sem a conta gravada: usa a conta do anúncio
       const contaDoAnuncio = new Map<string, string>((a.data ?? []).filter((x: { ml_user_id?: string | null }) => x.ml_user_id).map((x: { id: string; ml_user_id: string }) => [x.id, x.ml_user_id]));
       setLinhas(
@@ -581,7 +583,7 @@ export default function PedidosPage() {
           const custo = Number(s.cost_price) || 0;
           const sobra = Number(s.profit) || 0;
           const skuVenda = s.sku || (s.product_id && skus.get(s.product_id)) || "";
-          const prodId = (s.product_id && custoProduto.has(s.product_id) ? s.product_id : null) || (skuVenda ? produtoPorSku.get(normSku(skuVenda)) ?? null : null);
+          const prodId = (s.product_id && custoProduto.has(s.product_id) ? s.product_id : null) || (skuVenda ? indiceArmazem.get(skuVenda) ?? null : null);
           return {
             id: s.id,
             data: s.sold_at,
@@ -693,6 +695,80 @@ export default function PedidosPage() {
     porPedido.forEach((v) => (c[v] += 1));
     return { reprocessar: c[0], semCusto: c[1], semProduto: c[2] };
   }, [baseFiltrada]);
+  // SKUs que vieram nos pedidos sem custo e não existem no armazém: dá para cadastrar daqui
+  type SemCadastro = { chave: string; sku: string; nome: string; pedidos: number; unidades: number };
+  const semCadastro = useMemo(() => {
+    const m = new Map<string, { chave: string; sku: string; nome: string; pedidos: Set<string>; unidades: number }>();
+    const semSku = new Set<string>();
+    baseFiltrada.forEach((l) => {
+      if (l.custo !== 0 || l.armazem !== "sem_produto") return;
+      const k = chaveSku(l.sku);
+      if (!k) return void semSku.add(l.pack || l.pedido);
+      const e = m.get(k) ?? { chave: k, sku: l.sku.trim(), nome: l.produto === "—" ? "" : l.produto, pedidos: new Set<string>(), unidades: 0 };
+      e.pedidos.add(l.pack || l.pedido);
+      e.unidades += l.qtd;
+      m.set(k, e);
+    });
+    const itens: SemCadastro[] = Array.from(m.values())
+      .map((e) => ({ chave: e.chave, sku: e.sku, nome: e.nome, pedidos: e.pedidos.size, unidades: e.unidades }))
+      .sort((a, b) => b.pedidos - a.pedidos || a.sku.localeCompare(b.sku));
+    return { itens, semSku: semSku.size };
+  }, [baseFiltrada]);
+  const [verCadastro, setVerCadastro] = useState(false);
+  const [cadastro, setCadastro] = useState<Record<string, { marcado: boolean; nome: string; custo: string }>>({});
+  const [cadastrando, setCadastrando] = useState(false);
+  const linhaCadastro = (x: SemCadastro) => cadastro[x.chave] ?? { marcado: true, nome: x.nome, custo: "" };
+  const mudarCadastro = (x: SemCadastro, mudanca: Partial<{ marcado: boolean; nome: string; custo: string }>) =>
+    setCadastro((c) => ({ ...c, [x.chave]: { ...linhaCadastro(x), ...mudanca } }));
+  async function cadastrarNoArmazem() {
+    setErro("");
+    setAviso("");
+    const escolhidos = semCadastro.itens.filter((x) => linhaCadastro(x).marcado);
+    if (!escolhidos.length) return setErro("Marque pelo menos um produto para cadastrar.");
+    const registros: { sku: string; name: string; cost_price: number }[] = [];
+    for (const x of escolhidos) {
+      const c = linhaCadastro(x);
+      const nome = c.nome.trim() || x.sku;
+      const txt = c.custo.trim();
+      const custo = txt ? Number(txt.replace(/R\$/gi, "").replace(/\./g, "").replace(",", ".").trim()) : 0;
+      if (!Number.isFinite(custo) || custo < 0) return setErro(`Custo inválido no SKU ${x.sku}: use só números, como 39,90.`);
+      registros.push({ sku: x.sku, name: nome, cost_price: Math.round(custo * 100) / 100 });
+    }
+    setCadastrando(true);
+    try {
+      const loja = await lojaAtual();
+      if (!loja) throw new Error("Sua sessão expirou. Entre de novo para cadastrar.");
+      const agora = new Date().toISOString();
+      for (let i = 0; i < registros.length; i += 200) {
+        // Nunca sobrescreve um produto que já exista com o mesmo SKU
+        const r = await supabase
+          .from("products")
+          .upsert(
+            registros.slice(i, i + 200).map((x) => ({ store_id: loja, sku: x.sku, name: x.name, cost_price: x.cost_price, stock_qty: 0, cost_updated_at: agora })),
+            { onConflict: "store_id,sku", ignoreDuplicates: true }
+          );
+        if (r.error) throw new Error(r.error.message);
+      }
+      const comCusto = registros.filter((x) => x.cost_price > 0).length;
+      setVerCadastro(false);
+      setCadastro({});
+      if (comCusto > 0) {
+        // Os pedidos recebem o custo atual dos produtos recém-cadastrados
+        await reprocessarSemCusto([]);
+        setAviso(
+          `${registros.length} ${registros.length === 1 ? "produto cadastrado" : "produtos cadastrados"} no armazém e pedidos reprocessados.` +
+            (comCusto < registros.length ? ` ${registros.length - comCusto} entraram sem custo: preencha em Produtos armazém e use Reprocessar sem custo.` : "")
+        );
+      } else {
+        await carregar();
+        setAviso(`${registros.length} ${registros.length === 1 ? "produto cadastrado" : "produtos cadastrados"} no armazém, sem custo. Preencha o custo em Produtos armazém e use Reprocessar sem custo.`);
+      }
+    } catch (e) {
+      setErro("Não consegui cadastrar os produtos. " + mensagemErro(e));
+    } finally {
+      setCadastrando(false);
+    }
+  }
   // Pedidos com prejuízo (soma do que sobrou de todos os itens do pedido abaixo de zero)
   const negativos = useMemo(() => {
     const soma = new Map<string, number>();
@@ -1263,10 +1339,103 @@ export default function PedidosPage() {
                   <>Nenhum pedido sem custo neste período.</>
                 )}
               </p>
-              <button className={soSemCusto ? "btn" : "btn-ghost"} onClick={() => setSoSemCusto(!soSemCusto)}>
-                {soSemCusto ? "Mostrar todos os pedidos" : "Ver só pedidos sem custo"}
-              </button>
+              <div className="flex flex-wrap gap-2">
+                {semCadastro.itens.length > 0 && (
+                  <button className={verCadastro ? "btn" : "btn-ghost"} onClick={() => setVerCadastro(!verCadastro)} aria-expanded={verCadastro} aria-controls="cadastro-armazem">
+                    Cadastrar no armazém ({semCadastro.itens.length} {semCadastro.itens.length === 1 ? "SKU" : "SKUs"})
+                  </button>
+                )}
+                <button className={soSemCusto ? "btn" : "btn-ghost"} onClick={() => setSoSemCusto(!soSemCusto)}>
+                  {soSemCusto ? "Mostrar todos os pedidos" : "Ver só pedidos sem custo"}
+                </button>
+              </div>
             </div>
+          )}
+
+          {verCadastro && semCadastro.itens.length > 0 && (
+            <section id="cadastro-armazem" aria-labelledby="cadastro-armazem-titulo" className="card space-y-3">
+              <div>
+                <h2 id="cadastro-armazem-titulo" className="text-base font-semibold text-slate-900">
+                  Cadastrar no armazém os produtos que faltam
+                </h2>
+                <p className="mt-1 text-sm text-slate-600">
+                  Estes SKUs vieram nos pedidos sem custo e não existem no armazém. Confira o nome e informe o custo de 1 unidade (para kit, o custo do kit inteiro: custo da peça × quantidade). Com custo, os pedidos são reprocessados e recebem o custo logo em seguida.
+                </p>
+              </div>
+              <div className="max-h-[60vh] overflow-auto rounded-xl border border-slate-200">
+                <table className="w-full text-sm">
+                  <thead className="sticky top-0 z-10 bg-slate-50 text-left text-xs text-slate-500">
+                    <tr>
+                      <th className="w-10 px-3 py-2">
+                        <input
+                          type="checkbox"
+                          aria-label="Marcar todos"
+                          checked={semCadastro.itens.every((x) => linhaCadastro(x).marcado)}
+                          onChange={(e) => {
+                            const v = e.target.checked;
+                            setCadastro((c) => {
+                              const novo = { ...c };
+                              semCadastro.itens.forEach((x) => (novo[x.chave] = { ...(c[x.chave] ?? { marcado: true, nome: x.nome, custo: "" }), marcado: v }));
+                              return novo;
+                            });
+                          }}
+                        />
+                      </th>
+                      <th className="px-3 py-2 font-medium">SKU</th>
+                      <th className="px-3 py-2 font-medium">Nome no armazém</th>
+                      <th className="px-3 py-2 font-medium">Custo de 1 un.</th>
+                      <th className="px-3 py-2 text-right font-medium">Nos pedidos</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {semCadastro.itens.map((x) => {
+                      const c = linhaCadastro(x);
+                      return (
+                        <tr key={x.chave} className="border-t border-slate-100">
+                          <td className="px-3 py-2">
+                            <input type="checkbox" aria-label={`Cadastrar o SKU ${x.sku}`} checked={c.marcado} onChange={(e) => mudarCadastro(x, { marcado: e.target.checked })} />
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-2 font-mono text-xs text-slate-700">{x.sku}</td>
+                          <td className="px-3 py-2">
+                            <input className="input !py-1.5" aria-label={`Nome do produto ${x.sku}`} value={c.nome} onChange={(e) => mudarCadastro(x, { nome: e.target.value })} disabled={!c.marcado} />
+                          </td>
+                          <td className="px-3 py-2">
+                            <input
+                              className="input !w-28 !py-1.5 tabular-nums"
+                              inputMode="decimal"
+                              placeholder="0,00"
+                              aria-label={`Custo de 1 unidade do SKU ${x.sku}`}
+                              value={c.custo}
+                              onChange={(e) => mudarCadastro(x, { custo: e.target.value })}
+                              disabled={!c.marcado}
+                            />
+                          </td>
+                          <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums text-slate-600">
+                            {x.pedidos} {x.pedidos === 1 ? "pedido" : "pedidos"} · {x.unidades} un.
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              {semCadastro.semSku > 0 && (
+                <p className="text-xs text-slate-500">
+                  {semCadastro.semSku} {semCadastro.semSku === 1 ? "pedido não tem" : "pedidos não têm"} SKU: ligue o anúncio a um produto em Produtos &gt; Anúncios Marketplace.
+                </p>
+              )}
+              <div className="flex flex-wrap items-center gap-2">
+                <button className="btn" onClick={cadastrarNoArmazem} disabled={cadastrando || reprocessandoCustos}>
+                  {cadastrando
+                    ? "Cadastrando…"
+                    : `Cadastrar ${semCadastro.itens.filter((x) => linhaCadastro(x).marcado).length} no armazém`}
+                </button>
+                <button className="btn-ghost" onClick={() => setVerCadastro(false)} disabled={cadastrando}>
+                  Cancelar
+                </button>
+                <span className="text-xs text-slate-500">Produto sem custo entra com custo zero; dá para completar depois em Produtos armazém.</span>
+              </div>
+            </section>
           )}
 
           {(ordem.col !== ORDEM_PADRAO.col || ordem.dir !== ORDEM_PADRAO.dir) && (
