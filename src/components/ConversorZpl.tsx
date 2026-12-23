@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { converterZpl, lerArquivos, type Conversao, type EntradaZpl } from "@/lib/zpl/converter";
-import { volumeMagalu100x150 } from "@/lib/zpl/magalu-volume";
 import { ehTamanhoPadrao, type FormatoPdf } from "@/lib/zpl/pdf";
 
 type Fonte = { tipo: "arquivos"; entradas: EntradaZpl[] } | { tipo: "texto"; texto: string };
@@ -76,13 +75,8 @@ function MiniPagina({ formato }: { formato: FormatoPdf }) {
 }
 
 // alturaSemLLmm: altura das etiquetas cujo ZPL não traz ^LL (a de volume da Magalu tem só a largura)
-// semGirar: a etiqueta deitada não é girada; no 100 × 150 ela fica no alto da página
-// volumeMagalu: no 100 × 150 a etiqueta de volume da Magalu é montada em pé, do tamanho exato da página
-export default function ConversorZpl({
-  alturaSemLLmm,
-  semGirar,
-  volumeMagalu,
-}: { alturaSemLLmm?: number; semGirar?: boolean; volumeMagalu?: boolean } = {}) {
+// semGirar: a etiqueta deitada não é girada (volume da Magalu); no 100 × 150 ela fica no alto da página
+export default function ConversorZpl({ alturaSemLLmm, semGirar }: { alturaSemLLmm?: number; semGirar?: boolean } = {}) {
   const [fonte, setFonte] = useState<Fonte | null>(null);
   const [texto, setTexto] = useState("");
   const [formato, setFormato] = useState<FormatoPdf>("100x150");
@@ -114,8 +108,7 @@ export default function ConversorZpl({
   useEffect(() => {
     if (!fonte) return;
     const id = ++rodada.current;
-    const lidas: EntradaZpl[] = fonte.tipo === "arquivos" ? fonte.entradas : [{ nome: "texto colado", texto: fonte.texto }];
-    const entradas = volumeMagalu && formato === "100x150" ? lidas.map((e) => ({ nome: e.nome, texto: volumeMagalu100x150(e.texto).texto })) : lidas;
+    const entradas: EntradaZpl[] = fonte.tipo === "arquivos" ? fonte.entradas : [{ nome: "texto colado", texto: fonte.texto }];
     setStatus("convertendo");
     setMensagem("");
     setProgresso({ feitas: 0, total: 0 });

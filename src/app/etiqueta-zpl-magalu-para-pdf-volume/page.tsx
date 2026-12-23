@@ -36,7 +36,7 @@ const PERGUNTAS = [
   },
   {
     p: "A etiqueta da Magalu sai girada no 100x150?",
-    r: "Não. No PDF 100x150 mm a etiqueta é montada em pé, do tamanho exato da página (10 × 15 cm), com os mesmos dados e o mesmo código de barras da Magalu, em letras maiores. Na folha A4 ela sai como a Magalu gera, deitada (10 × 5,6 cm), uma em cada parte da folha.",
+    r: "Não. A etiqueta de volume da Magalu é deitada (10 cm de largura por cerca de 5,6 cm de altura) e sai assim mesmo, sem girar: no PDF 100x150 mm ela fica no tamanho real, no alto da página. Na folha A4 vai uma em cada parte.",
   },
   {
     p: "Posso converter várias etiquetas de uma vez?",
@@ -88,13 +88,13 @@ export default function EtiquetaZplMagaluPage() {
           Etiqueta ZPL da Magalu para PDF
         </h1>
         <p className="mt-4 max-w-2xl text-lg leading-relaxed text-ink/70">
-          Converta a etiqueta de volume (caixa) do agendamento do Full da Magalu em PDF 100x150 mm ou em folha A4 dividida por etiqueta. No 100x150
-          a etiqueta é montada em pé, do tamanho exato da página, com os mesmos dados e o mesmo código de barras. Sem cadastro, e o arquivo não sai do seu navegador.
+          Converta a etiqueta de volume (caixa) do agendamento do Full da Magalu em PDF 100x150 mm ou em folha A4 dividida por etiqueta. A etiqueta
+          sai deitada, como a Magalu gera, sem girar. Sem cadastro, e o arquivo não sai do seu navegador.
         </p>
       </section>
 
       <section className="mx-auto max-w-4xl px-6 pb-14">
-        <ConversorZpl alturaSemLLmm={56} semGirar volumeMagalu />
+        <ConversorZpl alturaSemLLmm={56} semGirar />
       </section>
 
       <section className="border-t border-line">
