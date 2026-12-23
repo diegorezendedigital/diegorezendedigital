@@ -1,0 +1,21 @@
+// Extrato real de um pedido, buscado no marketplace quando o painel do pedido abre (usado no servidor e na tela)
+
+export type TipoLinhaExtrato = "comissao" | "fixa" | "afiliado" | "servico" | "imposto" | "outro";
+
+// Um valor cobrado no pedido, sempre positivo (o que saiu da venda)
+export type LinhaExtrato = { rotulo: string; valor: number; tipo: TipoLinhaExtrato; detalhe?: string };
+
+export type Extrato = {
+  mp: string;
+  situacao: "real" | "estimado"; // estimado: a TikTok ainda não liquidou o pedido
+  fonte: string; // de onde vieram os números, em linguagem do cliente
+  linhas: LinhaExtrato[]; // somadas no total
+  total: number;
+  extras: LinhaExtrato[]; // outros valores do extrato que não entram na soma (mostrados para conferência)
+  resumo: { frete?: number; repasse?: number };
+  pedidos: string[];
+};
+
+export type RespostaExtrato =
+  | { ok: true; extrato: Extrato; gravado: number }
+  | { ok: false; motivo: "sem_conexao" | "sem_extrato" | "erro"; mensagem: string };

@@ -1628,6 +1628,7 @@ export default function PedidosPage() {
 
       {pedidoAberto && (
         <PainelPedido
+          key={pedidoAberto.pedido}
           pedido={pedidoAberto}
           loja={nomeLoja(pedidoAberto.contaId)}
           onFechar={() => {

@@ -193,3 +193,12 @@ Regra do Diego: peça da bermuda = R$ 20; kit = quantidade × R$ 20 (2 → R$ 40
 
 ## v2.158.1 — Pedidos: coluna Pedido alinhada
 - A célula Pedido virou uma grade com colunas fixas (logo 18px, número 8.5rem, copiar 24px, loja flexível, horário 2.75rem ou 5.25rem na lista sem dias): número, copiar, loja e horário ficam alinhados de uma linha para outra. Coluna em 24% e tabela com `min-w-[1680px]`.
+
+## v2.159.0 — Painel do pedido: comissão pelo extrato real do marketplace
+- Rota nova `POST /api/vendas/extrato` (`src/app/api/vendas/extrato/route.ts`), só leitura: recebe `sale_ids` do pedido aberto, confere que são do usuário (`store_id`), do mesmo marketplace e da mesma conta (`ml_user_id`, ou a conta do anúncio em venda antiga) e busca no marketplace. Devolve `RespostaExtrato` (`src/lib/extrato.ts`) com o total gravado na venda para comparar.
+- `src/lib/server/extrato-venda.ts`:
+  - Mercado Livre: `GET /orders/{id}` de cada pedido do pacote; tarifa real = `sale_fee` × quantidade; percentual e custo fixo separados com `taxaDoAnuncio` (listing_prices da categoria e do tipo de anúncio; avisa quando o percentual cobrado difere da tabela atual).
+  - Shopee: `get_escrow_detail` (comissão, taxa de serviço, transação, cartão, cupom do vendedor, comissão do afiliado AMS; outros campos de tarifa aparecem fora da soma), frete líquido e `escrow_amount` (você recebe).
+  - TikTok Shop: `statement_transactions` (liquidado) ou `orders/unsettled` na janela de ±10 min da criação (estimado); lê cada taxa dos objetos `*fee*tax*breakdown*`, sinal pelo total do extrato, receita, frete e repasse.
+- Painel (`PainelPedido.tsx`): busca ao abrir (cache de 10 min na sessão), mostra a divisão pela tabela enquanto carrega ou se falhar (com o motivo), selo "Valores reais da …" ou "Estimado pela TikTok", total do extrato, aviso quando difere do gravado, frete e "você recebe", outros valores fora da soma, de onde vêm os números. A página remonta o painel por pedido (`key`).
+- Não testado com contas reais (sem acesso daqui às APIs dos marketplaces). Erros técnicos vão para o log do servidor; o cliente vê mensagem simples.

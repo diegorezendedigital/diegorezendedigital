@@ -6,6 +6,8 @@ import EtiquetaAfiliado from "@/components/EtiquetaAfiliado";
 import { situacaoAfiliado } from "@/lib/criador";
 import { brl, pct } from "@/lib/types";
 import { CANAIS, faixaDoPreco, type Canal } from "@/lib/taxas-publicas";
+import { apiFetch } from "@/lib/supabase/client";
+import type { RespostaExtrato } from "@/lib/extrato";
 
 // Painel lateral da tela de Pedidos: tudo de um pedido (itens, conta da venda até o que sobrou, origem e frete do comprador)
 // e a edição do custo de cada item. Abre ao clicar no pedido na tabela; fecha no X, no fundo escuro ou com Esc.
@@ -119,12 +121,41 @@ const FONTE: Record<string, string> = {
     "O total é a tarifa de venda que o Mercado Livre informa no pedido. O percentual depende do tipo de anúncio (Clássico ou Premium) e da categoria; o custo fixo por unidade segue a tabela do Mercado Livre.",
 };
 const numero = (txt: string) => Number(txt.replace(/\./g, "").replace(",", "."));
+// Extrato já buscado nesta sessão (10 minutos), para não chamar o marketplace de novo ao reabrir o mesmo pedido
+const cacheExtrato = new Map<string, { quando: number; r: RespostaExtrato }>();
+const NO_MP: Record<string, string> = { mercado_livre: "no Mercado Livre", shopee: "na Shopee", tiktok_shop: "na TikTok Shop" };
+const DO_MP: Record<string, string> = { mercado_livre: "do Mercado Livre", shopee: "da Shopee", tiktok_shop: "da TikTok Shop" };
 
 export default function PainelPedido<I extends ItemPainel>({ pedido: l, loja, onFechar, retorno, edicao, onEditar, onCancelar, onValor, onSenha, onSalvar }: Props<I>) {
   const fechar = useRef<HTMLButtonElement>(null);
   const aoFechar = useRef(onFechar);
   aoFechar.current = onFechar;
   const [copiado, setCopiado] = useState(false);
+
+  // Extrato real do pedido no marketplace (busca ao abrir; se falhar, fica a divisão pela tabela)
+  const chaveExtrato = l.itens
+    .map((i) => i.id)
+    .sort()
+    .join(",");
+  const [extrato, setExtrato] = useState<RespostaExtrato | "carregando">(() => {
+    const c = cacheExtrato.get(chaveExtrato);
+    return c && Date.now() - c.quando < 10 * 60 * 1000 ? c.r : "carregando";
+  });
+  useEffect(() => {
+    if (extrato !== "carregando") return;
+    let vivo = true;
+    apiFetch<RespostaExtrato>("/api/vendas/extrato", { method: "POST", body: JSON.stringify({ sale_ids: chaveExtrato.split(",") }) })
+      .then((r) => {
+        if (r.ok) cacheExtrato.set(chaveExtrato, { quando: Date.now(), r });
+        if (vivo) setExtrato(r);
+      })
+      .catch((e) => {
+        if (vivo) setExtrato({ ok: false, motivo: "erro", mensagem: e instanceof Error && e.message ? e.message : "Não deu para buscar o extrato agora." });
+      });
+    return () => {
+      vivo = false;
+    };
+  }, [chaveExtrato, extrato]);
 
   // Só ao abrir: foco no X e Esc fecha (a função muda a cada render da página; o ref evita roubar o foco de quem digita)
   useEffect(() => {
@@ -210,6 +241,8 @@ export default function PainelPedido<I extends ItemPainel>({ pedido: l, loja, on
       : sit.origem
       ? `${sit.origem}: o marketplace não informou comissão de afiliado`
       : "sem afiliado nesta venda";
+  const ex = extrato !== "carregando" && extrato.ok ? extrato.extrato : null;
+  const gravado = extrato !== "carregando" && extrato.ok ? extrato.gravado : null;
   type LinhaComissao = { rotulo: string; detalhe: string; valor: number };
   const linhasComissao: LinhaComissao[] = [
     { rotulo: l.mp === "mercado_livre" ? "Tarifa de venda (percentual)" : "Comissão percentual", detalhe: detalhePercentual, valor: cPercentual },
@@ -377,15 +410,34 @@ export default function PainelPedido<I extends ItemPainel>({ pedido: l, loja, on
             ))}
           </section>
 
-          <section aria-labelledby="painel-comissao">
-            <h3 id="painel-comissao" className="mb-1.5 text-[13px] font-semibold text-slate-600">
-              Comissão em detalhe
-            </h3>
-            {linhasComissao.map((c, k) => (
-              <div key={c.rotulo} className={`flex items-start justify-between gap-3 py-2.5 ${k === 0 ? "" : "border-t border-slate-100"}`}>
+          <section aria-labelledby="painel-comissao" aria-busy={extrato === "carregando"}>
+            <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-2">
+              <h3 id="painel-comissao" className="text-[13px] font-semibold text-slate-600">
+                Comissão em detalhe
+              </h3>
+              {ex ? (
+                <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${ex.situacao === "real" ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-800"}`}>
+                  {ex.situacao === "real" ? `Valores reais ${DO_MP[l.mp] ?? "do marketplace"}` : "Estimado pela TikTok"}
+                </span>
+              ) : extrato !== "carregando" ? (
+                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600">Pela tabela de taxas</span>
+              ) : null}
+            </div>
+            {extrato === "carregando" && (
+              <p role="status" className="mb-1 text-xs text-slate-500">
+                Buscando o extrato do pedido {NO_MP[l.mp] ?? "no marketplace"}… Enquanto isso, a divisão pela tabela de taxas.
+              </p>
+            )}
+            {extrato !== "carregando" && !extrato.ok && (
+              <p className="mb-1 rounded-lg bg-amber-50 px-3 py-2 text-xs leading-snug text-amber-900">
+                {extrato.mensagem} Abaixo, a divisão pela tabela de taxas.
+              </p>
+            )}
+            {(ex ? ex.linhas : linhasComissao).map((c, k) => (
+              <div key={`${c.rotulo}-${k}`} className={`flex items-start justify-between gap-3 py-2.5 ${k === 0 ? "" : "border-t border-slate-100"}`}>
                 <div className="min-w-0">
                   <p className="text-sm text-slate-800">{c.rotulo}</p>
-                  <p className="mt-0.5 text-xs leading-snug text-slate-500">{c.detalhe}</p>
+                  {c.detalhe && <p className="mt-0.5 text-xs leading-snug text-slate-500">{c.detalhe}</p>}
                 </div>
                 <div className="shrink-0 text-right tabular-nums">
                   <p className="text-sm text-slate-900">{brl(c.valor)}</p>
@@ -394,13 +446,48 @@ export default function PainelPedido<I extends ItemPainel>({ pedido: l, loja, on
               </div>
             ))}
             <div className="flex items-baseline justify-between gap-3 border-t border-slate-300 py-2.5 tabular-nums">
-              <span className="text-sm font-semibold text-slate-900">Total descontado da venda</span>
+              <span className="text-sm font-semibold text-slate-900">{ex ? "Total cobrado no extrato" : "Total descontado da venda"}</span>
               <span className="flex items-baseline gap-3 whitespace-nowrap">
-                <span className="text-xs text-slate-500">{pctDe(l.comissao, l.preco)}</span>
-                <span className="min-w-[96px] text-right text-sm font-semibold text-slate-900">{brl(l.comissao)}</span>
+                <span className="text-xs text-slate-500">{pctDe(ex ? ex.total : l.comissao, l.preco)}</span>
+                <span className="min-w-[96px] text-right text-sm font-semibold text-slate-900">{brl(ex ? ex.total : l.comissao)}</span>
               </span>
             </div>
-            {l.itens.length > 1 && (
+            {ex && gravado != null && Math.abs(ex.total - gravado) > 0.05 && (
+              <p className="mb-1 rounded-lg bg-slate-50 px-3 py-2 text-xs leading-snug text-slate-600">
+                Na venda está gravado {brl(gravado)} de comissão: é o valor usado na conta do lucro. Ele é atualizado quando os pedidos são sincronizados de novo.
+              </p>
+            )}
+            {ex && (ex.resumo.frete != null || ex.resumo.repasse != null) && (
+              <div className="mt-1 grid grid-cols-2 gap-3 rounded-xl bg-slate-50 p-3 text-xs tabular-nums">
+                {ex.resumo.frete != null && (
+                  <div>
+                    <p className="text-slate-500">Frete no extrato</p>
+                    <p className="mt-0.5 text-sm text-slate-900">{brl(ex.resumo.frete)}</p>
+                  </div>
+                )}
+                {ex.resumo.repasse != null && (
+                  <div>
+                    <p className="text-slate-500">{ex.situacao === "real" ? "Você recebe (extrato)" : "Você deve receber"}</p>
+                    <p className="mt-0.5 text-sm font-semibold text-slate-900">{brl(ex.resumo.repasse)}</p>
+                  </div>
+                )}
+              </div>
+            )}
+            {ex && ex.extras.length > 0 && (
+              <div className="mt-2 rounded-xl border border-slate-200 p-3">
+                <p className="mb-1 text-xs font-medium text-slate-600">Outros valores no extrato (fora da soma acima)</p>
+                {ex.extras.map((c, k) => (
+                  <div key={`${c.rotulo}-${k}`} className="flex items-baseline justify-between gap-3 py-0.5 text-xs">
+                    <span className="min-w-0 text-slate-600">
+                      {c.rotulo}
+                      {c.detalhe ? <span className="text-slate-400"> · {c.detalhe}</span> : null}
+                    </span>
+                    <span className="shrink-0 tabular-nums text-slate-700">{brl(c.valor)}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+            {!ex && l.itens.length > 1 && (
               <div className="mt-1 rounded-xl bg-slate-50 p-3">
                 <p className="mb-1.5 text-xs font-medium text-slate-600">Por item</p>
                 {partes.map((x) => (
@@ -415,7 +502,7 @@ export default function PainelPedido<I extends ItemPainel>({ pedido: l, loja, on
                 ))}
               </div>
             )}
-            <p className="mt-2 text-xs leading-relaxed text-slate-500">{FONTE[l.mp] ?? "Valores informados pelo marketplace no pedido."}</p>
+            <p className="mt-2 text-xs leading-relaxed text-slate-500">{ex ? ex.fonte : FONTE[l.mp] ?? "Valores informados pelo marketplace no pedido."}</p>
           </section>
 
           <section className="grid grid-cols-2 gap-2.5">
