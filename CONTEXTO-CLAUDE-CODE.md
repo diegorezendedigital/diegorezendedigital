@@ -190,3 +190,6 @@ Regra do Diego: peça da bermuda = R$ 20; kit = quantidade × R$ 20 (2 → R$ 40
 - `src/app/dashboard/pedidos/page.tsx`: acima de 50 pedidos a lista (computador e celular) vem em páginas de 50, 100 ou 200 (`Paginacao`, `OPCOES_POR_PAGINA`), com "Mostrando X a Y de N pedidos", Anterior/Próxima e números de página. Volta para a página 1 quando muda período, busca, filtros, ordem ou itens por página; salvar um custo mantém a página.
 - O resumo do topo e o total do rodapé ("Total do período") continuam somando o período inteiro. Cabeçalho e subtotal de cada dia somam o dia inteiro; dia que continua na outra página mostra "(continuação)" e o subtotal só aparece onde o dia termina.
 - Não conferido com dados reais na tela.
+
+## v2.158.1 — Pedidos: coluna Pedido alinhada
+- A célula Pedido virou uma grade com colunas fixas (logo 18px, número 8.5rem, copiar 24px, loja flexível, horário 2.75rem ou 5.25rem na lista sem dias): número, copiar, loja e horário ficam alinhados de uma linha para outra. Coluna em 24% e tabela com `min-w-[1680px]`.

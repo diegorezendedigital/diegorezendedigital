@@ -1312,23 +1312,23 @@ export default function PedidosPage() {
             ) : visiveis.length === 0 ? (
               <p className="p-5 text-sm text-slate-500">Nenhum pedido neste período. Escolha outras datas ou reprocesse os pedidos.</p>
             ) : (
-              <table className="w-full min-w-[1640px] table-fixed whitespace-nowrap text-[13px]">
+              <table className="w-full min-w-[1680px] table-fixed whitespace-nowrap text-[13px]">
                 <colgroup>
-                  <col style={{ width: "22.5%" }} />
-                  <col style={{ width: "12.45%" }} />
-                  <col style={{ width: "5.85%" }} />
-                  <col style={{ width: "2.7%" }} />
-                  <col style={{ width: "5.45%" }} />
-                  <col style={{ width: "5.45%" }} />
-                  <col style={{ width: "5.45%" }} />
-                  <col style={{ width: "5.85%" }} />
-                  <col style={{ width: "4.5%" }} />
-                  <col style={{ width: "4.95%" }} />
-                  <col style={{ width: "4.95%" }} />
-                  <col style={{ width: "4.95%" }} />
-                  <col style={{ width: "5.45%" }} />
-                  <col style={{ width: "4.75%" }} />
-                  <col style={{ width: "4.75%" }} />
+                  <col style={{ width: "24%" }} />
+                  <col style={{ width: "12.7%" }} />
+                  <col style={{ width: "5.7%" }} />
+                  <col style={{ width: "2.6%" }} />
+                  <col style={{ width: "5.3%" }} />
+                  <col style={{ width: "5.3%" }} />
+                  <col style={{ width: "5.3%" }} />
+                  <col style={{ width: "5.7%" }} />
+                  <col style={{ width: "4.4%" }} />
+                  <col style={{ width: "4.8%" }} />
+                  <col style={{ width: "4.8%" }} />
+                  <col style={{ width: "4.8%" }} />
+                  <col style={{ width: "5.3%" }} />
+                  <col style={{ width: "4.65%" }} />
+                  <col style={{ width: "4.65%" }} />
                 </colgroup>
                 <thead>
                   <tr className="text-left text-[12px] font-medium text-slate-500">
@@ -1382,25 +1382,27 @@ export default function PedidosPage() {
                       return (
                         <tr key={l.id} onClick={() => { setAberto(l.pedido); setEditId(null); setRetornoCusto(null); }} className={`cursor-pointer border-t border-slate-100 ${aberto === l.pedido ? "bg-sky-50" : "hover:bg-slate-50"}`}>
                           <td className="py-2.5 pl-4 pr-2">
-                            <div className="flex items-center gap-3 overflow-hidden whitespace-nowrap">
+                            {/* Colunas fixas dentro da célula: número, copiar, loja e horário ficam alinhados de uma linha para outra */}
+                            <div
+                              className="grid items-center gap-x-3 overflow-hidden whitespace-nowrap"
+                              style={{ gridTemplateColumns: `18px 8.5rem 24px minmax(0, 1fr) ${b.titulo ? "2.75rem" : "5.25rem"}` }}
+                            >
                               <MarcaMP mp={l.mp} tamanho={18} />
-                              <span className="flex shrink-0 items-center gap-1">
-                                <button
-                                  type="button"
-                                  className="tabular-nums hover:underline"
-                                  title={`Pedido ${l.pedido}${l.pedidosML.length > 1 ? ` · pacote: ${l.pedidosML.join(", ")}` : ""}`}
-                                  aria-label={`Abrir o pedido ${l.pedido}`}
-                                >
-                                  {l.pedido}
-                                </button>
+                              <button
+                                type="button"
+                                className="truncate text-left tabular-nums hover:underline"
+                                title={`Pedido ${l.pedido}${l.pedidosML.length > 1 ? ` · pacote: ${l.pedidosML.join(", ")}` : ""}`}
+                                aria-label={`Abrir o pedido ${l.pedido}`}
+                              >
+                                {l.pedido}
+                              </button>
+                              <span className="-ml-2">
                                 <BotaoCopiar texto={l.pedido} rotulo={`Copiar o número do pedido ${l.pedido}`} />
                               </span>
-                              {loja && (
-                                <span className="min-w-0 truncate" title={`Loja ${loja}`}>
-                                  {loja}
-                                </span>
-                              )}
-                              <span className="shrink-0 tabular-nums">{quando}</span>
+                              <span className="truncate" title={loja ? `Loja ${loja}` : undefined}>
+                                {loja}
+                              </span>
+                              <span className="tabular-nums">{quando}</span>
                             </div>
                           </td>
                           <td className="px-2 py-2.5">
