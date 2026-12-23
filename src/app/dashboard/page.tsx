@@ -36,6 +36,8 @@ import { alertasDeContas } from "@/lib/alertas-contas";
 
 type AnunciosConta = { id: string; nome: string; ativos: number | null; erro?: string };
 type AnunciosResumo = { mercado_livre: AnunciosConta[]; shopee: AnunciosConta[]; tiktok: AnunciosConta[] };
+type AdsMes = { gasto: number; receita: number; contas: number; sem_leitura: number };
+type AdsMesResumo = { mes: string; mercado_livre: AdsMes; shopee: AdsMes; tiktok_shop: AdsMes };
 type Periodo = "hoje" | "ontem" | "7d" | "mes";
 
 const TZ = "America/Sao_Paulo";
@@ -244,6 +246,7 @@ export default function InicioPage() {
   const [shopee, setShopee] = useState<LojaShopee[] | null>(null);
   const [tiktok, setTiktok] = useState<LojaTikTok[] | null>(null);
   const [anuncios, setAnuncios] = useState<AnunciosResumo | null>(null);
+  const [adsMes, setAdsMes] = useState<AdsMesResumo | null | false>(null);
   const [contasShopee, setContasShopee] = useState<ContaShopee[]>([]);
   const [nome, setNome] = useState("");
   const [nomeLoja, setNomeLoja] = useState("");
@@ -280,6 +283,7 @@ export default function InicioPage() {
       }
     })();
     apiFetch<{ accounts: ContaML[] }>("/api/ml/status").then((r) => setMl(r.accounts)).catch(() => setMl([]));
+    apiFetch<AdsMesResumo>("/api/ads/mes").then((r) => setAdsMes(r)).catch(() => setAdsMes(false));
     apiFetch<AnunciosResumo>("/api/anuncios/resumo").then((r) => setAnuncios(r)).catch(() => setAnuncios({ mercado_livre: [], shopee: [], tiktok: [] }));
     apiFetch<{ lojas: LojaTikTok[] }>("/api/tiktok/saude").then((r) => setTiktok(r.lojas)).catch(() => setTiktok([]));
     apiFetch<{ lojas: LojaShopee[] }>("/api/shopee/saude").then((r) => setShopee(r.lojas)).catch(() => setShopee([]));
@@ -391,6 +395,31 @@ export default function InicioPage() {
     { k: "ticket", t: "Ticket médio", v: brl(a.ticket), d: <Delta a={a.ticket} b={b.ticket} />, s: calc.ultimos7.map((x) => x.ticket), cor: "#ec4899" },
     { k: "unidades", t: "Unidades vendidas", v: String(a.unidades), d: <Delta a={a.unidades} b={b.unidades} />, s: calc.ultimos7.map((x) => x.unidades), cor: "#64748b" },
   ] as const;
+
+  // TACOS = gasto em ads ÷ faturamento (vendas) no mesmo mês e no mesmo marketplace
+  const tacos = useMemo(() => {
+    if (!adsMes) return null;
+    const mesAtual = dia(new Date()).slice(0, 7);
+    const fat: Record<string, number> = {};
+    (vendas ?? []).forEach((v) => {
+      if (dia(new Date(v.sold_at)).slice(0, 7) !== mesAtual) return;
+      const k = v.marketplace_id || "mercado_livre";
+      fat[k] = (fat[k] ?? 0) + (v.sale_price ?? 0);
+    });
+    const linha = (mp: "mercado_livre" | "shopee" | "tiktok_shop", chaveVenda: string) => {
+      const ads = adsMes[mp];
+      const faturamento = fat[chaveVenda] ?? 0;
+      return { gasto: ads.gasto, faturamento, tacos: faturamento > 0 ? ads.gasto / faturamento : null, contas: ads.contas, sem_leitura: ads.sem_leitura };
+    };
+    const porMp = [
+      { mp: "mercado_livre", rotulo: "Mercado Livre", ...linha("mercado_livre", "mercado_livre") },
+      { mp: "shopee", rotulo: "Shopee", ...linha("shopee", "shopee") },
+      { mp: "tiktok_shop", rotulo: "TikTok Shop", ...linha("tiktok_shop", "tiktok_shop") },
+    ];
+    const gastoT = porMp.reduce((t, x) => t + x.gasto, 0);
+    const fatT = porMp.reduce((t, x) => t + x.faturamento, 0);
+    return { porMp, gasto: gastoT, faturamento: fatT, tacos: fatT > 0 ? gastoT / fatT : null };
+  }, [adsMes, vendas]);
 
   const alertasContas = useMemo(() => alertasDeContas(ml, shopee, tiktok), [ml, shopee, tiktok]);
 
@@ -594,6 +623,54 @@ export default function InicioPage() {
             </ol>
           )}
         </div>
+      </div>
+
+      {/* Ads no mês e TACOS */}
+      <div>
+        <h2 className="mb-3 font-semibold text-slate-900">Ads no mês</h2>
+        {adsMes === false ? (
+          <div className="card text-sm text-slate-500">Não consegui ler o gasto em ads agora. Tente de novo em instantes.</div>
+        ) : !tacos ? (
+          <div className="card text-sm text-slate-500">Carregando ads…</div>
+        ) : (
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-3">
+              <div className="card !p-4">
+                <p className="text-[13px] font-medium text-slate-500">Gasto em ads</p>
+                <p className="mt-1 text-2xl font-semibold tabular-nums text-slate-900">{brl(tacos.gasto)}</p>
+                <p className="mt-0.5 text-[11px] text-slate-500">no mês, até hoje</p>
+              </div>
+              <div className="card !p-4">
+                <p className="text-[13px] font-medium text-slate-500">TACOS</p>
+                <p className="mt-1 text-2xl font-semibold tabular-nums text-slate-900">{tacos.tacos != null ? pct(tacos.tacos * 100) : "—"}</p>
+                <p className="mt-0.5 text-[11px] text-slate-500">ads sobre o faturamento de {brl(tacos.faturamento)}</p>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              {tacos.porMp.map((x) => (
+                <div key={x.mp} className="card space-y-2 !p-4">
+                  <div className="flex items-center gap-2">
+                    <MarcaMP mp={x.mp} tamanho={20} />
+                    <p className="min-w-0 flex-1 truncate text-sm font-semibold text-slate-900">{x.rotulo}</p>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2 text-xs">
+                    <div>
+                      <p className="font-semibold tabular-nums text-slate-900">{brl(x.gasto)}</p>
+                      <p className="text-[10px] text-slate-500">gasto em ads</p>
+                    </div>
+                    <div>
+                      <p className="font-semibold tabular-nums text-slate-900">{x.tacos != null ? pct(x.tacos * 100) : "—"}</p>
+                      <p className="text-[10px] text-slate-500">TACOS</p>
+                    </div>
+                  </div>
+                  {x.sem_leitura > 0 && x.contas > 0 && (
+                    <p className="text-[11px] text-amber-700">{x.sem_leitura === x.contas ? "Sem leitura dos ads desta conta" : `${x.sem_leitura} de ${x.contas} contas sem leitura`}</p>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Anúncios ativos por marketplace */}

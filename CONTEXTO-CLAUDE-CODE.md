@@ -162,3 +162,7 @@ Regra do Diego: peça da bermuda = R$ 20; kit = quantidade × R$ 20 (2 → R$ 40
 
 ## v2.153.0 — Dashboard inicial: bloco "Anúncios ativos" por marketplace (ML, Shopee, TikTok Shop), com total e quantidade por conta.
 - Nova rota `src/app/api/anuncios/resumo/route.ts` (só leitura): ML items/search status=active; Shopee get_item_list NORMAL; TikTok products/search ACTIVATE.
+
+## v2.154.0 — Dashboard inicial: bloco "Ads no mês" com gasto em ads do mês (total e por marketplace) e TACOS (gasto em ads ÷ faturamento do mês, no mesmo marketplace).
+- Nova rota `src/app/api/ads/mes/route.ts` (só leitura): soma o mês de ML (resumoMl), Shopee (resumoShopee) e TikTok Ads (montarResumo) em cada conta; exige aba ads_tiktok.
+- Faturamento vem das vendas já carregadas na home (sale_price, mês corrente, por marketplace_id).
