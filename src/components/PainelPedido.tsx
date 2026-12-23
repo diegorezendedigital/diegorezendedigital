@@ -5,13 +5,29 @@ import MarcaMP from "@/components/MarcaMP";
 import EtiquetaAfiliado from "@/components/EtiquetaAfiliado";
 import { situacaoAfiliado } from "@/lib/criador";
 import { brl, pct } from "@/lib/types";
+import { CANAIS, faixaDoPreco, type Canal } from "@/lib/taxas-publicas";
 
 // Painel lateral da tela de Pedidos: tudo de um pedido (itens, conta da venda até o que sobrou, origem e frete do comprador)
 // e a edição do custo de cada item. Abre ao clicar no pedido na tabela; fecha no X, no fundo escuro ou com Esc.
 
 const NOME_MP: Record<string, string> = { mercado_livre: "Mercado Livre", shopee: "Shopee", tiktok_shop: "TikTok Shop" };
 
-export type ItemPainel = { id: string; produto: string; sku: string; qtd: number; preco: number; custo: number; sobra: number; margem: number; manual: boolean };
+export type ItemPainel = {
+  id: string;
+  produto: string;
+  sku: string;
+  qtd: number;
+  preco: number;
+  custo: number;
+  sobra: number;
+  margem: number;
+  manual: boolean;
+  comissao: number; // total cobrado no item, já com o afiliado
+  comissaoPadrao: number; // parte percentual pela tabela (Shopee e TikTok Shop)
+  taxaFixa: number; // parte fixa por unidade (R$), pela tabela
+  afiliado: number;
+  afiliadoPct: number;
+};
 
 export type PedidoDoPainel<I extends ItemPainel> = {
   mp: string;
@@ -52,6 +68,56 @@ type Props<I extends ItemPainel> = {
 type LinhaConta = { rotulo: string; valor: string; pct: string; nota?: string; tipo: "base" | "menos" | "total" | "final" };
 
 const pctDe = (parte: number, base: number) => (base > 0 ? `${((parte / base) * 100).toFixed(1).replace(".", ",")}%` : "—");
+const taxaTxt = (v: number) => (Number.isInteger(v) ? `${v}%` : pct(v));
+
+const CANAL: Record<string, Canal | undefined> = {
+  mercado_livre: CANAIS.find((c) => c.id === "mercado_livre"),
+  shopee: CANAIS.find((c) => c.id === "shopee"),
+  tiktok_shop: CANAIS.find((c) => c.id === "tiktok_shop"),
+};
+
+// "itens de R$ 100,00 a R$ 199,99": a faixa da tabela em que o preço de 1 unidade cai
+function faixaTexto(canal: Canal, unit: number): string {
+  const i = canal.faixas.findIndex((f) => unit <= f.ate);
+  const k = i < 0 ? canal.faixas.length - 1 : i;
+  const f = canal.faixas[k];
+  const anterior = k > 0 ? canal.faixas[k - 1].ate : 0;
+  if (k === 0) return `itens até ${brl(f.ate)}`;
+  if (f.ate === Infinity) return `itens acima de ${brl(anterior)}`;
+  return `itens de ${brl(anterior + 0.01)} a ${brl(f.ate)}`;
+}
+
+// Divide a comissão de cada item em partes que somam exatamente o que o marketplace cobrou
+function partesDoItem(mp: string, i: ItemPainel) {
+  const canal = CANAL[mp];
+  const plat = Math.max(0, i.comissao - i.afiliado);
+  const unit = i.preco / Math.max(1, i.qtd);
+  const faixa = canal ? faixaDoPreco(canal, unit) : null;
+  if (mp === "mercado_livre") {
+    // O ML informa só a tarifa total; o custo fixo por unidade segue a tabela (só abaixo de R$ 79)
+    const fixoTabela = faixa ? (faixa.fixa === "metade" ? unit / 2 : faixa.fixa) * i.qtd : 0;
+    const fixa = Math.min(fixoTabela, plat);
+    return { plat, fixa, percentual: plat - fixa, outras: 0, tabelaPct: null as number | null, fixoUnit: fixoTabela / Math.max(1, i.qtd), unit, canal, faixa };
+  }
+  // Parte fixa gravada na venda; venda antiga sem ela usa a tabela da faixa
+  const fixaBase = i.taxaFixa > 0 ? i.taxaFixa : faixa ? (faixa.fixa === "metade" ? unit / 2 : faixa.fixa) * i.qtd : 0;
+  const fixa = Math.min(fixaBase, plat);
+  const percentual = Math.min(Math.max(0, i.comissaoPadrao), plat - fixa);
+  return { plat, fixa, percentual, outras: plat - fixa - percentual, tabelaPct: faixa ? faixa.comissao : null, fixoUnit: fixaBase / Math.max(1, i.qtd), unit, canal, faixa };
+}
+
+const OUTRAS: Record<string, string> = {
+  shopee: "Taxa de serviço, de transação e cupom do vendedor, quando houver",
+  tiktok_shop: "Taxas de transação e de serviços, quando houver",
+};
+const FONTE: Record<string, string> = {
+  shopee:
+    "O total vem do extrato do pedido na Shopee (quando ela já liberou) ou, antes disso, da tabela de taxas. A divisão entre percentual, taxa fixa e outras taxas é calculada pela tabela da Shopee para o preço de cada item.",
+  tiktok_shop:
+    "O total vem do extrato financeiro da TikTok Shop (estimado até o pedido ser liquidado) ou, sem extrato, da tabela de taxas. A divisão entre percentual, tarifa fixa e outras taxas é calculada pela tabela da TikTok Shop para o preço de cada item.",
+  mercado_livre:
+    "O total é a tarifa de venda que o Mercado Livre informa no pedido. O percentual depende do tipo de anúncio (Clássico ou Premium) e da categoria; o custo fixo por unidade segue a tabela do Mercado Livre.",
+};
 const numero = (txt: string) => Number(txt.replace(/\./g, "").replace(",", "."));
 
 export default function PainelPedido<I extends ItemPainel>({ pedido: l, loja, onFechar, retorno, edicao, onEditar, onCancelar, onValor, onSenha, onSalvar }: Props<I>) {
@@ -73,7 +139,6 @@ export default function PainelPedido<I extends ItemPainel>({ pedido: l, loja, on
   const nomeMp = NOME_MP[l.mp] ?? "Marketplace";
   const plataforma = Math.max(0, l.comissao - l.afiliado);
   const repasse = l.preco - l.comissao - l.frete;
-  const demais = Math.max(0, plataforma - l.comissaoPadrao - l.taxaFixa);
   const qtd = l.itens.reduce((t, i) => t + i.qtd, 0);
   const sit = situacaoAfiliado(l);
   const semCusto = l.itens.some((i) => !(i.custo > 0));
@@ -85,7 +150,7 @@ export default function PainelPedido<I extends ItemPainel>({ pedido: l, loja, on
       rotulo: "− Comissão do marketplace",
       valor: brl(plataforma),
       pct: pctDe(plataforma, l.preco),
-      nota: l.taxaFixa > 0 ? `comissão ${brl(l.comissaoPadrao)} · taxa fixa ${brl(l.taxaFixa)} · demais taxas ${brl(demais)}` : undefined,
+      nota: "Detalhe em Comissão, abaixo",
       tipo: "menos",
     },
     {
@@ -110,6 +175,47 @@ export default function PainelPedido<I extends ItemPainel>({ pedido: l, loja, on
       tipo: "menos",
     },
     { rotulo: "= Sobrou", valor: brl(l.sobra), pct: pctDe(l.sobra, l.preco), tipo: "final" },
+  ];
+
+  // Comissão em detalhe: soma das partes de cada item
+  const partes = l.itens.map((i) => ({ i, ...partesDoItem(l.mp, i) }));
+  const somaP = (k: "percentual" | "fixa" | "outras") => partes.reduce((t, x) => t + x[k], 0);
+  const cPercentual = somaP("percentual");
+  const cFixa = somaP("fixa");
+  const cOutras = somaP("outras");
+  const umItem = partes.length === 1 ? partes[0] : null;
+  const mesmaFaixa = partes.every((x) => x.faixa && partes[0].faixa && x.faixa.ate === partes[0].faixa.ate);
+  const extraTT = l.mp === "tiktok_shop" ? CANAL.tiktok_shop?.extraPct ?? 0 : 0;
+  const tabelaPadrao = l.itens.reduce((t, i) => t + Math.max(0, i.comissaoPadrao), 0);
+  const unidades = qtd;
+  const detalhePercentual =
+    l.mp === "mercado_livre"
+      ? `${pctDe(cPercentual, l.preco)} sobre ${brl(l.preco)}: o percentual do tipo de anúncio e da categoria`
+      : partes[0]?.tabelaPct != null && mesmaFaixa
+      ? `${taxaTxt(partes[0].tabelaPct)}${extraTT ? ` + ${taxaTxt(extraTT)} do programa de frete grátis` : ""} sobre ${brl(l.preco)} · tabela para ${faixaTexto(partes[0].canal as Canal, partes[0].unit)}${
+          tabelaPadrao - cPercentual > 0.01 ? ` · cobrado ${pctDe(cPercentual, l.preco)}, abaixo da tabela` : ""
+        }`
+      : `pela faixa de preço de cada item (veja Por item)`;
+  const detalheFixa = umItem
+    ? umItem.fixoUnit > 0
+      ? `${brl(umItem.fixoUnit)} por unidade × ${umItem.i.qtd} · tabela para ${faixaTexto(umItem.canal as Canal, umItem.unit)}`
+      : umItem.canal
+      ? `não se aplica a ${faixaTexto(umItem.canal, umItem.unit)}`
+      : "não informada"
+    : `soma das ${unidades} unidades do pacote`;
+  const afPct = umItem && umItem.i.afiliadoPct > 0 ? umItem.i.afiliadoPct : l.preco > 0 ? (l.afiliado / l.preco) * 100 : 0;
+  const detalheAfiliado =
+    l.afiliado > 0
+      ? [`${pct(afPct)} da venda`, sit.origem, sit.criadorCompleto].filter(Boolean).join(" · ")
+      : sit.origem
+      ? `${sit.origem}: o marketplace não informou comissão de afiliado`
+      : "sem afiliado nesta venda";
+  type LinhaComissao = { rotulo: string; detalhe: string; valor: number };
+  const linhasComissao: LinhaComissao[] = [
+    { rotulo: l.mp === "mercado_livre" ? "Tarifa de venda (percentual)" : "Comissão percentual", detalhe: detalhePercentual, valor: cPercentual },
+    { rotulo: l.mp === "mercado_livre" ? "Custo fixo por unidade" : l.mp === "tiktok_shop" ? "Tarifa fixa por item" : "Taxa fixa por item", detalhe: detalheFixa, valor: cFixa },
+    ...(l.mp === "mercado_livre" ? [] : [{ rotulo: "Outras taxas", detalhe: cOutras > 0.004 ? OUTRAS[l.mp] ?? "Demais taxas do marketplace" : "Nenhuma além da tabela", valor: cOutras }]),
+    ...(l.mp === "mercado_livre" && !(l.afiliado > 0) ? [] : [{ rotulo: "Comissão do afiliado", detalhe: detalheAfiliado, valor: l.afiliado }]),
   ];
 
   async function copiar() {
@@ -269,6 +375,47 @@ export default function PainelPedido<I extends ItemPainel>({ pedido: l, loja, on
                 {c.nota && <p className="mt-0.5 text-xs text-slate-500">{c.nota}</p>}
               </div>
             ))}
+          </section>
+
+          <section aria-labelledby="painel-comissao">
+            <h3 id="painel-comissao" className="mb-1.5 text-[13px] font-semibold text-slate-600">
+              Comissão em detalhe
+            </h3>
+            {linhasComissao.map((c, k) => (
+              <div key={c.rotulo} className={`flex items-start justify-between gap-3 py-2.5 ${k === 0 ? "" : "border-t border-slate-100"}`}>
+                <div className="min-w-0">
+                  <p className="text-sm text-slate-800">{c.rotulo}</p>
+                  <p className="mt-0.5 text-xs leading-snug text-slate-500">{c.detalhe}</p>
+                </div>
+                <div className="shrink-0 text-right tabular-nums">
+                  <p className="text-sm text-slate-900">{brl(c.valor)}</p>
+                  <p className="mt-0.5 text-xs text-slate-500">{pctDe(c.valor, l.preco)}</p>
+                </div>
+              </div>
+            ))}
+            <div className="flex items-baseline justify-between gap-3 border-t border-slate-300 py-2.5 tabular-nums">
+              <span className="text-sm font-semibold text-slate-900">Total descontado da venda</span>
+              <span className="flex items-baseline gap-3 whitespace-nowrap">
+                <span className="text-xs text-slate-500">{pctDe(l.comissao, l.preco)}</span>
+                <span className="min-w-[96px] text-right text-sm font-semibold text-slate-900">{brl(l.comissao)}</span>
+              </span>
+            </div>
+            {l.itens.length > 1 && (
+              <div className="mt-1 rounded-xl bg-slate-50 p-3">
+                <p className="mb-1.5 text-xs font-medium text-slate-600">Por item</p>
+                {partes.map((x) => (
+                  <div key={x.i.id} className="flex items-baseline justify-between gap-3 py-1 text-xs">
+                    <span className="min-w-0 truncate text-slate-700" title={x.i.produto}>
+                      {x.i.qtd}× {x.i.produto}
+                    </span>
+                    <span className="shrink-0 whitespace-nowrap tabular-nums text-slate-600">
+                      {brl(x.i.comissao)} de {brl(x.i.preco)} · {pctDe(x.i.comissao, x.i.preco)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+            <p className="mt-2 text-xs leading-relaxed text-slate-500">{FONTE[l.mp] ?? "Valores informados pelo marketplace no pedido."}</p>
           </section>
 
           <section className="grid grid-cols-2 gap-2.5">

@@ -1276,23 +1276,23 @@ export default function PedidosPage() {
             ) : visiveis.length === 0 ? (
               <p className="p-5 text-sm text-slate-500">Nenhum pedido neste período. Escolha outras datas ou reprocesse os pedidos.</p>
             ) : (
-              <table className="w-full min-w-[1480px] table-fixed whitespace-nowrap text-[13px]">
+              <table className="w-full min-w-[1640px] table-fixed whitespace-nowrap text-[13px]">
                 <colgroup>
-                  <col style={{ width: "14%" }} />
-                  <col style={{ width: "14%" }} />
-                  <col style={{ width: "6.5%" }} />
-                  <col style={{ width: "3%" }} />
-                  <col style={{ width: "6%" }} />
-                  <col style={{ width: "6%" }} />
-                  <col style={{ width: "6%" }} />
-                  <col style={{ width: "6.5%" }} />
-                  <col style={{ width: "5%" }} />
-                  <col style={{ width: "5.5%" }} />
-                  <col style={{ width: "5.5%" }} />
-                  <col style={{ width: "5.5%" }} />
-                  <col style={{ width: "6%" }} />
-                  <col style={{ width: "5.25%" }} />
-                  <col style={{ width: "5.25%" }} />
+                  <col style={{ width: "22.5%" }} />
+                  <col style={{ width: "12.45%" }} />
+                  <col style={{ width: "5.85%" }} />
+                  <col style={{ width: "2.7%" }} />
+                  <col style={{ width: "5.45%" }} />
+                  <col style={{ width: "5.45%" }} />
+                  <col style={{ width: "5.45%" }} />
+                  <col style={{ width: "5.85%" }} />
+                  <col style={{ width: "4.5%" }} />
+                  <col style={{ width: "4.95%" }} />
+                  <col style={{ width: "4.95%" }} />
+                  <col style={{ width: "4.95%" }} />
+                  <col style={{ width: "5.45%" }} />
+                  <col style={{ width: "4.75%" }} />
+                  <col style={{ width: "4.75%" }} />
                 </colgroup>
                 <thead>
                   <tr className="text-left text-[12px] font-medium text-slate-500">
@@ -1338,23 +1338,30 @@ export default function PedidosPage() {
                         b.titulo
                           ? { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" }
                           : { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" },
-                      );
+                      ).replace(",", "");
                       const sit = situacaoAfiliado(l);
                       return (
                         <tr key={l.id} onClick={() => { setAberto(l.pedido); setEditId(null); setRetornoCusto(null); }} className={`cursor-pointer border-t border-slate-100 ${aberto === l.pedido ? "bg-sky-50" : "hover:bg-slate-50"}`}>
                           <td className="py-2.5 pl-4 pr-2">
-                            <div className="flex items-center gap-2 overflow-hidden whitespace-nowrap">
+                            <div className="flex items-center gap-3 overflow-hidden whitespace-nowrap">
                               <MarcaMP mp={l.mp} tamanho={18} />
-                              <button
-                                type="button"
-                                className="font-mono text-[12px] text-slate-800 hover:underline"
-                                title={`Pedido ${l.pedido}${l.pedidosML.length > 1 ? ` · pacote: ${l.pedidosML.join(", ")}` : ""}`}
-                                aria-label={`Abrir o pedido ${l.pedido}`}
-                              >
-                                …{l.pedido.slice(-6)}
-                              </button>
-                              {lojas.length > 1 && loja && <span className="truncate rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-600">{loja}</span>}
-                              <span className="text-slate-500">{quando}</span>
+                              <span className="flex shrink-0 items-center gap-1">
+                                <button
+                                  type="button"
+                                  className="tabular-nums hover:underline"
+                                  title={`Pedido ${l.pedido}${l.pedidosML.length > 1 ? ` · pacote: ${l.pedidosML.join(", ")}` : ""}`}
+                                  aria-label={`Abrir o pedido ${l.pedido}`}
+                                >
+                                  {l.pedido}
+                                </button>
+                                <BotaoCopiar texto={l.pedido} rotulo={`Copiar o número do pedido ${l.pedido}`} />
+                              </span>
+                              {loja && (
+                                <span className="min-w-0 truncate" title={`Loja ${loja}`}>
+                                  {loja}
+                                </span>
+                              )}
+                              <span className="shrink-0 tabular-nums">{quando}</span>
                             </div>
                           </td>
                           <td className="px-2 py-2.5">
@@ -1587,6 +1594,33 @@ export default function PedidosPage() {
 }
 
 type TipLinha = [string, string];
+
+// Botão pequeno de copiar ao lado do número do pedido (não abre o painel do pedido)
+function BotaoCopiar({ texto, rotulo }: { texto: string; rotulo: string }) {
+  const [ok, setOk] = useState(false);
+  return (
+    <button
+      type="button"
+      onClick={async (e) => {
+        e.stopPropagation();
+        try {
+          await navigator.clipboard.writeText(texto);
+          setOk(true);
+          setTimeout(() => setOk(false), 1500);
+        } catch {
+          /* sem permissão para copiar */
+        }
+      }}
+      aria-label={ok ? "Número copiado" : rotulo}
+      title={ok ? "Copiado" : "Copiar número"}
+      className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md hover:bg-slate-100 ${ok ? "text-emerald-700" : "text-slate-400 hover:text-slate-700"}`}
+    >
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        {ok ? <path d="M5 12.5 10 17 19 7" /> : <path d="M9 9h10v10H9zM5 15V5h10" />}
+      </svg>
+    </button>
+  );
+}
 // Balãozinho que explica de onde veio o número (aparece ao passar o mouse).
 function Tip({ titulo, linhas, nota, children, className = "" }: { titulo: string; linhas?: TipLinha[]; nota?: string; children: ReactNode; className?: string }) {
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
