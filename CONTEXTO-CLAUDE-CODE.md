@@ -228,3 +228,8 @@ Regra do Diego: peça da bermuda = R$ 20; kit = quantidade × R$ 20 (2 → R$ 40
 - Extrato no painel (`extratoShopee(…, vendaTotal)`): linhas com os nomes da Minha Renda (Taxa de comissão líquida, com bruta − ajuste por participação em ação comercial; Taxa de serviço líquida, com "inclui taxa de transação" quando for o caso; Taxa de transação à parte só quando não está incluída; Cupom de desconto pago por você; Cashback de moedas pago por você; Comissão de afiliados do vendedor), "Renda do pedido" no resumo e conferência venda − taxas − frete × renda do pedido (`Extrato.conferencia`), em verde quando fecha e em amarelo com a diferença quando não fecha.
 - A rota manda a soma de `sale_price` do pedido para a conferência.
 - Não testado com pedidos reais.
+
+## v2.163.1 — TikTok: texto da regra conferido com o artigo "Platform Commission Fee" (06/12/2026)
+- A tabela já batia com o artigo (desde 15/07/2026: abaixo de R$ 50, 10% + R$ 4 por item; a partir de R$ 50, 6% + R$ 6; sobre o preço depois do desconto do vendedor, sem o desconto da plataforma — `agruparItens` já usa original − desconto do vendedor). A nota da TikTok em `taxas-publicas` agora diz isso por extenso.
+- Painel: "Tarifa por item vendido" na regra padrão da TikTok, faixa de cima como "a partir de R$ 50,00" e, quando a TikTok cobra menos que a regra, a explicação cita o incentivo de vendedor novo (comissão zero por 60 dias, até R$ 17.000).
+- O artigo não fala dos 6% do programa de frete grátis que a tabela soma nas duas faixas: ficou como estava, a confirmar com o Diego.

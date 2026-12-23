@@ -54,7 +54,7 @@ export const CANAIS: Canal[] = [
       { ate: Infinity, comissao: 6, fixa: 6 },
     ],
     extraPct: 6,
-    nota: "Comissão de 10% (abaixo de R$ 50) ou 6% + tarifa por item, mais 6% do programa de frete grátis nas duas faixas (desde 15/07/2026). Comissão de afiliado, se você oferecer, é custo à parte.",
+    nota: "Comissão de 10% + R$ 4 por item vendido abaixo de R$ 50, ou 6% + R$ 6 por item a partir de R$ 50 (desde 15/07/2026), sobre o preço depois do desconto do vendedor (o desconto da plataforma não entra). Mais 6% do programa de frete grátis nas duas faixas. Comissão de afiliado, se você oferecer, é custo à parte.",
   },
 ];
 

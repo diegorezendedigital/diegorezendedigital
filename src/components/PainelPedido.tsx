@@ -85,7 +85,7 @@ function faixaTexto(canal: Canal, unit: number): string {
   const f = canal.faixas[k];
   const anterior = k > 0 ? canal.faixas[k - 1].ate : 0;
   if (k === 0) return `itens até ${brl(f.ate)}`;
-  if (f.ate === Infinity) return `itens acima de ${brl(anterior)}`;
+  if (f.ate === Infinity) return `itens a partir de ${brl(anterior + 0.01)}`;
   return `itens de ${brl(anterior + 0.01)} a ${brl(f.ate)}`;
 }
 
@@ -459,7 +459,7 @@ export default function PainelPedido<I extends ItemPainel>({ pedido: l, loja, on
                           <span className="min-w-0 text-slate-600">
                             {um && faixaUm
                               ? (faixaUm.fixa === "metade" ? unitUm / 2 : faixaUm.fixa) > 0
-                                ? `${l.mp === "mercado_livre" ? "Custo fixo" : "Taxa fixa"} de ${brl(faixaUm.fixa === "metade" ? unitUm / 2 : faixaUm.fixa)} × ${um.qtd} (${faixaTexto(canalPadrao, unitUm)})`
+                                ? `${l.mp === "mercado_livre" ? "Custo fixo" : l.mp === "tiktok_shop" ? "Tarifa por item vendido" : "Taxa fixa"} de ${brl(faixaUm.fixa === "metade" ? unitUm / 2 : faixaUm.fixa)} × ${um.qtd} (${faixaTexto(canalPadrao, unitUm)})`
                                 : `Sem taxa fixa para ${faixaTexto(canalPadrao, unitUm)}`
                               : "Taxa fixa de cada item pela sua faixa de preço"}
                           </span>
@@ -476,7 +476,7 @@ export default function PainelPedido<I extends ItemPainel>({ pedido: l, loja, on
                           {Math.abs(difPadrao) < 0.01
                             ? `Cobrado ${brl(plataforma)}: igual à regra padrão.`
                             : difPadrao < 0
-                            ? `Cobrado ${brl(plataforma)}: ${brl(-difPadrao)} a menos que a regra padrão${l.mp === "mercado_livre" ? " (o percentual da categoria é menor)" : " (rebate, campanha ou desconto na tarifa)"}.`
+                            ? `Cobrado ${brl(plataforma)}: ${brl(-difPadrao)} a menos que a regra padrão${l.mp === "mercado_livre" ? " (o percentual da categoria é menor)" : l.mp === "tiktok_shop" ? " (incentivo de vendedor novo com comissão zero, campanha ou desconto na tarifa)" : " (rebate, campanha ou desconto na tarifa)"}.`
                             : `Cobrado ${brl(plataforma)}: ${brl(difPadrao)} a mais que a regra padrão${l.mp === "mercado_livre" ? " (anúncio Premium ou categoria com percentual maior)" : " (outras taxas do pedido, como serviço ou transação)"}.`}
                         </p>
                         <p className="mt-1.5 leading-snug text-slate-500">{canalPadrao.nota}</p>
