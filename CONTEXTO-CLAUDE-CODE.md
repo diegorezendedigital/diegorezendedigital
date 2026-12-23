@@ -233,3 +233,6 @@ Regra do Diego: peça da bermuda = R$ 20; kit = quantidade × R$ 20 (2 → R$ 40
 - A tabela já batia com o artigo (desde 15/07/2026: abaixo de R$ 50, 10% + R$ 4 por item; a partir de R$ 50, 6% + R$ 6; sobre o preço depois do desconto do vendedor, sem o desconto da plataforma — `agruparItens` já usa original − desconto do vendedor). A nota da TikTok em `taxas-publicas` agora diz isso por extenso.
 - Painel: "Tarifa por item vendido" na regra padrão da TikTok, faixa de cima como "a partir de R$ 50,00" e, quando a TikTok cobra menos que a regra, a explicação cita o incentivo de vendedor novo (comissão zero por 60 dias, até R$ 17.000).
 - O artigo não fala dos 6% do programa de frete grátis que a tabela soma nas duas faixas: ficou como estava, a confirmar com o Diego.
+
+## v2.163.2 — Painel do pedido: regra padrão sem a nota da tabela
+- A pedido do Diego, o bloco "Pela regra padrão" não mostra mais a nota geral da tabela (ex.: "Tabela por faixa de preço em vigor desde 1º/10/2026. Vendedor CPF paga R$ 3 a mais por item."): ficam só as linhas calculadas, o total e a comparação com o cobrado. A nota continua na calculadora.

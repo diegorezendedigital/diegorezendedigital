@@ -479,7 +479,6 @@ export default function PainelPedido<I extends ItemPainel>({ pedido: l, loja, on
                             ? `Cobrado ${brl(plataforma)}: ${brl(-difPadrao)} a menos que a regra padrão${l.mp === "mercado_livre" ? " (o percentual da categoria é menor)" : l.mp === "tiktok_shop" ? " (incentivo de vendedor novo com comissão zero, campanha ou desconto na tarifa)" : " (rebate, campanha ou desconto na tarifa)"}.`
                             : `Cobrado ${brl(plataforma)}: ${brl(difPadrao)} a mais que a regra padrão${l.mp === "mercado_livre" ? " (anúncio Premium ou categoria com percentual maior)" : " (outras taxas do pedido, como serviço ou transação)"}.`}
                         </p>
-                        <p className="mt-1.5 leading-snug text-slate-500">{canalPadrao.nota}</p>
                       </div>
                     )}
                   </>
