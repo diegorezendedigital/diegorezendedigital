@@ -20,6 +20,7 @@ const CFG: Record<CanalId, {
 
 const semAcento = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const arred2 = (v: number) => Math.round(v * 100) / 100;
+const arred3 = (v: number) => Math.round(v * 1000) / 1000;
 
 type Comp = { kit_id: string; component_id: string; quantity: number };
 
@@ -254,13 +255,16 @@ export default function CalculadoraCanal({ canal, publico = false }: { canal: Ca
     return { com, fixa, metade };
   }
 
-  // Custo de envio do Mercado Livre no preço p: pela tabela (peso da embalagem) ou o valor digitado.
+  // Custo de envio do Mercado Livre no preço p: pela tabela ou o valor digitado. O Mercado Livre cobra pelo
+  // maior entre o peso real e o peso cúbico (C × L × A ÷ 6000); sem o peso real, não calcula.
   const pesoN = num(peso);
+  const cubico = pesoCubicoKg({ comprimentoCm: num(comp), larguraCm: num(larg), alturaCm: num(alt) });
+  const pesoConta = pesoN > 0 ? Math.max(pesoN, cubico) : 0;
   const envioPelaTabela = cfgCanal.fretePago && !freteManual;
   function envioDe(p: number): { valor: number; metade: boolean } | null {
     if (!cfgCanal.fretePago) return null;
     if (freteManual) return { valor: num(frete), metade: false };
-    const c = custoEnvioMl(p, pesoN, freteRapido);
+    const c = custoEnvioMl(p, pesoConta, freteRapido);
     return c ? { valor: c.valor, metade: c.regra === "metade" } : null;
   }
 
@@ -279,9 +283,7 @@ export default function CalculadoraCanal({ canal, publico = false }: { canal: Ca
     };
   }
 
-  const medidas = { pesoKg: num(peso), comprimentoCm: num(comp), larguraCm: num(larg), alturaCm: num(alt) };
-  const cubico = pesoCubicoKg(medidas);
-  const envioInfo = envioPelaTabela ? custoEnvioMl(precoN, pesoN, freteRapido) : null;
+  const envioInfo = envioPelaTabela ? custoEnvioMl(precoN, pesoConta, freteRapido) : null;
   const envioAgora = envioDe(precoN);
 
   const t = taxasDe(precoN);
@@ -289,7 +291,7 @@ export default function CalculadoraCanal({ canal, publico = false }: { canal: Ca
   const roi = custoN > 0 ? (r.lucro / custoN) * 100 : 0;
 
   // Onde a conta muda: faixas de comissão do canal e, no Mercado Livre, as do custo de envio pelo preço.
-  const limites = Array.from(new Set(CAN.faixas.map((f) => f.ate).concat(envioPelaTabela ? limitesEnvioMl(pesoN) : []))).sort((a, b) => a - b);
+  const limites = Array.from(new Set(CAN.faixas.map((f) => f.ate).concat(envioPelaTabela ? limitesEnvioMl(pesoConta) : []))).sort((a, b) => a - b);
 
   // Menor preço que entrega a margem, faixa por faixa.
   function precoMinimo(m: number): number | null {
@@ -583,6 +585,25 @@ export default function CalculadoraCanal({ canal, publico = false }: { canal: Ca
               <p className="mt-1 text-[11px] text-slate-500">
                 Da embalagem pronta para envio. No kit, o kit inteiro embalado: ele paga um envio só.{!publico && " Vem do armazém e é salvo junto."}
               </p>
+              {(pesoN > 0 || cubico > 0) && (
+                <p className="mt-1.5 text-xs text-slate-700">
+                  {cubico > 0 ? (
+                    <>
+                      Peso cúbico: <span className="font-semibold">{campo(arred3(cubico))} kg</span> (C × L × A ÷ 6.000).{" "}
+                      {pesoN > 0 ? (
+                        <>
+                          O Mercado Livre considera o maior: <span className="font-semibold">{campo(arred3(pesoConta))} kg</span>, o peso{" "}
+                          {cubico > pesoN ? "cúbico" : "real"}.
+                        </>
+                      ) : (
+                        "Informe o peso para saber qual o Mercado Livre vai considerar."
+                      )}
+                    </>
+                  ) : (
+                    <>Informe as 3 medidas para ver o peso cúbico. Sem elas, a conta usa o peso de {campo(pesoN)} kg.</>
+                  )}
+                </p>
+              )}
               {freteManual ? (
                 <div className="mt-2">
                   <label className="label">Custo de envio por venda (R$)</label>
@@ -614,12 +635,6 @@ export default function CalculadoraCanal({ canal, publico = false }: { canal: Ca
                       )}
                     </>
                   ) : null}
-                  {pesoN > 0 && cubico > pesoN && (
-                    <p className="text-xs text-amber-700">
-                      Pelas medidas o pacote é volumoso (peso cúbico estimado de {campo(Math.round(cubico * 1000) / 1000)} kg). O Mercado Livre também considera as
-                      medidas, mas não publica a fórmula: confira o custo de envio no seu anúncio.
-                    </p>
-                  )}
                   <label className="flex items-center gap-2 pt-1 text-sm">
                     <input type="checkbox" checked={freteRapido} onChange={(e) => setFreteRapido(e.target.checked)} />
                     Ofereço frete grátis rápido abaixo de R$ 79

@@ -1,6 +1,6 @@
 // Peso e medidas do produto para o frete do Mercado Livre.
-// Peso cúbico (kg) = comprimento x largura x altura (cm) / 6000: só uma estimativa para avisar de pacote volumoso,
-// porque a página do Mercado Livre não publica a fórmula. O custo de envio (custoEnvioMl) usa o peso da embalagem.
+// Peso cúbico (kg) = comprimento x largura x altura (cm) / 6000. O Mercado Livre cobra o envio pelo maior
+// entre o peso real e o cúbico (pesoFaturavelKg); a calculadora passa esse peso para custoEnvioMl.
 export const DIVISOR_CUBICO = 6000;
 
 export type Medidas = { pesoKg: number; comprimentoCm: number; larguraCm: number; alturaCm: number };
@@ -33,7 +33,8 @@ export function medidasDoProduto(p: {
 // Vale para MercadoLíder, reputação verde ou sem reputação, produto novo, por Full, Coleta ou Agências, em todo o Brasil;
 // o desconto da reputação verde (até 50%) já está nos valores. Não vale para Full Super, livros, categorias especiais,
 // alimento para animais, usado ou anúncio grátis e atacado. Kit paga um envio só (peso do kit embalado).
-// A página não informa a fórmula do peso pelas medidas nem em qual faixa entra um peso exatamente no limite.
+// O peso é o maior entre o real e o cúbico (o Mercado Livre considera sempre o maior). A página não diz em qual
+// faixa entra um peso exatamente no limite.
 
 /** Limite de cada faixa de preço do produto (R$): até 18,99; 19 a 48,99; 49 a 78,99; 79 a 99,99; ...; 200 ou mais. */
 export const FAIXAS_PRECO_ENVIO_ML = [18.99, 48.99, 78.99, 99.99, 119.99, 149.99, 199.99, Infinity];
@@ -94,7 +95,7 @@ function calcularEnvio(preco: number, iPeso: number, rapido: boolean) {
   return { linha, iPreco, rapidoVale, tabela, metade, valor: Math.round((metade ? preco / 2 : tabela) * 100) / 100 };
 }
 
-/** Custo de envio do Mercado Livre pago pelo vendedor, pelo preço do produto e pelo peso da embalagem final. */
+/** Custo de envio do Mercado Livre pago pelo vendedor, pelo preço do produto e pelo peso considerado (o maior entre o real e o cúbico). */
 export function custoEnvioMl(preco: number, pesoKg: number, rapido = false): CustoEnvioMl | null {
   if (!(preco > 0) || !(pesoKg > 0)) return null;
   const iPeso = TABELA_ENVIO_ML.findIndex((f) => pesoKg <= f.ate + 1e-9);
