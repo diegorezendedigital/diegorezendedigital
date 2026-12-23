@@ -159,3 +159,6 @@ Regra do Diego: peça da bermuda = R$ 20; kit = quantidade × R$ 20 (2 → R$ 40
 ## v2.152.0 — Calculadora Shopee (gratuita e paga): aviso do subsídio Pix (5% de R$ 80 a R$ 499,99; até 8% acima de R$ 500), com o preço que o comprador paga no Pix. Não altera a comissão.
 
 ## v2.152.1 — Aviso Pix da Shopee reduzido a uma linha (aparece a partir de R$ 80).
+
+## v2.153.0 — Dashboard inicial: bloco "Anúncios ativos" por marketplace (ML, Shopee, TikTok Shop), com total e quantidade por conta.
+- Nova rota `src/app/api/anuncios/resumo/route.ts` (só leitura): ML items/search status=active; Shopee get_item_list NORMAL; TikTok products/search ACTIVATE.

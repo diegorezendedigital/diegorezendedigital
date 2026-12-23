@@ -33,6 +33,9 @@ type LojaTikTok = {
 type LojaShopee = { shop_id: string; nome: string; nota?: number | null; penalidade?: number | null; falhas?: number; erro?: string };
 type ContaShopee = { shop_id: string; shop_name: string | null; store_name: string | null; refresh_expires_at: string | null };
 import { alertasDeContas } from "@/lib/alertas-contas";
+
+type AnunciosConta = { id: string; nome: string; ativos: number | null; erro?: string };
+type AnunciosResumo = { mercado_livre: AnunciosConta[]; shopee: AnunciosConta[]; tiktok: AnunciosConta[] };
 type Periodo = "hoje" | "ontem" | "7d" | "mes";
 
 const TZ = "America/Sao_Paulo";
@@ -240,6 +243,7 @@ export default function InicioPage() {
   const [ml, setMl] = useState<ContaML[] | null>(null);
   const [shopee, setShopee] = useState<LojaShopee[] | null>(null);
   const [tiktok, setTiktok] = useState<LojaTikTok[] | null>(null);
+  const [anuncios, setAnuncios] = useState<AnunciosResumo | null>(null);
   const [contasShopee, setContasShopee] = useState<ContaShopee[]>([]);
   const [nome, setNome] = useState("");
   const [nomeLoja, setNomeLoja] = useState("");
@@ -276,6 +280,7 @@ export default function InicioPage() {
       }
     })();
     apiFetch<{ accounts: ContaML[] }>("/api/ml/status").then((r) => setMl(r.accounts)).catch(() => setMl([]));
+    apiFetch<AnunciosResumo>("/api/anuncios/resumo").then((r) => setAnuncios(r)).catch(() => setAnuncios({ mercado_livre: [], shopee: [], tiktok: [] }));
     apiFetch<{ lojas: LojaTikTok[] }>("/api/tiktok/saude").then((r) => setTiktok(r.lojas)).catch(() => setTiktok([]));
     apiFetch<{ lojas: LojaShopee[] }>("/api/shopee/saude").then((r) => setShopee(r.lojas)).catch(() => setShopee([]));
     apiFetch<{ accounts: ContaShopee[] }>("/api/shopee/accounts").then((r) => setContasShopee(r.accounts ?? [])).catch(() => {});
@@ -588,6 +593,53 @@ export default function InicioPage() {
               ))}
             </ol>
           )}
+        </div>
+      </div>
+
+      {/* Anúncios ativos por marketplace */}
+      <div>
+        <h2 className="mb-3 font-semibold text-slate-900">Anúncios ativos</h2>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          {(
+            [
+              ["mercado_livre", "Mercado Livre", anuncios?.mercado_livre],
+              ["shopee", "Shopee", anuncios?.shopee],
+              ["tiktok_shop", "TikTok Shop", anuncios?.tiktok],
+            ] as const
+          ).map(([mp, rotulo, contas]) => {
+            const lista = contas ?? [];
+            const total = lista.reduce((t, c) => t + (c.ativos ?? 0), 0);
+            return (
+              <div key={mp} className="card space-y-3 !p-4">
+                <div className="flex items-center gap-2">
+                  <MarcaMP mp={mp} tamanho={24} />
+                  <p className="min-w-0 flex-1 truncate text-sm font-semibold text-slate-900">{rotulo}</p>
+                </div>
+                {anuncios === null ? (
+                  <p className="text-xs text-slate-500">Carregando…</p>
+                ) : lista.length === 0 ? (
+                  <p className="text-xs text-slate-500">Nenhuma conta conectada. Conecte em Integrações.</p>
+                ) : (
+                  <>
+                    <div>
+                      <p className="text-2xl font-semibold tabular-nums text-slate-900">{total}</p>
+                      <p className="text-[11px] text-slate-500">anúncios ativos</p>
+                    </div>
+                    <ul className="space-y-1.5 border-t border-slate-100 pt-2">
+                      {lista.map((c) => (
+                        <li key={c.id} className="flex items-center justify-between gap-2 text-xs">
+                          <span className="min-w-0 truncate text-slate-600">{c.nome}</span>
+                          <span className={`shrink-0 font-semibold tabular-nums ${c.ativos == null ? "text-red-600" : "text-slate-900"}`} title={c.erro}>
+                            {c.ativos == null ? "sem leitura" : c.ativos}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+              </div>
+            );
+          })}
         </div>
       </div>
 
