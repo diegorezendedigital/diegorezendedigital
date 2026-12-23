@@ -9,10 +9,12 @@ export interface EtiquetaProduto {
   sku: string;
   titulo: string;
   copias: number;
+  /** Nome do vendedor, na linha de cima (etiqueta da Magalu). */
+  vendedor?: string;
 }
 
 export type Modo = "a4" | "rolo" | "original";
-export type Marca = "ml" | "shopee";
+export type Marca = "ml" | "shopee" | "magalu";
 
 export interface Opcoes {
   marca: Marca;
@@ -277,6 +279,51 @@ function etiquetaShopee(p: Pagina, e: EtiquetaProduto, n: number, frete: string,
   p.textos.push({ x: ox0 + 57.5 - larg(CREDITO, 3.5, false), y: oy0 + 1.0, tam: 3.5, negrito: false, texto: CREDITO, cinza: true });
 }
 
+/** Etiqueta de produto do Magalu Entregas (Full): vendedor, título, COD.SELLER, Code 128 do FULL-… e a linha "MAGALU ENTREGAS". */
+function etiquetaMagalu(p: Pagina, e: EtiquetaProduto, n: number, frete: string, ox: number, oy: number, w: number, h: number, a4: boolean, dpi: number) {
+  const mx = a4 ? 3 : 1.6;
+  const util = w - 2 * mx;
+  const T = a4
+    ? { vend: 8.5, tit: 7.5, linhas: 3, lh: 3.1, sku: 7.5, mag: 7, num: 5.5, cred: 4.5, bar: 14, yVend: 41.3, yTit: 37.9, yMag: 9.2, yNum: 4.4, yCred: 1.6 }
+    : { vend: 5.6, tit: 5, linhas: 2, lh: 2.0, sku: 5, mag: 4.6, num: 3.4, cred: 2.8, bar: 7.4, yVend: 22.1, yTit: 19.9, yMag: 4.9, yNum: 1.0, yCred: 1.0 };
+  const txt = (y: number, tam: number, s: string, negrito = false) => p.textos.push({ x: ox + mx, y: oy + y, tam, negrito, texto: s });
+  const caber = (s: string, tam: number, neg: boolean) => {
+    let z = tam;
+    while (z > 2.4 && larg(s, z, neg) > util) z -= 0.2;
+    return z;
+  };
+  const vendedor = limpar(e.vendedor ?? "").toUpperCase();
+  if (vendedor) txt(T.yVend, caber(vendedor, T.vend, true), vendedor, true);
+  const titulo = quebrar(limpar(e.titulo).toUpperCase(), T.tit, util, T.linhas);
+  titulo.forEach((l, i) => txt(T.yTit - i * T.lh, T.tit, l));
+  const ySku = T.yTit - titulo.length * T.lh - (a4 ? 0.6 : 0.2);
+  const sku = "COD.SELLER: " + limpar(e.sku);
+  txt(ySku, caber(sku, T.sku, false), sku);
+  // Code 128 do código FULL-…, alinhado à esquerda como na etiqueta da Magalu
+  const lin = codificarCode128(e.codigo, true);
+  const mods = lin.corridas.reduce((a, b) => a + b, 0);
+  const passo = a4 ? 25.4 / 300 : 25.4 / dpi;
+  const maxMod = util / mods;
+  const mw = Math.floor(maxMod / (a4 ? passo : passo * 2)) * (a4 ? passo : passo * 2) || maxMod;
+  const topo = ySku - (a4 ? 1.8 : 1.0);
+  const alt = Math.min(T.bar, topo - T.yMag - (a4 ? 2.6 : 1.6));
+  let x = ox + mx;
+  lin.corridas.forEach((c, i) => {
+    if (i % 2 === 0) p.barras.push({ x, y: oy + topo - alt, w: c * mw, h: alt });
+    x += c * mw;
+  });
+  const mag = "MAGALU ENTREGAS - " + limpar(e.codigo);
+  txt(T.yMag, caber(mag, T.mag, false), mag);
+  const num = (frete ? limpar(frete) + " · " : "") + n + "/" + e.copias;
+  if (a4) {
+    txt(T.yNum, T.num, num);
+    p.textos.push({ x: ox + (w - larg(CREDITO, T.cred, false)) / 2, y: oy + T.yCred, tam: T.cred, negrito: false, texto: CREDITO, cinza: true });
+  } else {
+    p.textos.push({ x: ox + mx, y: oy + T.yNum, tam: T.num, negrito: false, texto: num });
+    p.textos.push({ x: ox + w - mx - larg(CREDITO, T.cred, false), y: oy + T.yCred, tam: T.cred, negrito: false, texto: CREDITO, cinza: true });
+  }
+}
+
 const A4L = 63.5;
 const A4A = 46.6;
 
@@ -324,6 +371,7 @@ export function montarPaginas(itens: EtiquetaProduto[], o: Opcoes): Pagina[] {
       if (o.contorno) p.contornos.push({ x: ox, y: oy, w, h });
       if (e) {
         if (o.marca === "shopee") etiquetaShopee(p, e.e, e.n, o.frete, ox, oy, w, h, o.modo, o.dpi);
+        else if (o.marca === "magalu") etiquetaMagalu(p, e.e, e.n, o.frete, ox, oy, w, h, a4, o.dpi);
         else etiqueta(p, e.e, e.n, o.frete, ox, oy, w, h, a4, o.dpi);
       }
     }

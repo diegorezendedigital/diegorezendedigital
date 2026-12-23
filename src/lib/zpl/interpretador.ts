@@ -139,6 +139,8 @@ export interface ResultadoZpl {
 export interface OpcoesInterpretacao {
   /** Pontos por milímetro (8 = 203 dpi, 12 = 300 dpi, 24 = 600 dpi). */
   dpmm: number;
+  /** Altura da etiqueta, em mm, quando o ZPL não traz ^LL (padrão: 152,4 mm, 6 polegadas). */
+  alturaSemLLmm?: number;
 }
 
 // ---------------------------------------------------------------- leitura do texto
@@ -630,7 +632,7 @@ export function interpretarZpl(texto: string, opc: OpcoesInterpretacao): Resulta
     fecharCampo();
     if (ops.length) {
       const largura = est.pw && est.pw > 0 ? est.pw : Math.round(101.6 * dpmm);
-      const altura = est.ll && est.ll > 0 ? est.ll : Math.round(152.4 * dpmm);
+      const altura = est.ll && est.ll > 0 ? est.ll : Math.round((opc.alturaSemLLmm && opc.alturaSemLLmm > 0 ? opc.alturaSemLLmm : 152.4) * dpmm);
       rotulos.push({ largura, altura, ops, copias, girar180: est.girar180, espelhar: est.espelhar });
     }
     ops = [];

@@ -18,6 +18,8 @@ export interface OpcoesConversao {
   repetir: boolean;
   /** Gira todas as etiquetas 90° no sentido horário (as deitadas sempre são giradas). */
   girar?: boolean;
+  /** Altura, em mm, das etiquetas cujo ZPL não traz ^LL (ex.: a etiqueta de volume da Magalu). */
+  alturaSemLLmm?: number;
 }
 
 export interface Previa {
@@ -111,12 +113,12 @@ export async function converterZpl(
   const rotulos: { rotulo: ReturnType<typeof interpretarZpl>["rotulos"][number]; arquivo: string; dpmm: number }[] = [];
   for (const e of entradas) {
     let dpmm = opc.dpmm > 0 ? opc.dpmm : 8;
-    let r = interpretarZpl(e.texto, { dpmm });
+    let r = interpretarZpl(e.texto, { dpmm, alturaSemLLmm: opc.alturaSemLLmm });
     if (opc.dpmm <= 0 && r.rotulos.length) {
       const d = escolherDpmm(r.rotulos[0].largura);
       if (d !== dpmm) {
         dpmm = d;
-        r = interpretarZpl(e.texto, { dpmm });
+        r = interpretarZpl(e.texto, { dpmm, alturaSemLLmm: opc.alturaSemLLmm });
       }
     }
     r.avisos.forEach((a) => avisos.add(a));

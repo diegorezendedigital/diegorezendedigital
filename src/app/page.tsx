@@ -21,6 +21,7 @@ const FERRAMENTAS = [
     marcas: [
       { nome: "Mercado Livre", href: "/etiqueta-produto-mercado-livre-full" },
       { nome: "Shopee", href: "/etiqueta-produto-shopee-full" },
+      { nome: "Magalu", href: "/etiqueta-produto-magalu-full" },
     ],
     icone: <path d="M5 5v14M9 5v14M13 5v14M17 5v14M20 5v14" />,
     tom: "bg-sky text-[#1F6E94]",
@@ -33,6 +34,7 @@ const FERRAMENTAS = [
     marcas: [
       { nome: "Mercado Livre", href: "/etiqueta-zpl-mercado-livre-para-pdf-volume" },
       { nome: "Shopee", href: "/etiqueta-zpl-shopee-para-pdf-volume" },
+      { nome: "Magalu", href: "/etiqueta-zpl-magalu-para-pdf-volume" },
     ],
     icone: <path d="M4 8h13l-3-3M20 16H7l3 3" />,
     tom: "bg-sky text-[#1F6E94]",

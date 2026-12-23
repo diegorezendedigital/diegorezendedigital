@@ -29,7 +29,13 @@ const MARKETPLACES = [
     ],
   },
   { nome: "Amazon", links: [] },
-  { nome: "Magalu", links: [] },
+  {
+    nome: "Magalu",
+    links: [
+      { t: "Etiqueta de volume", d: "Converta o ZPL da etiqueta de volume do agendamento em PDF 100x150 mm ou A4.", href: "/etiqueta-zpl-magalu-para-pdf-volume" },
+      { t: "Etiqueta de produto", d: "Envie o ZPL das etiquetas de produto e gere o PDF com o código FULL- de cada produto.", href: "/etiqueta-produto-magalu-full" },
+    ],
+  },
 ];
 
 export default function ConversorZplHub() {

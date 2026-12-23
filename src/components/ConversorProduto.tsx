@@ -4,6 +4,7 @@ import { useMemo, useRef, useState } from "react";
 import { criarZip } from "@/lib/zip-simples";
 import { lerInbound } from "@/lib/etiquetas-full/inbound-ml";
 import { lerInboundShopee } from "@/lib/etiquetas-full/inbound-shopee";
+import { lerEtiquetasMagalu } from "@/lib/etiquetas-full/inbound-magalu";
 import {
   gerarPdf,
   montarPaginas,
@@ -35,6 +36,16 @@ const EXEMPLO_SHOPEE: Omit<Linha, "id">[] = [
   { marcar: true, codigo: "99988877766_155544433322", sku: "SKU-EXEMPLO-02", titulo: "Organizador de Gavetas Kit com 6 Peças Transparente:Branco", copias: "30", nota: "Exemplo" },
 ];
 
+const EXEMPLO_MAGALU: Omit<Linha, "id">[] = [
+  { marcar: true, codigo: "FULL-9900001", sku: "SKU-EXEMPLO-01", titulo: "Garrafa Térmica Inox 1 Litro Preta", copias: "12", nota: "Exemplo" },
+  { marcar: true, codigo: "FULL-9900002", sku: "SKU-EXEMPLO-02", titulo: "Organizador de Gavetas Kit com 6 Peças Transparente", copias: "30", nota: "Exemplo" },
+];
+
+const FORMATOS_MAGALU: { id: Modo; titulo: string; detalhe: string }[] = [
+  { id: "rolo", titulo: "Rolo térmico, 2 colunas de 40 × 25 mm", detalhe: "O tamanho da etiqueta da Magalu: uma linha com 2 etiquetas por página, para a impressora térmica." },
+  { id: "a4", titulo: "Folha A4 com 18 etiquetas", detalhe: "Etiquetas de 63,5 × 46,6 mm, 3 colunas por 6 linhas. Para a impressora comum." },
+];
+
 const FORMATOS_SHOPEE: { id: Modo; titulo: string; detalhe: string }[] = [
   { id: "original", titulo: "Original da Shopee, 60 × 40 mm", detalhe: "Uma etiqueta por página, no tamanho do Print Barcode da Shopee." },
   { id: "rolo", titulo: "Rolo térmico, 2 colunas de 40 × 25 mm", detalhe: "Uma linha com 2 etiquetas por página. Para a impressora térmica." },
@@ -50,14 +61,16 @@ let proximoId = 1;
 
 export default function ConversorProduto({ marca = "ml" }: { marca?: Marca }) {
   const shopee = marca === "shopee";
-  const codigoOk = (c: string) => (shopee ? /^[A-Za-z0-9_-]{3,40}$/ : /^[A-Za-z0-9]{3,20}$/).test(c.trim());
+  const magalu = marca === "magalu";
+  const codigoOk = (c: string) => (shopee ? /^[A-Za-z0-9_-]{3,40}$/ : magalu ? /^[A-Za-z0-9-]{4,30}$/ : /^[A-Za-z0-9]{3,20}$/).test(c.trim());
+  const [vendedor, setVendedor] = useState("");
   const [linhas, setLinhas] = useState<Linha[]>([]);
   const [frete, setFrete] = useState("");
   const [avisos, setAvisos] = useState<string[]>([]);
   const [erro, setErro] = useState("");
   const [lendo, setLendo] = useState(false);
   const [arrastando, setArrastando] = useState(false);
-  const [o, setO] = useState<Opcoes>(shopee ? { ...OPCOES_PADRAO, modo: "original" } : OPCOES_PADRAO);
+  const [o, setO] = useState<Opcoes>(shopee ? { ...OPCOES_PADRAO, modo: "original" } : magalu ? { ...OPCOES_PADRAO, modo: "rolo" } : OPCOES_PADRAO);
   const [pagina, setPagina] = useState(0);
   const [previa, setPrevia] = useState(0);
   const entrada = useRef<HTMLInputElement>(null);
@@ -71,6 +84,30 @@ export default function ConversorProduto({ marca = "ml" }: { marca?: Marca }) {
     setLendo(true);
     try {
       const bytes = new Uint8Array(await arquivo.arrayBuffer());
+      if (magalu) {
+        // Magalu: o arquivo é o ZPL das etiquetas de produto do agendamento (cada ^XA…^XZ é uma unidade)
+        const texto = new TextDecoder("utf-8").decode(bytes);
+        if (texto.startsWith("%PDF")) throw new Error("Envie o arquivo ZPL (.txt) das etiquetas de produto do agendamento, e não o PDF.");
+        const rm = lerEtiquetasMagalu(texto);
+        if (!rm.itens.length) throw new Error("Não encontrei etiquetas de produto da Magalu nesse arquivo. Confira se é o ZPL das etiquetas de produto do agendamento ou adicione os produtos à mão.");
+        setAvisos(rm.avisos);
+        setVendedor(rm.itens.find((i) => i.vendedor)?.vendedor ?? "");
+        setLinhas(
+          rm.itens.map((i) => ({
+            id: proximoId++,
+            marcar: true,
+            codigo: i.codigo,
+            sku: i.sku,
+            titulo: i.titulo,
+            copias: String(i.unidades),
+            nota: "",
+          })),
+        );
+        setPagina(0);
+        setPrevia(0);
+        setLendo(false);
+        return;
+      }
       if (shopee) {
         const rs = lerInboundShopee(bytes);
         if (!rs.itens.length) throw new Error("Não encontrei produtos nesse PDF. Confira se é o Shopee Picking List do envio ou adicione os produtos à mão.");
@@ -118,8 +155,14 @@ export default function ConversorProduto({ marca = "ml" }: { marca?: Marca }) {
     () =>
       linhas
         .filter((l) => l.marcar && codigoOk(l.codigo))
-        .map((l) => ({ codigo: shopee ? l.codigo.trim() : l.codigo.trim().toUpperCase(), sku: l.sku, titulo: l.titulo, copias: Math.max(0, Math.min(5000, parseInt(l.copias, 10) || 0)) })),
-    [linhas, ],
+        .map((l) => ({
+          codigo: shopee ? l.codigo.trim() : l.codigo.trim().toUpperCase(),
+          sku: l.sku,
+          titulo: l.titulo,
+          copias: Math.max(0, Math.min(5000, parseInt(l.copias, 10) || 0)),
+          ...(magalu ? { vendedor } : {}),
+        })),
+    [linhas, vendedor, magalu, shopee],
   );
   const total = itens.reduce((a, i) => a + i.copias, 0);
   const grupos = useMemo(
@@ -150,7 +193,7 @@ export default function ConversorProduto({ marca = "ml" }: { marca?: Marca }) {
 
   function baixarZip() {
     const arquivos = grupos.map((g) => ({ nome: nomePdf(g.item), dados: gerarPdf(g.paginas) }));
-    salvar(criarZip(arquivos), `etiquetas-produto-${shopee ? "shopee-" : ""}${o.modo}${frete ? "-" + frete : ""}.zip`, "application/zip");
+    salvar(criarZip(arquivos), `etiquetas-produto-${shopee ? "shopee-" : magalu ? "magalu-" : ""}${o.modo}${frete ? "-" + frete : ""}.zip`, "application/zip");
   }
 
   const campo = "w-full rounded-lg border border-line bg-white px-3 py-2 text-sm focus:border-ink focus:outline-none";
@@ -161,7 +204,7 @@ export default function ConversorProduto({ marca = "ml" }: { marca?: Marca }) {
   return (
     <div className="space-y-8">
       <section>
-        <h2 className="mb-3 font-display text-xl font-semibold">1. Envie o PDF do envio (inbound)</h2>
+        <h2 className="mb-3 font-display text-xl font-semibold">{magalu ? "1. Envie o ZPL das etiquetas de produto" : "1. Envie o PDF do envio (inbound)"}</h2>
         <div
           onDragOver={(e) => {
             e.preventDefault();
@@ -175,11 +218,13 @@ export default function ConversorProduto({ marca = "ml" }: { marca?: Marca }) {
           }}
           className={`rounded-2xl border-2 border-dashed p-8 text-center transition-colors ${arrastando ? "border-gold bg-gold/10" : "border-line bg-white/60"}`}
         >
-          <p className="mb-1 font-medium">{shopee ? "Solte aqui o PDF Shopee Picking List (FBSIN)" : <>Solte aqui o PDF &quot;Lista de produtos e instruções de preparação&quot;</>}</p>
+          <p className="mb-1 font-medium">
+            {magalu ? "Solte aqui o arquivo ZPL (.txt) das etiquetas de produto do agendamento" : shopee ? "Solte aqui o PDF Shopee Picking List (FBSIN)" : <>Solte aqui o PDF &quot;Lista de produtos e instruções de preparação&quot;</>}
+          </p>
           <p className="mb-4 text-sm text-ink/60">Ele fica no seu navegador: nada é enviado para fora.</p>
           <div className="flex flex-wrap justify-center gap-3">
             <button type="button" onClick={() => entrada.current?.click()} className="rounded-[10px] bg-ink px-6 py-3 text-sm font-medium text-paper hover:bg-inkdeep">
-              {lendo ? "Lendo..." : "Escolher PDF"}
+              {lendo ? "Lendo..." : magalu ? "Escolher arquivo" : "Escolher PDF"}
             </button>
             <button
               type="button"
@@ -187,14 +232,15 @@ export default function ConversorProduto({ marca = "ml" }: { marca?: Marca }) {
                 setFrete("");
                 setAvisos([]);
                 setErro("");
-                setLinhas((shopee ? EXEMPLO_SHOPEE : EXEMPLO).map((x) => ({ ...x, id: proximoId++ })));
+                if (magalu) setVendedor("MINHA LOJA LTDA");
+                setLinhas((shopee ? EXEMPLO_SHOPEE : magalu ? EXEMPLO_MAGALU : EXEMPLO).map((x) => ({ ...x, id: proximoId++ })));
               }}
               className="rounded-[10px] border-[1.5px] border-ink px-6 py-3 text-sm font-medium hover:bg-ink hover:text-paper"
             >
               Testar com exemplo
             </button>
           </div>
-          <input ref={entrada} type="file" accept="application/pdf,.pdf" className="sr-only" onChange={(e) => ler(e.target.files?.[0])} />
+          <input ref={entrada} type="file" accept={magalu ? ".txt,.zpl,.prn,text/plain" : "application/pdf,.pdf"} className="sr-only" onChange={(e) => ler(e.target.files?.[0])} />
         </div>
         {erro && <p className="mt-3 rounded-xl border border-clay/40 bg-clay/10 p-3 text-sm">{erro}</p>}
       </section>
@@ -202,9 +248,27 @@ export default function ConversorProduto({ marca = "ml" }: { marca?: Marca }) {
       {linhas.length > 0 && (
         <section>
           <h2 className="mb-1 font-display text-xl font-semibold">2. Confira os produtos</h2>
+          {magalu ? (
+            <div className="mb-3 space-y-3">
+              <p className="text-sm text-ink/60">
+                Cada etiqueta leva o vendedor, o título, o COD.SELLER, o código de barras do código FULL- e a linha MAGALU ENTREGAS, como a etiqueta da Magalu. A quantidade é o número de etiquetas: uma por unidade.
+              </p>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="text-xs text-ink/60">
+                  Nº do agendamento (opcional, vai pequeno em cada etiqueta)
+                  <input value={frete} onChange={(e) => setFrete(e.target.value.replace(/[^0-9A-Za-z-]/g, ""))} placeholder="ex.: 260540" className={`${campo} mt-1`} />
+                </label>
+                <label className="text-xs text-ink/60">
+                  Vendedor (linha de cima da etiqueta)
+                  <input value={vendedor} onChange={(e) => setVendedor(e.target.value)} className={`${campo} mt-1`} />
+                </label>
+              </div>
+            </div>
+          ) : (
           <p className="mb-3 text-sm text-ink/60">
             {frete ? `${shopee ? "Envio" : "Frete nº"} ${frete}. ` : ""}{shopee ? "Cada etiqueta leva o QR Code do Shopee SKU ID, o título com a variação e o SKU. A quantidade é o número de etiquetas." : <>Cada etiqueta leva o código de barras do Código ML. A quantidade é o número de etiquetas. Produtos com &quot;Código universal&quot; não precisam de etiqueta e vêm desmarcados.</>}
           </p>
+          )}
           {avisos.length > 0 && (
             <ul className="mb-3 space-y-1 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm">
               {avisos.map((a) => (
@@ -229,7 +293,7 @@ export default function ConversorProduto({ marca = "ml" }: { marca?: Marca }) {
                   </div>
                   <div className="grid gap-3 sm:grid-cols-[1fr_1fr_6rem]">
                     <label className="text-xs text-ink/60">
-                      {shopee ? "Shopee SKU ID (barcode)" : "Código ML"}
+                      {shopee ? "Shopee SKU ID (barcode)" : magalu ? "Código FULL (código de barras)" : "Código ML"}
                       <input value={l.codigo} onChange={(e) => editar(l.id, { codigo: e.target.value })} className={`${campo} mt-1 font-mono ${ruim ? "border-clay" : ""}`} />
                     </label>
                     <label className="text-xs text-ink/60">
@@ -245,7 +309,11 @@ export default function ConversorProduto({ marca = "ml" }: { marca?: Marca }) {
                     Título do anúncio
                     <input value={l.titulo} onChange={(e) => editar(l.id, { titulo: e.target.value })} className={`${campo} mt-1`} />
                   </label>
-                  {ruim && <p className="mt-2 text-xs text-clay">{shopee ? "O Shopee SKU ID tem números e _ (ex.: 44918560577_138488477934)." : "O Código ML tem letras e números (ex.: SJTD95770)."}</p>}
+                  {ruim && (
+                    <p className="mt-2 text-xs text-clay">
+                      {shopee ? "O Shopee SKU ID tem números e _ (ex.: 44918560577_138488477934)." : magalu ? "O código da Magalu começa com FULL- (ex.: FULL-9901200)." : "O Código ML tem letras e números (ex.: SJTD95770)."}
+                    </p>
+                  )}
                 </div>
               );
             })}
@@ -265,7 +333,7 @@ export default function ConversorProduto({ marca = "ml" }: { marca?: Marca }) {
           <h2 className="mb-3 font-display text-xl font-semibold">3. Escolha o papel</h2>
           <fieldset className="grid gap-3 md:grid-cols-2">
             <legend className="sr-only">Formato</legend>
-            {(shopee ? FORMATOS_SHOPEE : FORMATOS).map((f) => {
+            {(shopee ? FORMATOS_SHOPEE : magalu ? FORMATOS_MAGALU : FORMATOS).map((f) => {
               const ativo = o.modo === f.id;
               return (
                 <label key={f.id} className="relative block cursor-pointer">
@@ -347,7 +415,7 @@ export default function ConversorProduto({ marca = "ml" }: { marca?: Marca }) {
           <h2 className="mb-3 font-display text-xl font-semibold">4. Baixe e imprima</h2>
           <div className="rounded-2xl border border-line bg-white/60 p-5">
             <p className="mb-4 text-sm text-ink/70">
-              {total} etiquetas em {grupos.length} {grupos.length === 1 ? "PDF" : "PDFs"}, um para cada produto. Cada etiqueta leva o número do envio e a sua numeração.
+              {total} etiquetas em {grupos.length} {grupos.length === 1 ? "PDF" : "PDFs"}, um para cada produto. Cada etiqueta leva {magalu ? "o número do agendamento (se você informou)" : "o número do envio"} e a sua numeração.
               {invalidas > 0 ? ` ${invalidas} produto(s) com código inválido ficaram de fora.` : ""}
             </p>
             <ul className="mb-5 space-y-2">
