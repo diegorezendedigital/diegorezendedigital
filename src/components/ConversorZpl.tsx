@@ -75,7 +75,8 @@ function MiniPagina({ formato }: { formato: FormatoPdf }) {
 }
 
 // alturaSemLLmm: altura das etiquetas cujo ZPL não traz ^LL (a de volume da Magalu tem só a largura)
-export default function ConversorZpl({ alturaSemLLmm }: { alturaSemLLmm?: number } = {}) {
+// semGirar: a etiqueta deitada não é girada (volume da Magalu); no 100 × 150 ela fica no alto da página
+export default function ConversorZpl({ alturaSemLLmm, semGirar }: { alturaSemLLmm?: number; semGirar?: boolean } = {}) {
   const [fonte, setFonte] = useState<Fonte | null>(null);
   const [texto, setTexto] = useState("");
   const [formato, setFormato] = useState<FormatoPdf>("100x150");
@@ -111,7 +112,7 @@ export default function ConversorZpl({ alturaSemLLmm }: { alturaSemLLmm?: number
     setStatus("convertendo");
     setMensagem("");
     setProgresso({ feitas: 0, total: 0 });
-    converterZpl(entradas, { formato, dpmm, repetir, alturaSemLLmm }, (feitas, total) => {
+    converterZpl(entradas, { formato, dpmm, repetir, alturaSemLLmm, semGirar }, (feitas, total) => {
       if (id === rodada.current) setProgresso({ feitas, total });
     })
       .then((conv) => {

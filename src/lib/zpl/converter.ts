@@ -20,6 +20,8 @@ export interface OpcoesConversao {
   girar?: boolean;
   /** Altura, em mm, das etiquetas cujo ZPL não traz ^LL (ex.: a etiqueta de volume da Magalu). */
   alturaSemLLmm?: number;
+  /** Não gira as etiquetas deitadas: no 100 × 150 elas ficam no tamanho real, no alto da página (ex.: volume da Magalu). */
+  semGirar?: boolean;
 }
 
 export interface Previa {
@@ -145,11 +147,13 @@ export async function converterZpl(
     let larguraMm = rotulo.largura / dpmm;
     let alturaMm = rotulo.altura / dpmm;
     // etiqueta deitada (mais larga que alta): gira 90° para o sentido horário e fica em pé na página
-    const deitada = opc.girar === true || larguraMm > alturaMm * 1.1;
+    const larga = larguraMm > alturaMm * 1.1;
+    const deitada = !opc.semGirar && (opc.girar === true || larga);
+    const noTopo = opc.semGirar === true && larga;
     if (deitada) {
       [larguraMm, alturaMm] = [alturaMm, larguraMm];
     }
-    if (opc.formato === "100x150" && !deitada && !ehTamanhoPadrao(larguraMm, alturaMm)) {
+    if (opc.formato === "100x150" && !deitada && !noTopo && !ehTamanhoPadrao(larguraMm, alturaMm)) {
       avisos.add(
         `Uma etiqueta mede ${mm(larguraMm)} × ${mm(alturaMm)} mm, e não 100 × 150 mm. No PDF ela ficou do tamanho dela. ` +
           `Se a medida estiver errada, mude a resolução em "Opções avançadas".`,
@@ -183,6 +187,7 @@ export async function converterZpl(
       larguraMm,
       alturaMm,
       encaixar: deitada,
+      noTopo,
     });
     const vezes = opc.repetir ? rotulo.copias : 1;
     for (let v = 0; v < vezes; v++) sequencia.push(k);

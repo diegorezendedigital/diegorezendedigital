@@ -272,3 +272,8 @@ Regra do Diego: peça da bermuda = R$ 20; kit = quantidade × R$ 20 (2 → R$ 40
 - `ConversorProduto marca="magalu"`: aceita .txt/.zpl/.prn (recusa PDF com mensagem), campos do nº do agendamento (opcional) e do vendedor, padrão rolo, exemplo próprio, zip "etiquetas-produto-magalu-…". Página `/etiqueta-produto-magalu-full`.
 - Links da Magalu na página inicial (etiqueta de produto e de volume) e no hub `/conversor-zpl`.
 - Visual conferido gerando o PDF (rolo e A4) com o ZPL real; o volume foi conferido só no interpretador (29 etiquetas de 799 × 448 pontos), o desenho no navegador não foi visto.
+
+## v2.168.1 — Volume da Magalu sem girar
+- Pedido do Diego: a etiqueta de volume da Magalu não precisa girar 90°. Nova opção `semGirar` em `converterZpl`/`ConversorZpl`: a etiqueta deitada fica como veio; no 100 × 150 ela entra no tamanho real, no alto da página (`ImagemPdf.noTopo` em `pdf.ts`), sem o aviso de tamanho; no A4 continua uma por parte da folha.
+- A página `/etiqueta-zpl-magalu-para-pdf-volume` usa `<ConversorZpl alturaSemLLmm={56} semGirar />`; texto e pergunta frequente sobre girar atualizados. O conversor genérico continua girando as deitadas.
+- Conferido montando o PDF no Node: página 100 × 150 mm com a etiqueta 100 × 56 mm no topo.

@@ -33,6 +33,8 @@ export interface ImagemPdf {
   alturaMm: number;
   /** Etiqueta girada: a página continua 100 × 150 mm e o desenho se ajusta a ela. */
   encaixar?: boolean;
+  /** Etiqueta deitada que não é girada: tamanho real, no alto da página 100 × 150 mm (ex.: volume da Magalu). */
+  noTopo?: boolean;
 }
 
 /** Compactação RunLength do PDF: serve de reserva quando o navegador não tem CompressionStream. */
@@ -120,6 +122,11 @@ function paginar(imagens: ImagemPdf[], sequencia: number[], formato: FormatoPdf)
       const im = imagens[k];
       const w0 = im.larguraMm * PT_POR_MM;
       const h0 = im.alturaMm * PT_POR_MM;
+      if (im.noTopo) {
+        const e = Math.min(1, pgL / w0, pgA / h0);
+        paginas.push({ largura: pgL, altura: pgA, itens: [{ imagem: k, x: (pgL - w0 * e) / 2, y: pgA - h0 * e, w: w0 * e, h: h0 * e }] });
+        continue;
+      }
       if (!im.encaixar && !ehTamanhoPadrao(im.larguraMm, im.alturaMm)) {
         // etiqueta de outro tamanho: a página fica do tamanho dela (a tela avisa)
         paginas.push({ largura: w0, altura: h0, itens: [{ imagem: k, x: 0, y: 0, w: w0, h: h0 }] });
