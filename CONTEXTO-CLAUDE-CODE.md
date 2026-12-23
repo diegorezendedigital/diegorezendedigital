@@ -236,3 +236,7 @@ Regra do Diego: peça da bermuda = R$ 20; kit = quantidade × R$ 20 (2 → R$ 40
 
 ## v2.163.2 — Painel do pedido: regra padrão sem a nota da tabela
 - A pedido do Diego, o bloco "Pela regra padrão" não mostra mais a nota geral da tabela (ex.: "Tabela por faixa de preço em vigor desde 1º/10/2026. Vendedor CPF paga R$ 3 a mais por item."): ficam só as linhas calculadas, o total e a comparação com o cobrado. A nota continua na calculadora.
+
+## v2.164.0 — Produtos armazém: exportar planilha com os custos
+- Botão "Exportar planilha" ao lado de "Importar planilha" (`src/app/dashboard/produtos/armazem/page.tsx`): baixa `produtos-armazem-AAAA-MM-DD.xlsx` com a lista da tela (busca, filtros e aba aplicados), nas mesmas colunas do modelo de importação (SKU, Nome, Custo, EAN, NCM, Estoque, CNPJ de compra), custo com 2 casas e em branco quando o produto não tem custo (ao importar de volta, célula vazia não mexe no custo).
+- `exportarProdutos()` em `src/lib/planilha.ts`. O painel de importação explica o caminho: exportar, preencher a coluna Custo e importar o mesmo arquivo.

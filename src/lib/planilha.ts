@@ -43,6 +43,26 @@ export async function baixarModelo(): Promise<void> {
   XLSX.writeFile(wb, "modelo-produtos.xlsx");
 }
 
+// Exporta os produtos do armazém no mesmo formato do modelo: dá para editar (ex.: preencher custos) e importar de volta.
+export type ProdutoExportado = { sku: string; nome: string; custo: number | null; ean: string; ncm: string; estoque: number; cnpj: string };
+
+export async function exportarProdutos(lista: ProdutoExportado[], nomeArquivo: string): Promise<void> {
+  const XLSX = await import("xlsx");
+  const wb = XLSX.utils.book_new();
+  const aba = XLSX.utils.aoa_to_sheet([
+    COLUNAS,
+    // Sem custo sai em branco: ao importar de volta, célula vazia não mexe no custo salvo
+    ...lista.map((p) => [p.sku, p.nome, p.custo != null && p.custo > 0 ? p.custo : "", p.ean, p.ncm, p.estoque, p.cnpj]),
+  ]);
+  aba["!cols"] = [{ wch: 18 }, { wch: 48 }, { wch: 10 }, { wch: 16 }, { wch: 12 }, { wch: 10 }, { wch: 20 }];
+  for (let i = 0; i < lista.length; i++) {
+    const celula = aba[XLSX.utils.encode_cell({ r: i + 1, c: 2 })];
+    if (celula && typeof celula.v === "number") celula.z = "#,##0.00";
+  }
+  XLSX.utils.book_append_sheet(wb, aba, "Produtos");
+  XLSX.writeFile(wb, nomeArquivo);
+}
+
 const chave = (s: string): string =>
   s
     .normalize("NFD")

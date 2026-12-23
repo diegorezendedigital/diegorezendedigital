@@ -5,7 +5,7 @@ import Link from "next/link";
 import { apiFetch, supabase } from "@/lib/supabase/client";
 import { lojaAtual } from "@/lib/loja";
 import { Company, CustoProduto, Product, brl, campo, formatarCnpj, mensagemErro, num } from "@/lib/types";
-import { LinhaProduto, baixarModelo, lerPlanilha } from "@/lib/planilha";
+import { LinhaProduto, baixarModelo, exportarProdutos, lerPlanilha } from "@/lib/planilha";
 import { analisarAnuncio } from "@/lib/anuncio";
 import { pesoCubicoKg, pesoFaturavelKg, medidasDoProduto } from "@/lib/frete-ml";
 import type { ContaML, Listing } from "@/lib/types";
@@ -790,6 +790,33 @@ export default function ArmazemPage() {
 
   const f = (k: keyof typeof formVazio, v: string) => setForm((x) => ({ ...x, [k]: v }));
 
+  // Exporta a lista que está na tela (busca, filtros e aba aplicados) no formato do modelo de importação
+  const [exportando, setExportando] = useState(false);
+  async function exportarPlanilha() {
+    setExportando(true);
+    setErro("");
+    try {
+      const cnpjDe = new Map(empresas.map((c) => [c.id, c.cnpj ? formatarCnpj(c.cnpj) : ""]));
+      const hoje = new Date().toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
+      await exportarProdutos(
+        visiveis.map((p) => ({
+          sku: p.sku ?? "",
+          nome: p.name,
+          custo: Number(p.cost_price) || null,
+          ean: p.ean ?? "",
+          ncm: p.ncm ?? "",
+          estoque: Number(p.stock_qty) || 0,
+          cnpj: (p.company_id && cnpjDe.get(p.company_id)) || "",
+        })),
+        `produtos-armazem-${hoje}.xlsx`
+      );
+    } catch (e) {
+      setErro("Não consegui gerar a planilha. " + mensagemErro(e));
+    } finally {
+      setExportando(false);
+    }
+  }
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -800,6 +827,14 @@ export default function ArmazemPage() {
         <div className="flex flex-wrap gap-2">
           <button className={painel === "excel" ? "btn" : "btn-ghost"} onClick={() => setPainel(painel === "excel" ? null : "excel")}>
             Importar planilha
+          </button>
+          <button
+            className="btn-ghost"
+            onClick={exportarPlanilha}
+            disabled={exportando || visiveis.length === 0}
+            title="Baixa em Excel os produtos da lista (com a busca e os filtros aplicados): SKU, nome, custo, EAN, NCM, estoque e CNPJ de compra"
+          >
+            {exportando ? "Exportando…" : "Exportar planilha"}
           </button>
           <button className="btn-ghost" disabled={massaBusy} title="Puxa a capa do primeiro anúncio relacionado para os produtos filtrados que ainda não têm imagem" onClick={() => usarImagensEmMassa(visiveis.filter((p) => !p.imagem_url))}>
             {massaBusy ? "Puxando…" : "Puxar imagens dos anúncios"}
@@ -939,7 +974,9 @@ export default function ArmazemPage() {
         <div className="card space-y-4">
           <div className="flex flex-wrap items-center gap-3">
             <button className="btn-ghost" onClick={() => baixarModelo()}>Baixar modelo (.xlsx)</button>
-            <span className="text-sm text-slate-600">Preencha o modelo e envie abaixo. SKUs que já existem são atualizados.</span>
+            <span className="text-sm text-slate-600">
+              Preencha o modelo e envie abaixo. SKUs que já existem são atualizados. Para acertar custos em massa, use “Exportar planilha”, preencha a coluna Custo e importe o mesmo arquivo.
+            </span>
           </div>
           <div>
             <input
