@@ -5,6 +5,7 @@ import { CANAIS, faixaDoPreco } from "@/lib/taxas-publicas";
 import type { Company, Product } from "@/lib/types";
 import { IndiceSku } from "@/lib/sku";
 import { criadorConfirmado } from "@/lib/criador";
+import { arquivarCanceladas } from "@/lib/server/vendas-canceladas";
 
 // Importação (somente leitura) dos pedidos da TikTok Shop como vendas, no mesmo molde da Shopee:
 // uma linha por produto do pedido; custo do produto do armazém ligado ao anúncio (na data da venda);
@@ -521,11 +522,15 @@ export async function importarPedidosTT(admin: Admin, storeId: string, shopId: s
     .map((p) => p.id);
   let removidas = 0;
   if (conferir.length) {
-    const { data: atuais } = await admin.from("sales").select("id, external_id").eq("store_id", storeId).eq("marketplace_id", MARKETPLACE_TT).in("order_number", conferir);
-    const sobras = (atuais ?? []).filter((x) => !mantem.has(x.external_id as string));
+    const { data: atuais } = await admin.from("sales").select("id, external_id, order_number").eq("store_id", storeId).eq("marketplace_id", MARKETPLACE_TT).in("order_number", conferir);
+    const sobras = (atuais ?? []).filter((x: { external_id: string }) => !mantem.has(x.external_id as string));
     if (sobras.length) {
-      const { error } = await admin.from("sales").delete().in("id", sobras.map((x) => x.id as string));
-      if (!error) removidas = sobras.length;
+      // Vai para Cancelados: pedido inteiro cancelado ou item cancelado de um pedido que continua
+      const cancelados = new Map(pedidos.filter((p) => status(p) === "CANCELLED").map((p) => [String(p.id), p.update_time ? new Date(n(p.update_time) * 1000).toISOString() : ""]));
+      const doPedido = sobras.filter((x: { order_number: string }) => cancelados.has(String(x.order_number))).map((x: { id: string }) => x.id as string);
+      const deItem = sobras.filter((x: { order_number: string }) => !cancelados.has(String(x.order_number))).map((x: { id: string }) => x.id as string);
+      removidas += await arquivarCanceladas(admin, storeId, { marketplace: MARKETPLACE_TT, ids: doPedido }, "Pedido cancelado na TikTok Shop", { apagarSemTabela: true, quando: cancelados });
+      removidas += await arquivarCanceladas(admin, storeId, { marketplace: MARKETPLACE_TT, ids: deItem }, "Item cancelado no pedido da TikTok Shop", { apagarSemTabela: true });
     }
   }
 

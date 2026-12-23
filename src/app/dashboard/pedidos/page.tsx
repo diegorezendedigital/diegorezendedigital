@@ -49,6 +49,11 @@ type Linha = {
 
 type Chave = "preco" | "comissao" | "afiliado" | "frete" | "freteComprador" | "impostos" | "custo" | "sobra";
 
+// Venda de um pedido que o marketplace cancelou depois de importado (tabela vendas_canceladas, só leitura)
+type Cancelada = { id: string; mp: string; contaId: string; pedido: string; pack: string; sku: string; produto: string; qtd: number; preco: number; custo: number; vendidoEm: string; canceladoEm: string; motivo: string };
+const dataHora = (iso: string) =>
+  iso ? new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" }).replace(",", "") : "—";
+
 // Ordenação da tabela: clique no título da coluna (1º clique: maior → menor; 2º: menor → maior; 3º: volta ao normal)
 type ColOrdem = "data" | "produto" | "qtd" | "sku" | "uf" | "preco" | "repasse" | "comissao" | "afiliado" | "frete" | "freteComprador" | "impostos" | "custo" | "sobra" | "margem" | "roi";
 type Ordem = { col: ColOrdem; dir: "asc" | "desc" };
@@ -540,6 +545,8 @@ export default function PedidosPage() {
   // Só a consulta mais recente vale: o calendário único troca as datas duas vezes seguidas (data inicial e depois a final), e a primeira,
   // se terminasse por último, apagaria o resultado da segunda.
   const seqCarga = useRef(0);
+  const [canceladas, setCanceladas] = useState<Cancelada[]>([]);
+  const [verCancelados, setVerCancelados] = useState(false);
   const carregar = useCallback(async () => {
     const minha = ++seqCarga.current;
     setErro("");
@@ -564,9 +571,14 @@ export default function PedidosPage() {
         vendas.push(...((r.data ?? []) as Sale[]));
         if ((r.data ?? []).length < 1000) break;
       }
-      const [a, pr] = await Promise.all([
+      let cq = supabase.from("vendas_canceladas").select("id, marketplace_id, ml_user_id, order_number, pack_id, sku, title, quantity, sale_price, cost_price, sold_at, cancelled_at, motivo");
+      cq = buscaAtiva
+        ? cq.or(`order_number.ilike.%${buscaAtiva}%,pack_id.ilike.%${buscaAtiva}%,title.ilike.%${buscaAtiva}%,sku.ilike.%${buscaAtiva}%`)
+        : cq.gte("sold_at", inicio).lte("sold_at", fim);
+      const [a, pr, rc] = await Promise.all([
         supabase.from("listings").select("id, title, ml_user_id"),
         supabase.from("products").select("id, sku, cost_price"),
+        cq.order("sold_at", { ascending: false }).limit(2000),
       ]);
       if (minha !== seqCarga.current) return;
       const titulos = new Map<string, string>((a.data ?? []).map((x: { id: string; title: string }) => [x.id, x.title]));
@@ -577,6 +589,27 @@ export default function PedidosPage() {
       (pr.data ?? []).forEach((x: { id: string; sku: string | null; cost_price: number | null }) => indiceArmazem.add(x.sku, x.id, Number(x.cost_price) > 0 ? 1 : 0));
       // Venda antiga sem a conta gravada: usa a conta do anúncio
       const contaDoAnuncio = new Map<string, string>((a.data ?? []).filter((x: { ml_user_id?: string | null }) => x.ml_user_id).map((x: { id: string; ml_user_id: string }) => [x.id, x.ml_user_id]));
+      // Sem a tabela de cancelados (ou sem acesso), a parte Cancelados só não aparece
+      type LinhaCancelada = { id: string; marketplace_id: string | null; ml_user_id: string | null; order_number: string | null; pack_id: string | null; sku: string | null; title: string | null; quantity: number | null; sale_price: number | null; cost_price: number | null; sold_at: string | null; cancelled_at: string | null; motivo: string | null };
+      setCanceladas(
+        rc.error
+          ? []
+          : ((rc.data ?? []) as LinhaCancelada[]).map((c) => ({
+              id: c.id,
+              mp: c.marketplace_id || "mercado_livre",
+              contaId: c.ml_user_id || "",
+              pedido: c.order_number || "—",
+              pack: c.pack_id || "",
+              sku: c.sku || "",
+              produto: c.title || "—",
+              qtd: Math.max(Number(c.quantity) || 1, 1),
+              preco: Number(c.sale_price) || 0,
+              custo: Number(c.cost_price) || 0,
+              vendidoEm: c.sold_at || "",
+              canceladoEm: c.cancelled_at || "",
+              motivo: c.motivo || "Cancelado pelo marketplace",
+            }))
+      );
       setLinhas(
         vendas.map((s) => {
           const preco = Number(s.sale_price) || 0;
@@ -951,6 +984,23 @@ export default function PedidosPage() {
     });
   }, [ordenados, daPagina, ordem.col, inicioPagina, porPagina]);
   const pedidoAberto = useMemo(() => (aberto ? grupos.find((g) => g.pedido === aberto) ?? null : null), [aberto, grupos]);
+
+  const gruposCancelados = useMemo(() => {
+    const m = new Map<string, { chave: string; mp: string; contaId: string; pedido: string; produtos: string[]; qtd: number; preco: number; custo: number; vendidoEm: string; canceladoEm: string; motivo: string }>();
+    canceladas
+      .filter((c) => (!mpSel || c.mp === mpSel) && (lojaSel.length === 0 || lojaSel.includes(c.contaId)))
+      .forEach((c) => {
+        const chave = `${c.mp}:${c.pack || c.pedido}`;
+        const g = m.get(chave) ?? { chave, mp: c.mp, contaId: c.contaId, pedido: c.pack || c.pedido, produtos: [], qtd: 0, preco: 0, custo: 0, vendidoEm: c.vendidoEm, canceladoEm: c.canceladoEm, motivo: c.motivo };
+        g.produtos.push(c.produto);
+        g.qtd += c.qtd;
+        g.preco += c.preco;
+        g.custo += c.custo;
+        if (c.canceladoEm > g.canceladoEm) g.canceladoEm = c.canceladoEm;
+        m.set(chave, g);
+      });
+    return Array.from(m.values()).sort((x, y) => (y.canceladoEm || "").localeCompare(x.canceladoEm || ""));
+  }, [canceladas, mpSel, lojaSel]);
 
   const [verRanking, setVerRanking] = useState(false);
   const ranking = useMemo(() => {
@@ -1860,6 +1910,77 @@ export default function PedidosPage() {
               onPagina={irParaPagina}
               onPorPagina={setPorPagina}
             />
+          )}
+
+          {gruposCancelados.length > 0 && (
+            <section aria-labelledby="cancelados-titulo" className="card !p-0">
+              <h2 id="cancelados-titulo">
+                <button
+                  type="button"
+                  onClick={() => setVerCancelados((v) => !v)}
+                  aria-expanded={verCancelados}
+                  aria-controls="cancelados-corpo"
+                  className="flex w-full flex-wrap items-center justify-between gap-2 rounded-3xl px-4 py-3 text-left hover:bg-slate-50 sm:px-5"
+                >
+                  <span className="text-sm font-semibold text-slate-900">Cancelados no período</span>
+                  <span className="flex items-center gap-3 text-sm text-slate-600">
+                    <span className="tabular-nums">
+                      {gruposCancelados.length} {gruposCancelados.length === 1 ? "pedido" : "pedidos"} · {brl(gruposCancelados.reduce((t, g) => t + g.preco, 0))} fora da conta
+                    </span>
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className={`transition-transform motion-reduce:transition-none ${verCancelados ? "rotate-180" : ""}`}>
+                      <path d="m6 9 6 6 6-6" />
+                    </svg>
+                  </span>
+                </button>
+              </h2>
+              {verCancelados && (
+                <div id="cancelados-corpo" className="border-t border-slate-100">
+                  <p className="px-4 pt-3 text-xs text-slate-500 sm:px-5">
+                    Pedidos que o marketplace cancelou depois de virar venda. Eles saem do faturamento, do custo e do lucro em todas as telas.
+                  </p>
+                  <div className="overflow-auto px-2 pb-3 sm:px-3">
+                    <table className="w-full min-w-[900px] text-[13px]">
+                      <thead>
+                        <tr className="text-left text-xs text-slate-500">
+                          <th className="px-2 py-2 font-medium">Pedido</th>
+                          <th className="px-2 py-2 font-medium">Vendido em</th>
+                          <th className="px-2 py-2 font-medium">Cancelado em</th>
+                          <th className="px-2 py-2 font-medium">Produto</th>
+                          <th className="px-2 py-2 text-center font-medium">Qtd</th>
+                          <th className="px-2 py-2 text-right font-medium">Valor</th>
+                          <th className="px-2 py-2 text-right font-medium">Custo que saiu</th>
+                          <th className="px-2 py-2 font-medium">Motivo</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {gruposCancelados.map((g) => (
+                          <tr key={g.chave} className="border-t border-slate-100">
+                            <td className="px-2 py-2.5">
+                              <div className="flex items-center gap-2 whitespace-nowrap">
+                                <MarcaMP mp={g.mp} tamanho={18} />
+                                <span className="tabular-nums">{g.pedido}</span>
+                                {nomeLoja(g.contaId) && <span className="text-slate-500">{nomeLoja(g.contaId)}</span>}
+                              </div>
+                            </td>
+                            <td className="whitespace-nowrap px-2 py-2.5 tabular-nums">{dataHora(g.vendidoEm)}</td>
+                            <td className="whitespace-nowrap px-2 py-2.5 tabular-nums">{dataHora(g.canceladoEm)}</td>
+                            <td className="max-w-[260px] px-2 py-2.5">
+                              <div className="truncate" title={g.produtos.join("\n")}>
+                                {g.produtos.join(" + ")}
+                              </div>
+                            </td>
+                            <td className="px-2 py-2.5 text-center tabular-nums">{g.qtd}</td>
+                            <td className="whitespace-nowrap px-2 py-2.5 text-right tabular-nums text-slate-500 line-through">{brl(g.preco)}</td>
+                            <td className="whitespace-nowrap px-2 py-2.5 text-right tabular-nums">{g.custo > 0 ? brl(g.custo) : "—"}</td>
+                            <td className="px-2 py-2.5 text-slate-600">{g.motivo}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </section>
           )}
           <p className="text-xs text-slate-500">
             Repasse = venda – comissão – frete (o que o marketplace libera). Sobrou = venda − comissão − frete − impostos − custo. Margem de contribuição = sobrou ÷ venda. Retorno sobre o investimento (ROI) = sobrou ÷ custo do produto.

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { exigirAba, supabaseAdmin, userFromRequest } from "@/lib/server/supabase-admin";
 import { shopeeGet, tokenShopee } from "@/lib/server/shopee";
+import { arquivarCanceladas } from "@/lib/server/vendas-canceladas";
 import { calcularLucro } from "@/lib/pricing";
 import { CANAIS, faixaDoPreco } from "@/lib/taxas-publicas";
 import type { Company, Product } from "@/lib/types";
@@ -29,6 +30,7 @@ type Pedido = {
   order_sn: string;
   order_status?: string;
   create_time?: number;
+  update_time?: number;
   recipient_address?: { state?: string };
   item_list?: ItemPedido[];
 };
@@ -103,6 +105,18 @@ export async function POST(req: Request) {
       response_optional_fields: "item_list,recipient_address,pay_time,total_amount",
     });
     const pedidos = (det.response?.order_list ?? []).filter((p) => !NAO_CONTAM.has(String(p.order_status)) && (p.item_list?.length ?? 0) > 0);
+
+    // Pedido cancelado que já tinha virado venda: sai das vendas (não conta mais custo nem lucro) e vai para Cancelados
+    const canceladosSP = (det.response?.order_list ?? []).filter((p) => String(p.order_status) === "CANCELLED");
+    if (canceladosSP.length) {
+      try {
+        await arquivarCanceladas(admin, storeId, { marketplace: MARKETPLACE_ID, pedidos: canceladosSP.map((p) => p.order_sn) }, "Pedido cancelado na Shopee", {
+          quando: new Map(canceladosSP.map((p) => [p.order_sn, p.update_time ? new Date(n(p.update_time) * 1000).toISOString() : ""])),
+        });
+      } catch (e) {
+        console.error("Shopee cancelados", e);
+      }
+    }
 
     // Extrato (taxas, frete) de cada pedido — melhor esforço
     const renda = new Map<string, Renda>();

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { exigirAba, supabaseAdmin, userFromRequest } from "@/lib/server/supabase-admin";
 import { getAccessToken, getConnection, itensDoML, mlGet } from "@/lib/server/ml";
+import { arquivarCanceladas } from "@/lib/server/vendas-canceladas";
 import { calcularLucro } from "@/lib/pricing";
 import { atualizarFretes } from "@/lib/server/frete";
 import type { Company, Product } from "@/lib/types";
@@ -59,6 +60,34 @@ export async function POST(req: Request) {
     const total = data.paging?.total ?? orders.length;
 
     const admin = supabaseAdmin();
+
+    // Pedidos cancelados na mesma janela: o que já tinha virado venda sai das vendas e vai para Cancelados (melhor esforço)
+    if (offset === 0) {
+      try {
+        const ids: string[] = [];
+        const quando = new Map<string, string>();
+        for (let pag = 0; pag < 4; pag++) {
+          const pc = new URLSearchParams({
+            seller: String(conn.ml_user_id),
+            "order.status": "cancelled",
+            "order.date_created.from": from.toISOString().replace("Z", "-00:00"),
+            sort: "date_asc",
+            limit: "50",
+            offset: String(pag * 50),
+          });
+          const r = await mlGet<{ results?: { id: number | string; last_updated?: string; date_closed?: string }[] }>(token, `/orders/search?${pc}`);
+          const lista = r.results ?? [];
+          lista.forEach((o) => {
+            ids.push(String(o.id));
+            quando.set(String(o.id), o.last_updated || o.date_closed || "");
+          });
+          if (lista.length < 50) break;
+        }
+        if (ids.length) await arquivarCanceladas(admin, storeId, { marketplace: "mercado_livre", pedidos: ids }, "Pedido cancelado no Mercado Livre", { quando });
+      } catch (e) {
+        console.error("ML cancelados", e);
+      }
+    }
 
     // 1) Anúncios: cria os que ainda não existem (ligados ao produto de mesmo SKU e ao CNPJ padrão).
     const itens = new Map<string, OrderItem>();

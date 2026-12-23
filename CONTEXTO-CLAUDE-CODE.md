@@ -250,3 +250,12 @@ Regra do Diego: peça da bermuda = R$ 20; kit = quantidade × R$ 20 (2 → R$ 40
 - No aviso de pedidos sem custo, botão "Cadastrar no armazém (N SKUs)" quando há pedidos sem o produto no armazém. Abre um quadro com os SKUs distintos desses pedidos (agrupados por `chaveSku`, mais pedidos primeiro): marcar/desmarcar, nome (vem do título da venda) e custo de 1 unidade (kit: custo do kit inteiro), com quantos pedidos e unidades cada um tem. Pedidos sem SKU aparecem só como contagem (ligar o anúncio em Anúncios Marketplace).
 - "Cadastrar": `products.upsert` com `store_id` = `lojaAtual()`, `onConflict: "store_id,sku"`, `ignoreDuplicates: true` (nunca sobrescreve produto existente), estoque 0. Se algum entrou com custo, roda o "Reprocessar sem custo" do período (`modo: "sem_custo_atual"`); senão só recarrega e avisa para completar o custo depois.
 - Não testado com dados reais.
+
+## v2.167.0 — Pedidos cancelados saem da conta e ganham a parte "Cancelados"
+- Migração `supabase/migrations/20261223_vendas_canceladas.sql` (o Diego roda): tabela `vendas_canceladas` (cópia da venda + `cancelled_at`, `motivo`, `dados` jsonb), única por (store_id, external_id), só leitura para a loja (`loja_do_usuario()`); quem grava é o servidor.
+- `src/lib/server/vendas-canceladas.ts` → `arquivarCanceladas()`: guarda as vendas do pedido cancelado e apaga de `sales` (assim saem do faturamento, custo e lucro em todas as telas, sem mexer nas 40+ consultas de `sales`). Sem a tabela não apaga nada, exceto com `apagarSemTabela` (a TikTok já apagava).
+- Shopee (`shopee/sync`): pedidos `CANCELLED` da janela vão para Cancelados (data = `update_time`). `IN_CANCEL` continua como venda até virar cancelado.
+- Mercado Livre (`ml/sync`, primeira página): busca `order.status=cancelled` na mesma janela (até 200 pedidos) e arquiva (data = `last_updated`).
+- TikTok (`importarPedidosTT`): o que antes era só apagado (pedido cancelado ou item cancelado) agora vai para Cancelados, com motivo diferente para pedido inteiro e item.
+- Tela de pedidos: lê `vendas_canceladas` do mesmo período/busca (sem a tabela, a parte não aparece) e mostra, depois da lista, "Cancelados no período · N pedidos · R$ fora da conta" recolhida; aberta, mostra pedido, loja, vendido em, cancelado em, produto, qtd, valor riscado, custo que saiu e motivo. Respeita os filtros de marketplace e loja.
+- Não testado com pedidos reais.
