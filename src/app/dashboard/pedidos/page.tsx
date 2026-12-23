@@ -1385,7 +1385,7 @@ export default function PedidosPage() {
                             {/* Colunas fixas dentro da célula: número, copiar, loja e horário ficam alinhados de uma linha para outra */}
                             <div
                               className="grid items-center gap-x-3 overflow-hidden whitespace-nowrap"
-                              style={{ gridTemplateColumns: `18px 8.5rem 24px minmax(0, 1fr) ${b.titulo ? "2.75rem" : "5.25rem"}` }}
+                              style={{ gridTemplateColumns: `18px 8.5rem 24px 7.5rem ${b.titulo ? "2.75rem" : "5.25rem"}`, justifyContent: "start" }}
                             >
                               <MarcaMP mp={l.mp} tamanho={18} />
                               <button

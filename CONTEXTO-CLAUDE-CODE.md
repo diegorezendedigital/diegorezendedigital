@@ -202,3 +202,6 @@ Regra do Diego: peça da bermuda = R$ 20; kit = quantidade × R$ 20 (2 → R$ 40
   - TikTok Shop: `statement_transactions` (liquidado) ou `orders/unsettled` na janela de ±10 min da criação (estimado); lê cada taxa dos objetos `*fee*tax*breakdown*`, sinal pelo total do extrato, receita, frete e repasse.
 - Painel (`PainelPedido.tsx`): busca ao abrir (cache de 10 min na sessão), mostra a divisão pela tabela enquanto carrega ou se falhar (com o motivo), selo "Valores reais da …" ou "Estimado pela TikTok", total do extrato, aviso quando difere do gravado, frete e "você recebe", outros valores fora da soma, de onde vêm os números. A página remonta o painel por pedido (`key`).
 - Não testado com contas reais (sem acesso daqui às APIs dos marketplaces). Erros técnicos vão para o log do servidor; o cliente vê mensagem simples.
+
+## v2.159.1 — Pedidos: horário perto da loja
+- Coluna da loja com largura fixa (7.5rem, nome longo corta com o nome inteiro no título) e grade alinhada à esquerda: o horário fica logo depois da loja, ainda alinhado entre as linhas.
