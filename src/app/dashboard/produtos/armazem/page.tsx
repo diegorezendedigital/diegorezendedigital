@@ -45,7 +45,10 @@ export default function ArmazemPage() {
   const [mapaMp, setMapaMp] = useState<Record<string, Record<string, number>>>({});
   const [statusMap, setStatusMap] = useState<"todos" | "sim" | "nao">("todos");
   const [mpFiltro, setMpFiltro] = useState<string>("todos");
-  const [aba, setAba] = useState<"todos" | "unico" | "multi" | "kit">("todos");
+  const [aba, setAba] = useState<"todos" | "unico" | "kit" | "familias">("todos");
+  // Família (coluna grupo): junta as variantes de um mesmo modelo (cores, tamanhos)
+  const [familiaAberta, setFamiliaAberta] = useState(false);
+  const [familiaMassa, setFamiliaMassa] = useState("");
   const [campoBusca, setCampoBusca] = useState<"tudo" | "sku" | "nome" | "ean">("tudo");
   const [estoqueFiltro, setEstoqueFiltro] = useState<"todos" | "com" | "sem">("todos");
   const [grupoFiltro, setGrupoFiltro] = useState<string | null>(null);
@@ -174,7 +177,8 @@ export default function ArmazemPage() {
     [anuncios, mapaMp]
   );
   const statusEfetivo = statusMap === "todos" && mpFiltro !== "todos" ? "sim" : statusMap;
-  const tipoDe = (p: Product) => p.tipo ?? "unico";
+  // "multi" (o antigo multi-variantes) conta como único: as variantes agora ficam juntas na família
+  const tipoDe = (p: Product): "unico" | "kit" => (p.tipo === "kit" ? "kit" : "unico");
 
   // Filtros (acima das abas). Pesquisa: vírgula separa entradas (uma OU outra); dentro de cada entrada, as palavras
   // precisam aparecer TODAS ("polo camisa g"). Palavras curtas (até 3 letras, como P, M, G, GG, 42) contam como
@@ -209,12 +213,12 @@ export default function ArmazemPage() {
     () => ({
       todos: filtrados.length,
       unico: filtrados.filter((p) => tipoDe(p) === "unico").length,
-      multi: filtrados.filter((p) => tipoDe(p) === "multi").length,
+      familias: new Set(filtrados.map((p) => p.grupo).filter(Boolean)).size,
       kit: filtrados.filter((p) => tipoDe(p) === "kit").length,
     }),
     [filtrados]
   );
-  const visiveis = useMemo(() => (aba === "todos" ? filtrados : filtrados.filter((p) => tipoDe(p) === aba)), [filtrados, aba]);
+  const visiveis = useMemo(() => (aba === "todos" || aba === "familias" ? filtrados : filtrados.filter((p) => tipoDe(p) === aba)), [filtrados, aba]);
   useEffect(() => setPagina(0), [busca, campoBusca, statusMap, mpFiltro, estoqueFiltro, custoFiltro, grupoFiltro, aba]);
   const totalPaginas = Math.max(1, Math.ceil(visiveis.length / porPagina));
   const paginaAtual = Math.min(pagina, totalPaginas - 1); // se a lista encolher (excluir, filtrar), não fica numa página vazia
@@ -275,6 +279,21 @@ export default function ArmazemPage() {
   const filtrando = busca.trim() !== "" || statusMap !== "todos" || mpFiltro !== "todos" || estoqueFiltro !== "todos" || custoFiltro !== "todos" || !!grupoFiltro;
 
   const selVisiveis = useMemo(() => visiveis.filter((p) => sel.has(p.id)), [visiveis, sel]);
+  // Famílias pelos filtros da busca (nome e produtos) e todos os nomes, para sugerir ao colocar produtos numa família
+  const familiasVisiveis = useMemo(() => {
+    const m = new Map<string, Product[]>();
+    filtrados.forEach((p) => {
+      if (!p.grupo) return;
+      const l = m.get(p.grupo);
+      if (l) l.push(p);
+      else m.set(p.grupo, [p]);
+    });
+    return Array.from(m.entries()).sort((a, b) => a[0].localeCompare(b[0], "pt-BR"));
+  }, [filtrados]);
+  const nomesFamilias = useMemo(
+    () => Array.from(new Set(produtos.map((p) => p.grupo).filter((g): g is string => !!g))).sort((a, b) => a.localeCompare(b, "pt-BR")),
+    [produtos],
+  );
   const todosMarcados = visiveis.length > 0 && selVisiveis.length === visiveis.length;
   const hojeISO = () => {
     const d = new Date();
@@ -383,7 +402,7 @@ export default function ArmazemPage() {
     const uid = data.session ? await lojaAtual() : undefined;
     if (!uid) return;
     // Várias variantes de uma vez: modelo + cores + tamanhos
-    if (form.tipo === "multi") {
+    if (form.tipo === "familia") {
       const modelo = form.nome.trim();
       const base = form.sku.trim().toUpperCase();
       const partes = (t: string) => t.split(/[,\n]/).map((x) => x.trim()).filter(Boolean);
@@ -405,7 +424,7 @@ export default function ArmazemPage() {
       const { error } = await supabase.from("products").insert(
         novos.map((x) => ({
           store_id: uid,
-          tipo: "multi",
+          tipo: "unico",
           grupo: modelo,
           sku: x.sku,
           name: x.name,
@@ -420,19 +439,19 @@ export default function ArmazemPage() {
           cost_updated_at: new Date().toISOString(),
         }))
       );
-      if (error) return setErro(error.message.includes("grupo") ? "Falta rodar o SQL do grupo de variantes no Supabase (veja a mensagem do assistente)." : error.message);
+      if (error) return setErro(error.message.includes("grupo") ? "Não foi possível salvar a família agora. Tente de novo; se continuar, fale com o suporte." : error.message);
       setForm(formVazio);
-      setAviso(`${novos.length} variantes criadas no grupo “${modelo}”${combos.length - novos.length ? ` (${combos.length - novos.length} já existiam)` : ""}.`);
-      setAba("multi");
+      setAviso(`${novos.length} produtos criados na família “${modelo}”${combos.length - novos.length ? ` (${combos.length - novos.length} já existiam)` : ""}.`);
+      setAba("todos");
       setGrupoFiltro(modelo);
       await carregar();
       return;
     }
-    // Um kit para cada variante de um grupo (ex.: “Kit 2 bermudas” de cada cor e tamanho)
+    // Um kit para cada produto de uma família (ex.: “Kit 2 bermudas” de cada cor e tamanho)
     if (form.tipo === "kit" && form.kitDeGrupo === "sim") {
       const n = num(form.kitN) || 0;
       const pecas = produtos.filter((p) => p.grupo === form.kitGrupo && tipoDe(p) !== "kit");
-      if (!form.kitGrupo || pecas.length === 0) return setErro("Escolha um grupo de variantes.");
+      if (!form.kitGrupo || pecas.length === 0) return setErro("Escolha uma família.");
       if (!(n > 0)) return setErro("Informe quantas peças de cada variante entram no kit.");
       const prefixo = (form.kitPrefixo.trim() || `KIT${n}-`).toUpperCase();
       const existentes = new Set(produtos.map((p) => p.sku));
@@ -455,14 +474,14 @@ export default function ArmazemPage() {
           }))
         )
         .select("id, sku");
-      if (error) return setErro(error.message.includes("grupo") ? "Falta rodar o SQL do grupo de variantes no Supabase (veja a mensagem do assistente)." : error.message);
+      if (error) return setErro(error.message.includes("grupo") ? "Não foi possível salvar a família agora. Tente de novo; se continuar, fale com o suporte." : error.message);
       const idPorSku = new Map((criados ?? []).map((k) => [k.sku as string, k.id as string]));
       const { error: e2 } = await supabase.from("product_components").insert(
         novos.map((p) => ({ store_id: uid, kit_id: idPorSku.get(prefixo + p.sku) as string, component_id: p.id, quantity: n })).filter((x) => x.kit_id)
       );
       if (e2) return setErro(e2.message.includes("product_components") ? "Falta rodar o SQL dos kits no Supabase." : e2.message);
       setForm(formVazio);
-      setAviso(`${novos.length} kits criados (${n} peça(s) de cada variante do grupo “${form.kitGrupo}”). O custo de cada kit é a soma das peças e acompanha o custo da variante.`);
+      setAviso(`${novos.length} kits criados (${n} peça(s) de cada produto da família “${form.kitGrupo}”). O custo de cada kit é a soma das peças e acompanha o custo da variante.`);
       setAba("kit");
       setGrupoFiltro(grupoKit);
       await carregar();
@@ -635,6 +654,61 @@ export default function ArmazemPage() {
   }
 
   // Peso e medidas em massa: só muda o que estiver preenchido
+  // Coloca os produtos selecionados numa família (ou tira da família, com nome vazio)
+  async function aplicarFamilia(nome: string | null) {
+    setErro("");
+    setAviso("");
+    const alvo = selVisiveis.length > 0 ? selVisiveis : produtos.filter((p) => sel.has(p.id));
+    if (alvo.length === 0) return;
+    if (!confirm(nome ? `Colocar ${alvo.length} produto(s) na família “${nome}”?` : `Tirar ${alvo.length} produto(s) da família?`)) return;
+    const ok = await gravarFamilia(alvo, nome);
+    if (!ok) return;
+    setAviso(nome ? `${alvo.length} produto(s) na família “${nome}”.` : `${alvo.length} produto(s) fora de família.`);
+    setFamiliaAberta(false);
+    setFamiliaMassa("");
+  }
+
+  // Grava a família de uma lista de produtos (em partes de 100) e recarrega o armazém
+  async function gravarFamilia(alvo: Product[], nome: string | null): Promise<boolean> {
+    setMassaBusy(true);
+    let falhou = false;
+    try {
+      for (let i = 0; i < alvo.length; i += 100) {
+        const r = await supabase.from("products").update({ grupo: nome }).in("id", alvo.slice(i, i + 100).map((p) => p.id));
+        if (r.error) {
+          falhou = true;
+          setErro("Não foi possível salvar a família de todos os produtos. Confira a lista e tente de novo.");
+        }
+      }
+    } finally {
+      setMassaBusy(false);
+    }
+    await carregar();
+    return !falhou;
+  }
+
+  async function renomearFamilia(nome: string, itens: Product[]) {
+    const novo = (prompt(`Novo nome da família “${nome}”:`, nome) ?? "").trim();
+    if (!novo || novo === nome) return;
+    setErro("");
+    setAviso("");
+    if (await gravarFamilia(itens, novo)) setAviso(`Família “${nome}” agora se chama “${novo}”.`);
+  }
+
+  async function desfazerFamilia(nome: string, itens: Product[]) {
+    if (!confirm(`Desfazer a família “${nome}”? Os ${itens.length} produtos continuam no armazém, só deixam de estar juntos.`)) return;
+    setErro("");
+    setAviso("");
+    if (await gravarFamilia(itens, null)) setAviso(`Família “${nome}” desfeita.`);
+  }
+
+  // Seleciona os produtos da família e mostra só ela, para editar custo, peso ou promoção de todos de uma vez
+  function selecionarFamilia(nome: string, itens: Product[]) {
+    setSel(new Set(itens.map((p) => p.id)));
+    setGrupoFiltro(nome);
+    setAba("todos");
+  }
+
   async function aplicarPesoMassa() {
     setErro("");
     setAviso("");
@@ -866,25 +940,25 @@ export default function ArmazemPage() {
             <label className="label">Tipo do produto *</label>
             <select className="input" value={form.tipo} onChange={(e) => f("tipo", e.target.value)}>
               <option value="unico">Produto único (unitário)</option>
-              <option value="multi">Com variantes (cor, tamanho…)</option>
+              <option value="familia">Família com variantes (cor, tamanho…)</option>
               <option value="kit">Kit / produto aleatório (soma de outros produtos)</option>
             </select>
             {form.tipo === "kit" && <p className="mt-1 text-xs text-slate-500">O custo do kit vem da soma das peças. Depois de salvar, você escolhe as peças e as quantidades.</p>}
-            {form.tipo === "multi" && <p className="mt-1 text-xs text-slate-500">Informe o modelo, as cores e os tamanhos: o sistema cria uma linha para cada combinação.</p>}
+            {form.tipo === "familia" && <p className="mt-1 text-xs text-slate-500">Informe o nome da família, as cores e os tamanhos: o sistema cria um produto único para cada combinação, todos na mesma família.</p>}
           </div>
           {form.tipo === "kit" && grupos.length > 0 && (
             <div className="col-span-2 md:col-span-4">
               <label className="label">Como criar o kit</label>
               <select className="input" value={form.kitDeGrupo} onChange={(e) => f("kitDeGrupo", e.target.value)}>
                 <option value="">Um kit só (escolho as peças depois)</option>
-                <option value="sim">Um kit para cada variante de um grupo (ex.: Kit 2 bermudas, de cada cor e tamanho)</option>
+                <option value="sim">Um kit para cada produto de uma família (ex.: Kit 2 bermudas, de cada cor e tamanho)</option>
               </select>
             </div>
           )}
           {form.tipo === "kit" && form.kitDeGrupo === "sim" ? (
             <>
               <div className="col-span-2">
-                <label className="label">Grupo de variantes *</label>
+                <label className="label">Família *</label>
                 <select className="input" value={form.kitGrupo} onChange={(e) => f("kitGrupo", e.target.value)} required>
                   <option value="">Escolher…</option>
                   {grupos.map(([g, q]) => (
@@ -907,14 +981,14 @@ export default function ArmazemPage() {
           ) : (
             <>
               <div>
-                <label className="label">{form.tipo === "multi" ? "SKU base *" : "SKU *"}</label>
-                <input className="input" placeholder={form.tipo === "multi" ? "CAM-POLO" : ""} value={form.sku} onChange={(e) => f("sku", e.target.value)} required />
+                <label className="label">{form.tipo === "familia" ? "SKU base *" : "SKU *"}</label>
+                <input className="input" placeholder={form.tipo === "familia" ? "CAM-POLO" : ""} value={form.sku} onChange={(e) => f("sku", e.target.value)} required />
               </div>
               <div className="col-span-2">
-                <label className="label">{form.tipo === "multi" ? "Nome do modelo *" : "Nome *"}</label>
-                <input className="input" placeholder={form.tipo === "multi" ? "Camisa Polo Masculina" : ""} value={form.nome} onChange={(e) => f("nome", e.target.value)} required />
+                <label className="label">{form.tipo === "familia" ? "Nome da família *" : "Nome *"}</label>
+                <input className="input" placeholder={form.tipo === "familia" ? "Camisa Polo Masculina" : ""} value={form.nome} onChange={(e) => f("nome", e.target.value)} required />
               </div>
-              {form.tipo === "multi" && (
+              {form.tipo === "familia" && (
                 <>
                   <div className="col-span-2">
                     <label className="label">Cores (separe por vírgula)</label>
@@ -939,7 +1013,7 @@ export default function ArmazemPage() {
             <label className="label">Estoque</label>
             <input className="input" inputMode="decimal" value={form.estoque} onChange={(e) => f("estoque", e.target.value)} />
           </div>
-          {form.tipo !== "multi" && !(form.tipo === "kit" && form.kitDeGrupo === "sim") && (
+          {form.tipo !== "familia" && !(form.tipo === "kit" && form.kitDeGrupo === "sim") && (
             <div>
               <label className="label">EAN</label>
               <input className="input" inputMode="numeric" value={form.ean} onChange={(e) => f("ean", e.target.value)} />
@@ -1067,8 +1141,8 @@ export default function ArmazemPage() {
         {([
           ["todos", "Tudo", contagem.todos],
           ["unico", "Único", contagem.unico],
-          ["multi", "Multi-variantes", contagem.multi],
           ["kit", "KIT / Produto aleatório", contagem.kit],
+          ["familias", "Famílias", contagem.familias],
         ] as const).map(([id, nome, qtd]) => (
           <button
             key={id}
@@ -1085,7 +1159,7 @@ export default function ArmazemPage() {
 
       {grupoFiltro && (
         <div className="flex flex-wrap items-center gap-2 text-sm">
-          <span className="rounded-full bg-brand-light px-3 py-1 font-medium text-brand">Grupo: {grupoFiltro}</span>
+          <span className="rounded-full bg-brand-light px-3 py-1 font-medium text-brand">Família: {grupoFiltro}</span>
           <button className="text-brand hover:underline" onClick={() => setGrupoFiltro(null)}>Ver todos os produtos</button>
         </div>
       )}
@@ -1114,8 +1188,40 @@ export default function ArmazemPage() {
           {!pesoAberto && (
             <button className="btn" onClick={() => { setPesoAberto(true); setPromoAberta(false); setMassaAberta(false); }}>Peso e medidas</button>
           )}
+          {!familiaAberta && (
+            <button className="btn" onClick={() => { setFamiliaAberta(true); setPesoAberto(false); setPromoAberta(false); setMassaAberta(false); }}>Família</button>
+          )}
           <button className="btn" disabled={massaBusy} onClick={() => usarImagensEmMassa(produtos.filter((p) => sel.has(p.id)))}>Usar imagem do anúncio</button>
-          <button className="text-sm text-slate-600 hover:underline" onClick={() => { setSel(new Set()); setMassaAberta(false); setPromoAberta(false); }}>Limpar seleção</button>
+          <button className="text-sm text-slate-600 hover:underline" onClick={() => { setSel(new Set()); setMassaAberta(false); setPromoAberta(false); setFamiliaAberta(false); }}>Limpar seleção</button>
+          {familiaAberta && (
+            <div className="flex w-full flex-wrap items-end gap-3">
+              <div>
+                <label className="label" htmlFor="familia-massa">Nome da família</label>
+                <input
+                  id="familia-massa"
+                  className="input h-10 w-72"
+                  list="familias-existentes"
+                  placeholder="ex.: Camisa Polo Zíper"
+                  value={familiaMassa}
+                  onChange={(e) => setFamiliaMassa(e.target.value)}
+                />
+                <datalist id="familias-existentes">
+                  {nomesFamilias.map((g) => (
+                    <option key={g} value={g} />
+                  ))}
+                </datalist>
+              </div>
+              <button className="btn" disabled={massaBusy || !familiaMassa.trim()} onClick={() => aplicarFamilia(familiaMassa.trim())}>
+                Colocar na família
+              </button>
+              <button className="btn-ghost" disabled={massaBusy} onClick={() => aplicarFamilia(null)}>
+                Tirar da família
+              </button>
+              <button className="btn-ghost" disabled={massaBusy} onClick={() => setFamiliaAberta(false)}>
+                Cancelar
+              </button>
+            </div>
+          )}
           {pesoAberto && (
             <div className="flex w-full flex-wrap items-end gap-3">
               {([["peso", "Peso (kg)"], ["comp", "Comprimento (cm)"], ["larg", "Largura (cm)"], ["alt", "Altura (cm)"]] as const).map(([k, rot]) => (
@@ -1183,6 +1289,83 @@ export default function ArmazemPage() {
         </div>
       )}
 
+      {aba === "familias" ? (
+        <div className="tabela-pro overflow-x-auto rounded-xl border border-slate-200 bg-white">
+          <table className="w-full">
+            <thead className="border-b border-slate-200 bg-slate-50/80">
+              <tr>
+                <th className="th">Família</th>
+                <th className="th">Produtos</th>
+                <th className="th">Estoque</th>
+                <th className="th">Custo un.</th>
+                <th className="th"></th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {familiasVisiveis.length === 0 && (
+                <tr>
+                  <td className="td whitespace-normal text-slate-500" colSpan={5}>
+                    {filtrando
+                      ? "Nenhuma família para essa busca."
+                      : "Nenhuma família ainda. Na aba Tudo, selecione as variantes de um mesmo modelo e use “Família”, ou crie em “Novo produto” › Família com variantes."}
+                  </td>
+                </tr>
+              )}
+              {familiasVisiveis.map(([nome, itens]) => {
+                const custos = itens.map((x) => Number(x.cost_price) || 0).filter((c) => c > 0);
+                const min = custos.length ? Math.min(...custos) : 0;
+                const max = custos.length ? Math.max(...custos) : 0;
+                const estoque = itens.reduce((t, x) => t + (Number(x.stock_qty) || 0), 0);
+                const soKits = itens.every((x) => tipoDe(x) === "kit");
+                return (
+                  <tr key={nome} className="transition-colors hover:bg-slate-50/70">
+                    <td className="td max-w-[380px] whitespace-normal">
+                      <button
+                        type="button"
+                        className="text-left font-medium text-slate-900 hover:text-brand hover:underline"
+                        onClick={() => {
+                          setGrupoFiltro(nome);
+                          setAba("todos");
+                        }}
+                      >
+                        {nome}
+                      </button>
+                      {soKits && <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">kits</span>}
+                    </td>
+                    <td className="td">{itens.length}</td>
+                    <td className="td">{campo(estoque)} un.</td>
+                    <td className="td">
+                      {custos.length ? (min === max ? brl(min) : `${brl(min)} a ${brl(max)}`) : <span className="text-amber-700">sem custo</span>}
+                      {custos.length > 0 && custos.length < itens.length && (
+                        <span className="block text-[11px] text-amber-700">{itens.length - custos.length} sem custo</span>
+                      )}
+                    </td>
+                    <td className="td">
+                      <div className="flex flex-wrap justify-end gap-1.5">
+                        <button type="button" className="btn-ghost px-2 py-1 text-xs" onClick={() => selecionarFamilia(nome, itens)} title="Seleciona os produtos da família para editar custo, peso ou promoção de todos de uma vez">
+                          Selecionar todos
+                        </button>
+                        <button type="button" className="btn-ghost px-2 py-1 text-xs" disabled={massaBusy} onClick={() => renomearFamilia(nome, itens)}>
+                          Renomear
+                        </button>
+                        <button type="button" className="btn-ghost px-2 py-1 text-xs" disabled={massaBusy} onClick={() => desfazerFamilia(nome, itens)}>
+                          Desfazer
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          {familiasVisiveis.length > 0 && (
+            <p className="border-t border-slate-100 px-4 py-2 text-xs text-slate-500">
+              {filtrados.filter((x) => !x.grupo).length} produto(s) sem família. Para juntar, selecione na aba Tudo e use “Família”.
+            </p>
+          )}
+        </div>
+      ) : (
+      <>
       {visiveis.length > 0 && controlesPagina}
       <div className="tabela-pro overflow-x-auto rounded-xl border border-slate-200 bg-white">
         <table className="w-full">
@@ -1252,8 +1435,8 @@ export default function ArmazemPage() {
                       )}
                     </div>
                     {p.grupo && (
-                      <button type="button" className="ml-2 rounded bg-brand-light px-1.5 py-0.5 text-[10px] font-semibold text-brand hover:underline" title={`Grupo: ${p.grupo}. Clique para ver só este grupo`} onClick={() => setGrupoFiltro(grupoFiltro === p.grupo ? null : p.grupo ?? null)}>
-                        grupo · {p.grupo.length > 28 ? p.grupo.slice(0, 28) + "…" : p.grupo}
+                      <button type="button" className="ml-2 rounded bg-brand-light px-1.5 py-0.5 text-[10px] font-semibold text-brand hover:underline" title={`Família: ${p.grupo}. Clique para ver só esta família`} onClick={() => setGrupoFiltro(grupoFiltro === p.grupo ? null : p.grupo ?? null)}>
+                        família · {p.grupo.length > 28 ? p.grupo.slice(0, 28) + "…" : p.grupo}
                       </button>
                     )}
                   </div>
@@ -1262,7 +1445,7 @@ export default function ArmazemPage() {
                   <td className="td">
                     <select
                       className="input w-[112px] py-1"
-                      value={p.tipo ?? "unico"}
+                      value={tipoDe(p)}
                       onChange={async (e) => {
                         const { error } = await supabase.from("products").update({ tipo: e.target.value }).eq("id", p.id);
                         if (error) setErro(error.message);
@@ -1270,7 +1453,6 @@ export default function ArmazemPage() {
                       }}
                     >
                       <option value="unico">Único</option>
-                      <option value="multi">Multi-variantes</option>
                       <option value="kit">KIT / Aleatório</option>
                     </select>
                   </td>
@@ -1540,6 +1722,8 @@ export default function ArmazemPage() {
         </table>
       </div>
       {visiveis.length > 0 && controlesPagina}
+      </>
+      )}
       <p className="text-xs text-slate-500">Altere custo ou estoque direto na tabela; ao sair do campo, o valor é salvo. Mudar o custo vale só para as vendas daqui para frente: as vendas antigas guardam o custo da época. O botão Histórico mostra cada custo e a data em que passou a valer.</p>
       {produtoAberto &&
         (() => {

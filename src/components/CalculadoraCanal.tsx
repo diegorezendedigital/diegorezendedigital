@@ -110,7 +110,6 @@ export default function CalculadoraCanal({ canal, publico = false }: { canal: Ca
     const termos = semAcento(busca).split(/\s+/).filter(Boolean);
     if (termos.length === 0) return [];
     return produtos
-      .filter((p) => p.tipo !== "multi")
       .filter((p) => {
         const alvo = semAcento(`${p.name} ${p.sku ?? ""} ${p.ean ?? ""}`);
         return termos.every((t) => alvo.includes(t));

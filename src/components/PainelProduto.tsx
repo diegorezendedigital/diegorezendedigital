@@ -27,7 +27,7 @@ export type AnuncioPainel = {
 type Venda = { id: string; marketplace_id: string | null; quantity: number; sale_price: number; profit: number; sold_at: string; sku: string | null; product_id: string | null };
 
 const NOME_CANAL: Record<string, string> = { mercado_livre: "Mercado Livre", shopee: "Shopee", tiktok_shop: "TikTok Shop" };
-const TIPO: Record<string, string> = { unico: "Único", multi: "Multi-variantes", kit: "KIT" };
+const TIPO: Record<string, string> = { unico: "Único", multi: "Único", kit: "KIT" };
 const DIAS = 30;
 
 const data = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" }) : "—");
@@ -176,7 +176,7 @@ export default function PainelProduto({
             <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
               <span className="font-mono">{p.sku || "sem SKU"}</span>
               <span className="rounded bg-slate-100 px-1.5 py-0.5 font-semibold text-slate-600">{TIPO[p.tipo ?? "unico"]}</span>
-              {p.grupo && <span className="rounded bg-brand-light px-1.5 py-0.5 font-semibold text-brand">grupo {p.grupo}</span>}
+              {p.grupo && <span className="rounded bg-brand-light px-1.5 py-0.5 font-semibold text-brand">família {p.grupo}</span>}
             </p>
           </div>
           <button

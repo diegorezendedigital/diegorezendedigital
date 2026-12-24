@@ -22,7 +22,7 @@ function explicar(i: ItemRevisar): string {
   if (m === "nao_achou") return `Não achei no armazém nenhuma peça do modelo ${modelo || "?"} no tamanho ${tam || "?"}. Confira se o SKU da peça começa assim.`;
   if (m === "sem_custo") return `As peças do modelo ${modelo} tamanho ${tam} estão sem custo no armazém. Cadastre o custo e procure de novo.`;
   if (m === "custo_diferente") return `As cores do modelo ${modelo} tamanho ${tam} têm custos diferentes entre si. Deixe o custo igual nelas e procure de novo.`;
-  return `Já existe um produto com este SKU${i.existente ? ` (tipo ${i.existente.tipo === "multi" ? "Multi-variantes" : i.existente.tipo === "kit" ? "Kit" : "Único"})` : ""} sem custo. Informe o custo nele, ou apague-o para eu criar o kit.`;
+  return `Já existe um produto com este SKU${i.existente ? ` (tipo ${i.existente.tipo === "kit" ? "Kit" : "Único"})` : ""} sem custo. Informe o custo nele, ou apague-o para eu criar o kit.`;
 }
 
 export default function GerarKits({ onConcluido }: { onConcluido: () => void | Promise<void> }) {
