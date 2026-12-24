@@ -569,7 +569,7 @@ export default function PainelPedido<I extends ItemPainel>({ pedido: l, loja, on
                         <li key={`${s.rotulo}-${j}`} className="flex items-baseline justify-between gap-3 text-xs">
                           <span className="min-w-0 text-slate-600">
                             {s.rotulo}
-                            {s.detalhe && <span className="text-slate-400"> ({s.detalhe})</span>}
+                            {s.detalhe && <span className="mt-0.5 block text-[11px] leading-snug text-slate-400">{s.detalhe}</span>}
                           </span>
                           <span className="flex shrink-0 items-baseline gap-2 tabular-nums">
                             {s.conta ? <span className="text-slate-500">{s.conta}</span> : <span className="text-slate-400">{pctDe(s.valor, l.preco)}</span>}

@@ -106,14 +106,70 @@ function somaRebate(bloco: unknown, campo: string): number {
   return Math.abs(num((bloco as Record<string, unknown>)[campo]));
 }
 
-type RegraShopee = { nome: string; categoria: string; valor: number };
+type RegraShopee = { id: string; nome: string; categoria: string; valor: number };
+
+// Motivo de cada regra de taxa de serviço adicional da Shopee, pelo rule_id. A API manda a regra sem nome,
+// então o motivo só entra aqui depois de confirmado (pelo suporte da Shopee ou pela Central do Vendedor).
+const MOTIVOS_REGRA_SHOPEE: Record<string, string> = {};
+
+// Promoção em que o item foi vendido (escrow items[].promotion_list[].promotion_type), em português
+const PROMOCOES_SHOPEE: Record<string, string> = {
+  platform_sale: "campanha da Shopee",
+  flash_sale: "oferta relâmpago da Shopee",
+  brand_flash_sale: "oferta relâmpago de marca",
+  in_shop_flash_sale: "oferta relâmpago da loja",
+  low_price_promotion: "promoção de preço baixo",
+  deep_discount: "desconto profundo",
+  seller_discount: "desconto da loja",
+  wholesale: "preço de atacado",
+  welcome_package_free_gift: "brinde do pacote de boas-vindas",
+  synced_promo: "promoção sincronizada",
+  platform_streaming_price: "preço de live da Shopee",
+  seller_streaming_price: "preço de live da loja",
+  exclusive_streamer_price: "preço exclusivo de streamer",
+  price_bidding_with_rebate: "disputa de preço com subsídio",
+  price_bidding_without_rebate: "disputa de preço sem subsídio",
+  seller_advisor_price: "preço sugerido pela Shopee",
+  campaign_settlement_price: "preço de campanha",
+  platform_exclusive_price: "preço exclusivo da Shopee",
+  seller_exclusive_price: "preço exclusivo da loja",
+  seller_member_exclusive_sku: "preço para membros da loja",
+  bundle_deal: "leve mais por menos",
+  add_on_deal_main: "compre junto (item principal)",
+  add_on_deal_sub: "compre junto (item adicional)",
+};
+// Tipos que são só o preço normal do item, sem promoção
+const PRECO_NORMAL_SHOPEE = /^(selling_price|item_price|order_sync_price|settlement_price|local_sip_settlement_price)$/;
+
+function promocoesShopee(itens: unknown): string[] {
+  if (!Array.isArray(itens)) return [];
+  const vistas: string[] = [];
+  itens.forEach((it) => {
+    if (!it || typeof it !== "object") return;
+    const lista = (it as Record<string, unknown>).promotion_list;
+    (Array.isArray(lista) ? lista : []).forEach((p) => {
+      if (!p || typeof p !== "object") return;
+      const tipo = String((p as Record<string, unknown>).promotion_type ?? "").trim();
+      if (!tipo || PRECO_NORMAL_SHOPEE.test(tipo)) return;
+      const id = String((p as Record<string, unknown>).promotion_id ?? "").trim();
+      const texto = `${PROMOCOES_SHOPEE[tipo] ?? tipo}${id && id !== "0" ? ` nº ${id}` : ""}`;
+      if (vistas.indexOf(texto) < 0) vistas.push(texto);
+    });
+  });
+  return vistas;
+}
 // Detalhamento da comissão e da taxa de serviço líquidas (net_*_fee_info_list, só vendedor local do Brasil):
 // uma regra por item, com rule_display_name, fee_amount (já depois do ajuste) e, na de serviço, category.
 function regrasShopee(bloco: unknown): RegraShopee[] {
   const lista: unknown[] = Array.isArray(bloco) ? bloco : bloco && typeof bloco === "object" ? [bloco] : [];
   return lista
     .filter((x): x is Record<string, unknown> => !!x && typeof x === "object")
-    .map((x) => ({ nome: String(x.rule_display_name ?? "").trim(), categoria: String(x.category ?? "").trim(), valor: Math.abs(num(x.fee_amount)) }))
+    .map((x) => ({
+      id: String(x.rule_id ?? "").trim(),
+      nome: String(x.rule_display_name ?? "").trim(),
+      categoria: String(x.category ?? "").trim(),
+      valor: Math.abs(num(x.fee_amount)),
+    }))
     .filter((x) => x.valor > 0.004);
 }
 // Nome como na página Minha Renda, quando a regra vem com nome; um nome em português passa como está
@@ -203,7 +259,11 @@ export async function extratoShopee(
     console.log(
       "extrato Shopee regras",
       orderSn,
-      JSON.stringify({ servico: regrasServ.map((r, i) => [r.nome, r.categoria, rotulosServ[i]]), comissao: regrasCom.map((r) => r.nome) }),
+      JSON.stringify({
+        servico: regrasServ.map((r, i) => [r.id, r.nome, r.categoria, rotulosServ[i], r.valor]),
+        comissao: regrasCom.map((r) => [r.id, r.nome, r.valor]),
+        promocoes: promocoesShopee(o.items),
+      }),
     );
 
   // Partes de cada linha, como na Minha Renda: comissão bruta (e o ajuste) e as regras da taxa de serviço
@@ -227,6 +287,19 @@ export async function extratoShopee(
   const subCom: SubLinhaExtrato[] = [];
   if (comBruta > 0.004) subCom.push({ rotulo: "Taxa de comissão bruta", valor: r2(comBruta), ...contaPct(r2(comBruta)) });
   if (comAjuste > 0.004) subCom.push({ rotulo: "Ajuste por participação em ação comercial", valor: r2(comAjuste), menos: true });
+  // Motivo da taxa de serviço adicional: o confirmado para a regra; sem ele, o que o extrato mostra (código da
+  // regra e a promoção em que o item foi vendido), sem chutar o motivo
+  const promocoes = promocoesShopee(o.items);
+  const motivoAdicional = (r: RegraShopee): string => {
+    const conhecido = r.id ? MOTIVOS_REGRA_SHOPEE[r.id] : undefined;
+    if (conhecido) return conhecido;
+    return [
+      `A Shopee não informa o motivo no extrato${r.id ? ` (regra nº ${r.id})` : ""}.`,
+      promocoes.length
+        ? `Na venda, o item estava em: ${promocoes.join(", ")}.`
+        : "Na venda, o item não estava em promoção: costuma ser campanha ou programa em que a loja entrou.",
+    ].join(" ");
+  };
   const subServ: SubLinhaExtrato[] = regrasServ.map((r, i) => {
     const rotulo = rotulosServ[i];
     const valor = r2(r.valor);
@@ -235,7 +308,7 @@ export async function extratoShopee(
       rotulo,
       valor,
       ...contaPct(valor),
-      ...(rotulo === "Taxa de serviço adicional" ? { detalhe: "campanha da Shopee em que a loja participa, como a Campanha Destaque" } : {}),
+      ...(rotulo === "Taxa de serviço adicional" ? { detalhe: motivoAdicional(r) } : {}),
     };
   });
   if (regrasServ.length) {
