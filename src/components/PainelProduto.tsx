@@ -58,12 +58,14 @@ export default function PainelProduto({
   pecas,
   anuncios,
   onFechar,
+  onAbrirFamilia,
 }: {
   produto: Product;
   empresa: Company | null;
   pecas: PecaPainel[] | null;
   anuncios: AnuncioPainel[];
   onFechar: () => void;
+  onAbrirFamilia?: (nome: string) => void;
 }) {
   const fechar = useRef<HTMLButtonElement>(null);
   const aoFechar = useRef(onFechar);
@@ -176,7 +178,19 @@ export default function PainelProduto({
             <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
               <span className="font-mono">{p.sku || "sem SKU"}</span>
               <span className="rounded bg-slate-100 px-1.5 py-0.5 font-semibold text-slate-600">{TIPO[p.tipo ?? "unico"]}</span>
-              {p.grupo && <span className="rounded bg-brand-light px-1.5 py-0.5 font-semibold text-brand">família {p.grupo}</span>}
+              {p.grupo &&
+                (onAbrirFamilia ? (
+                  <button
+                    type="button"
+                    onClick={() => onAbrirFamilia(p.grupo as string)}
+                    className="rounded bg-brand-light px-1.5 py-0.5 font-semibold text-brand hover:underline"
+                    title="Abrir a família"
+                  >
+                    família {p.grupo}
+                  </button>
+                ) : (
+                  <span className="rounded bg-brand-light px-1.5 py-0.5 font-semibold text-brand">família {p.grupo}</span>
+                ))}
             </p>
           </div>
           <button

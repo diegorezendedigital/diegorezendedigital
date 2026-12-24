@@ -18,6 +18,8 @@ const MARKETPLACES: Record<string, { nome: string; cls: string }> = {
 };
 import GerarKits from "@/components/GerarKits";
 import PainelProduto from "@/components/PainelProduto";
+import PainelFamilia from "@/components/PainelFamilia";
+import { CAMPOS_FAMILIA, alteracaoFamilia, valorFamilia, valoresDaFamilia, vazioFamilia } from "@/lib/familia";
 
 type Painel = null | "manual" | "excel";
 type Componente = { id: string; kit_id: string; component_id: string; quantity: number };
@@ -49,6 +51,8 @@ export default function ArmazemPage() {
   // Família (coluna grupo): junta as variantes de um mesmo modelo (cores, tamanhos)
   const [familiaAberta, setFamiliaAberta] = useState(false);
   const [familiaMassa, setFamiliaMassa] = useState("");
+  // Família aberta no painel (pai e filhos)
+  const [familiaPainel, setFamiliaPainel] = useState<string | null>(null);
   const [campoBusca, setCampoBusca] = useState<"tudo" | "sku" | "nome" | "ean">("tudo");
   const [estoqueFiltro, setEstoqueFiltro] = useState<"todos" | "com" | "sem">("todos");
   const [grupoFiltro, setGrupoFiltro] = useState<string | null>(null);
@@ -597,7 +601,7 @@ export default function ArmazemPage() {
     setErro("");
     const { error } = await supabase.from("products").update(alteracao).eq("id", p.id);
     if (error) {
-      setErro(/column|schema cache/i.test(error.message) ? "Faltou criar as colunas de peso e medidas no Supabase (rode o SQL que o assistente mandou)." : error.message);
+      setErro(/column|schema cache/i.test(error.message) ? "Não foi possível salvar agora. Tente de novo; se continuar, fale com o suporte." : error.message);
       return;
     }
     carregar();
@@ -626,7 +630,7 @@ export default function ArmazemPage() {
     const url = capaDoAnuncio(p);
     if (!url) return setErro("Esse produto ainda não tem anúncio com foto.");
     const { error } = await supabase.from("products").update({ imagem_url: url }).eq("id", p.id);
-    if (error) return setErro(/column|schema cache/i.test(error.message) ? "Faltou criar a coluna de imagem no Supabase (rode o SQL que o assistente mandou)." : error.message);
+    if (error) return setErro(/column|schema cache/i.test(error.message) ? "Não foi possível salvar agora. Tente de novo; se continuar, fale com o suporte." : error.message);
     setProdutos((ps) => ps.map((x) => (x.id === p.id ? { ...x, imagem_url: url } : x)));
   }
   async function usarImagensEmMassa(alvo: Product[]) {
@@ -641,7 +645,7 @@ export default function ArmazemPage() {
         const lote = await Promise.all(itens.slice(i, i + 15).map((x) => supabase.from("products").update({ imagem_url: x.url }).eq("id", x.id)));
         const falha = lote.find((r) => r.error);
         if (falha?.error) {
-          setErro(/column|schema cache/i.test(falha.error.message) ? "Faltou criar a coluna de imagem no Supabase (rode o SQL que o assistente mandou)." : falha.error.message);
+          setErro(/column|schema cache/i.test(falha.error.message) ? "Não foi possível salvar agora. Tente de novo; se continuar, fale com o suporte." : falha.error.message);
           break;
         }
         ok += lote.length;
@@ -661,8 +665,20 @@ export default function ArmazemPage() {
     const alvo = selVisiveis.length > 0 ? selVisiveis : produtos.filter((p) => sel.has(p.id));
     if (alvo.length === 0) return;
     if (!confirm(nome ? `Colocar ${alvo.length} produto(s) na família “${nome}”?` : `Tirar ${alvo.length} produto(s) da família?`)) return;
+    const membros = nome ? produtos.filter((p) => p.grupo === nome && !alvo.some((a) => a.id === p.id)) : [];
     const ok = await gravarFamilia(alvo, nome);
     if (!ok) return;
+    // Filho novo herda da família o que estiver vazio nele (custo, peso e medidas, NCM, CNPJ de compra)
+    if (membros.length > 0) {
+      const familia = valoresDaFamilia(membros);
+      for (const c of CAMPOS_FAMILIA) {
+        const v = familia[c];
+        if (v == null || vazioFamilia(c, v)) continue;
+        const ids = alvo.filter((p) => vazioFamilia(c, valorFamilia(p, c))).map((p) => p.id);
+        for (let i = 0; i < ids.length; i += 100) await supabase.from("products").update(alteracaoFamilia(c, v)).in("id", ids.slice(i, i + 100));
+      }
+      await carregar();
+    }
     setAviso(nome ? `${alvo.length} produto(s) na família “${nome}”.` : `${alvo.length} produto(s) fora de família.`);
     setFamiliaAberta(false);
     setFamiliaMassa("");
@@ -728,7 +744,7 @@ export default function ArmazemPage() {
         const r = await supabase.from("products").update(alteracao).in("id", alvo.slice(i, i + 100).map((p) => p.id));
         if (r.error) {
           falhas += Math.min(100, alvo.length - i);
-          setErro(/column|schema cache/i.test(r.error.message) ? "Faltou criar as colunas de peso e medidas no Supabase (rode o SQL que o assistente mandou)." : r.error.message);
+          setErro(/column|schema cache/i.test(r.error.message) ? "Não foi possível salvar agora. Tente de novo; se continuar, fale com o suporte." : r.error.message);
         }
       }
     } finally {
@@ -1323,10 +1339,8 @@ export default function ArmazemPage() {
                       <button
                         type="button"
                         className="text-left font-medium text-slate-900 hover:text-brand hover:underline"
-                        onClick={() => {
-                          setGrupoFiltro(nome);
-                          setAba("todos");
-                        }}
+                        onClick={() => setFamiliaPainel(nome)}
+                        title="Abrir a família: dados do pai e produtos"
                       >
                         {nome}
                       </button>
@@ -1342,6 +1356,16 @@ export default function ArmazemPage() {
                     </td>
                     <td className="td">
                       <div className="flex flex-wrap justify-end gap-1.5">
+                        <button
+                          type="button"
+                          className="btn-ghost px-2 py-1 text-xs"
+                          onClick={() => {
+                            setGrupoFiltro(nome);
+                            setAba("todos");
+                          }}
+                        >
+                          Ver produtos
+                        </button>
                         <button type="button" className="btn-ghost px-2 py-1 text-xs" onClick={() => selecionarFamilia(nome, itens)} title="Seleciona os produtos da família para editar custo, peso ou promoção de todos de uma vez">
                           Selecionar todos
                         </button>
@@ -1725,6 +1749,20 @@ export default function ArmazemPage() {
       </>
       )}
       <p className="text-xs text-slate-500">Altere custo ou estoque direto na tabela; ao sair do campo, o valor é salvo. Mudar o custo vale só para as vendas daqui para frente: as vendas antigas guardam o custo da época. O botão Histórico mostra cada custo e a data em que passou a valer.</p>
+      {familiaPainel && (
+        <PainelFamilia
+          nome={familiaPainel}
+          filhos={produtos.filter((x) => x.grupo === familiaPainel)}
+          empresas={empresas}
+          onFechar={() => setFamiliaPainel(null)}
+          onAtualizado={carregar}
+          onVerProdutos={() => {
+            setGrupoFiltro(familiaPainel);
+            setAba("todos");
+            setFamiliaPainel(null);
+          }}
+        />
+      )}
       {produtoAberto &&
         (() => {
           const p = produtos.find((x) => x.id === produtoAberto);
@@ -1755,6 +1793,10 @@ export default function ArmazemPage() {
           });
           return (
             <PainelProduto
+              onAbrirFamilia={(nome) => {
+                setProdutoAberto(null);
+                setFamiliaPainel(nome);
+              }}
               produto={p}
               empresa={empresas.find((c) => c.id === p.company_id) ?? null}
               pecas={pecas}

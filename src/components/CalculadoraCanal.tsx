@@ -36,6 +36,8 @@ export default function CalculadoraCanal({ canal, publico = false }: { canal: Ca
   const [busca, setBusca] = useState("");
   const [aberta, setAberta] = useState(false);
   const [produto, setProduto] = useState<Product | null>(null);
+  // Salvar também nos outros produtos da família com a mesma conta (mesmo custo; no ML, mesmo peso e medidas)
+  const [naFamilia, setNaFamilia] = useState(true);
 
   const [imposto, setImposto] = useState("10");
   const [preco, setPreco] = useState("");
@@ -195,18 +197,19 @@ export default function CalculadoraCanal({ canal, publico = false }: { canal: Ca
           }
         : {}),
     };
-    const { error } = await supabase.from("products").update(dados).eq("id", produto.id);
+    const ids = naFamilia ? [produto.id, ...irmaos.map((x) => x.id)] : [produto.id];
+    const { error } = await supabase.from("products").update(dados).in("id", ids);
     setSalvando(false);
     if (error) {
       setErroSalvar(
         /column|schema cache/i.test(error.message)
-          ? "Faltou criar as colunas no Supabase. Rode o SQL das margens por canal e tente de novo."
+          ? "Não foi possível salvar agora. Tente de novo; se continuar, fale com o suporte."
           : error.message
       );
       return;
     }
-    setProdutos((lista) => lista.map((x) => (x.id === produto.id ? { ...x, ...dados } : x)));
-    setSalvo(`Salvo no armazém: margem ${pct(margemSalva)} · vende a ${brl(precoN)}`);
+    setProdutos((lista) => lista.map((x) => (ids.indexOf(x.id) >= 0 ? { ...x, ...dados } : x)));
+    setSalvo(`Salvo no armazém${ids.length > 1 ? ` em ${ids.length} produtos da família` : ""}: margem ${pct(margemSalva)} · vende a ${brl(precoN)}`);
   }
 
   function limpar() {
@@ -239,6 +242,18 @@ export default function CalculadoraCanal({ canal, publico = false }: { canal: Ca
   // Subsídio Pix da Shopee: a própria Shopee paga o desconto ao comprador; não altera a comissão do vendedor.
   const pixShopee = canal === "shopee" && precoN > 0 ? (precoN >= 500 ? 0.08 : precoN >= 80 ? 0.05 : 0) : 0;
   const custoN = num(custo);
+  // Produtos da mesma família com a mesma conta: o preço e a margem salvos valem igual para eles
+  const igualMedida = (a: number | null | undefined, b: string) => (a == null ? "" : String(Number(a))) === (b.trim() ? String(num(b)) : "");
+  const irmaos = produto?.grupo
+    ? produtos.filter(
+        (x) =>
+          x.id !== produto.id &&
+          x.grupo === produto.grupo &&
+          Math.abs((Number(x.cost_price) || 0) - custoN) < 0.005 &&
+          (!cfgCanal.fretePago ||
+            (igualMedida(x.peso_kg, peso) && igualMedida(x.comprimento_cm, comp) && igualMedida(x.largura_cm, larg) && igualMedida(x.altura_cm, alt))),
+      )
+    : [];
   const margemN = num(margemAlvo);
   const adsPct = usarAds ? num(acos) : 0;
   // Na Shopee o afiliado vale com ou sem publicidade; nos outros canais ele faz parte do bloco de ads.
@@ -773,6 +788,15 @@ export default function CalculadoraCanal({ canal, publico = false }: { canal: Ca
             </div>
           ) : (
           <div className="mt-4 flex flex-wrap items-center gap-3">
+              {produto?.grupo && irmaos.length > 0 && (
+                <label className="flex w-full items-start gap-2 text-sm text-slate-700">
+                  <input type="checkbox" className="mt-1" checked={naFamilia} onChange={(e) => setNaFamilia(e.target.checked)} />
+                  <span>
+                    Salvar também nos outros {irmaos.length} {irmaos.length === 1 ? "produto" : "produtos"} da família “{produto.grupo}” com o mesmo custo
+                    {cfgCanal.fretePago ? " e o mesmo peso" : ""}
+                  </span>
+                </label>
+              )}
               <button
                 type="button"
                 onClick={salvar}

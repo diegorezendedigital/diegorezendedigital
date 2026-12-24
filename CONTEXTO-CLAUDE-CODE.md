@@ -325,3 +325,10 @@ Regra do Diego: peça da bermuda = R$ 20; kit = quantidade × R$ 20 (2 → R$ 40
 - Barra de seleção: botão "Família" com nome (sugere as existentes) para "Colocar na família" ou "Tirar da família".
 - Novo produto: "Família com variantes (cor, tamanho…)" cria produtos únicos na família; kit por família ("Um kit para cada produto de uma família"). Textos de "grupo" viraram "família" (selo da linha, filtro, painel do produto). Saiu a mensagem que mandava rodar SQL (agora mensagem para o cliente).
 - Calculadora: produtos antes "multi" voltam a aparecer na busca (o filtro que os escondia saiu).
+
+## v2.175.0 — Família como pai e filhos
+- O Diego aprovou: a família funciona como pai, sem virar produto a mais no armazém (sem SKU, sem estoque, sem tabela nova, sem SQL). `src/lib/familia.ts`: os dados da família são, em cada campo (custo, peso e medidas juntos, NCM, CNPJ de compra), o valor mais comum entre os filhos (`valoresDaFamilia`; null quando cada filho tem um valor). Filho com o valor da família segue; com outro, tem valor próprio.
+- `src/components/PainelFamilia.tsx` (abre ao clicar no nome na aba Famílias, ou no selo "família" do painel do produto): edita os dados da família e aplica só nos filhos que seguem (sem valor comum, em todos), com confirmação; lista os filhos com "segue a família" ou cada valor próprio/vazio e o botão "usar o da família". Custo gravado como na edição da tabela (cost_price + cost_updated_at). "Ver na lista" filtra a tabela.
+- Colocar produtos numa família: o que estiver vazio neles (custo zero, sem peso, sem NCM, sem CNPJ) vem da família.
+- Calculadora: "Salvar também nos outros N produtos da família com o mesmo custo (e o mesmo peso, no ML)" (marcado), grava margem, preço e config em todos eles.
+- Mensagens que mandavam rodar SQL (armazém e calculadora) viraram mensagem para o cliente.
