@@ -3,6 +3,7 @@ import { shopeeGet, tokenShopee } from "@/lib/server/shopee";
 import { tokenTikTok, ttsRequest } from "@/lib/server/tiktok";
 import { registrosCom } from "@/lib/server/tiktok-pedidos";
 import type { Extrato, LinhaExtrato, RespostaExtrato, SubLinhaExtrato, TipoLinhaExtrato } from "@/lib/extrato";
+import { CANAIS, faixaDoPreco } from "@/lib/taxas-publicas";
 
 // Busca no marketplace o extrato real de um pedido, linha por linha, para o painel do pedido.
 // Só lê: nada é gravado. Mensagens de falha são para o cliente; o detalhe técnico vai para o log do servidor.
@@ -115,16 +116,24 @@ function regrasShopee(bloco: unknown): RegraShopee[] {
     .map((x) => ({ nome: String(x.rule_display_name ?? "").trim(), categoria: String(x.category ?? "").trim(), valor: Math.abs(num(x.fee_amount)) }))
     .filter((x) => x.valor > 0.004);
 }
-// Nome como na página Minha Renda; um nome que já vem em português passa como está
-function nomeRegraServico(r: RegraShopee): string {
+// Nome como na página Minha Renda, quando a regra vem com nome; um nome em português passa como está
+function nomeRegraServico(r: RegraShopee): string | null {
   const t = `${r.nome} ${r.categoria}`;
   if (/transa/i.test(t)) return "Taxa de transação";
   if (/(per[ _-]?item|item[ _-]?(sold|fee)|fixed[ _-]?fee|por item)/i.test(t)) return "Taxa por item vendido";
   if (/(additional[ _-]?service|servi[cç]o adicional)/i.test(t)) return "Taxa de serviço adicional";
-  return r.nome || (r.categoria ? `Taxa de serviço (${r.categoria})` : "Taxa de serviço");
+  return r.nome || null;
 }
 
-export async function extratoShopee(storeId: string, shopId: string, orderSn: string, vendaTotal: number, unidades = 0): Promise<RespostaExtrato> {
+// itens: preço unitário e quantidade de cada item do pedido (para reconhecer a taxa por item vendido)
+export async function extratoShopee(
+  storeId: string,
+  shopId: string,
+  orderSn: string,
+  vendaTotal: number,
+  unidades = 0,
+  itens: { preco: number; qtd: number }[] = [],
+): Promise<RespostaExtrato> {
   const token = await tokenShopee(storeId, shopId);
   if (!token) return falha("sem_conexao", "A loja da Shopee desta venda não está conectada. Reconecte em Integrações para ver o extrato.");
   let r: Record<string, unknown> | undefined;
@@ -161,11 +170,41 @@ export async function extratoShopee(storeId: string, shopId: string, orderSn: st
   const fecha = (t: number) => recebe !== null && vendaTotal > 0 && Math.abs(vendaTotal - t - frete - recebe) <= 0.05;
   const regrasServ = regrasShopee(o.net_service_fee_info_list);
   const regrasCom = regrasShopee(o.net_commission_fee_info_list);
-  const transacaoNaLista = regrasServ.some((r) => nomeRegraServico(r) === "Taxa de transação");
+  // A Shopee manda as regras da taxa de serviço sem nome (rule_display_name vazio, category "Other Categories"):
+  // cada uma é reconhecida pelo valor. A transação é igual a seller_transaction_fee; a por item é a taxa fixa da
+  // tabela da Shopee para o preço de cada item (até metade do preço; vendedor CPF paga R$ 3 a mais); o que sobra
+  // é taxa de serviço adicional (campanhas, como a Campanha Destaque).
+  const canalShopee = CANAIS.find((c) => c.id === "shopee");
+  const fixaDosItens = (extra: number) =>
+    itens.reduce((t, it) => {
+      const f = canalShopee ? faixaDoPreco(canalShopee, it.preco).fixa : 0;
+      return t + (typeof f === "number" ? Math.min(f + extra, it.preco / 2) : 0) * it.qtd;
+    }, 0);
+  const porItemEsperado = itens.length ? [r2(fixaDosItens(0)), r2(fixaDosItens(3))] : [];
+  let usouTransacao = false;
+  let usouItem = false;
+  const rotulosServ = regrasServ.map((r) => {
+    const porNome = nomeRegraServico(r);
+    if (porNome) return porNome;
+    if (!usouTransacao && transacao + cartao > 0 && Math.abs(r.valor - (transacao + cartao)) <= 0.011) {
+      usouTransacao = true;
+      return "Taxa de transação";
+    }
+    if (!usouItem && porItemEsperado.some((e) => e > 0 && Math.abs(r.valor - e) <= 0.011)) {
+      usouItem = true;
+      return "Taxa por item vendido";
+    }
+    return "Taxa de serviço adicional";
+  });
+  const transacaoNaLista = rotulosServ.indexOf("Taxa de transação") >= 0;
   const transacaoDentro =
     transacao + cartao > 0 && temValor(o.net_service_fee) && (transacaoNaLista || (fecha(semTransacao) && !fecha(semTransacao + transacao + cartao)));
   if (regrasServ.length || regrasCom.length)
-    console.log("extrato Shopee regras", orderSn, JSON.stringify({ servico: regrasServ.map((r) => [r.nome, r.categoria]), comissao: regrasCom.map((r) => r.nome) }));
+    console.log(
+      "extrato Shopee regras",
+      orderSn,
+      JSON.stringify({ servico: regrasServ.map((r, i) => [r.nome, r.categoria, rotulosServ[i]]), comissao: regrasCom.map((r) => r.nome) }),
+    );
 
   // Partes de cada linha, como na Minha Renda: comissão bruta (e o ajuste) e as regras da taxa de serviço
   const porItem = (valor: number): { conta?: string } => {
@@ -188,8 +227,8 @@ export async function extratoShopee(storeId: string, shopId: string, orderSn: st
   const subCom: SubLinhaExtrato[] = [];
   if (comBruta > 0.004) subCom.push({ rotulo: "Taxa de comissão bruta", valor: r2(comBruta), ...contaPct(r2(comBruta)) });
   if (comAjuste > 0.004) subCom.push({ rotulo: "Ajuste por participação em ação comercial", valor: r2(comAjuste), menos: true });
-  const subServ: SubLinhaExtrato[] = regrasServ.map((r) => {
-    const rotulo = nomeRegraServico(r);
+  const subServ: SubLinhaExtrato[] = regrasServ.map((r, i) => {
+    const rotulo = rotulosServ[i];
     const valor = r2(r.valor);
     if (rotulo === "Taxa por item vendido") return { rotulo, valor, ...porItem(valor) };
     return {

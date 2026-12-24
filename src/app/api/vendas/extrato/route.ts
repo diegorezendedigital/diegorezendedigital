@@ -63,6 +63,10 @@ export async function POST(req: Request) {
         pedidos[0],
         vendas.reduce((t, v) => t + (Number(v.sale_price) || 0), 0),
         vendas.reduce((t, v) => t + Math.max(Number(v.quantity) || 1, 1), 0),
+        vendas.map((v) => {
+          const qtd = Math.max(Number(v.quantity) || 1, 1);
+          return { preco: (Number(v.sale_price) || 0) / qtd, qtd };
+        }),
       );
     else if (mp === "tiktok_shop") r = await extratoTikTok(user.id, conta, pedidos[0], vendas[0].sold_at ? String(vendas[0].sold_at) : null);
     else r = { ok: false, motivo: "sem_extrato", mensagem: "Este marketplace ainda não tem extrato por pedido aqui." };
