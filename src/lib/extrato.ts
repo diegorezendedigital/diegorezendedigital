@@ -5,7 +5,8 @@ export type TipoLinhaExtrato = "comissao" | "fixa" | "afiliado" | "servico" | "i
 // Um valor cobrado no pedido, sempre positivo (o que saiu da venda)
 // Parte de uma linha, como na página Minha Renda da Shopee (ex.: taxa de transação dentro da taxa de serviço).
 // menos: valor que reduz a linha (ex.: ajuste por participação em ação comercial).
-export type SubLinhaExtrato = { rotulo: string; valor: number; detalhe?: string; menos?: boolean };
+// conta: a conta do valor, como a Shopee explica (ex.: "R$ 44,99 × 18,6%" ou "R$ 4,50 × 2 itens").
+export type SubLinhaExtrato = { rotulo: string; valor: number; detalhe?: string; menos?: boolean; conta?: string };
 export type LinhaExtrato = { rotulo: string; valor: number; tipo: TipoLinhaExtrato; detalhe?: string; sub?: SubLinhaExtrato[] };
 
 export type Extrato = {

@@ -168,23 +168,42 @@ export async function extratoShopee(storeId: string, shopId: string, orderSn: st
     console.log("extrato Shopee regras", orderSn, JSON.stringify({ servico: regrasServ.map((r) => [r.nome, r.categoria]), comissao: regrasCom.map((r) => r.nome) }));
 
   // Partes de cada linha, como na Minha Renda: comissão bruta (e o ajuste) e as regras da taxa de serviço
-  const porItem = (valor: number): { detalhe?: string } => {
-    if (unidades < 2) return {};
+  const porItem = (valor: number): { conta?: string } => {
+    if (unidades < 1) return {};
     const unit = r2(valor / unidades);
-    return Math.abs(unit * unidades - valor) < 0.005 ? { detalhe: `${brl(unit)} × ${unidades} itens` } : {};
+    return Math.abs(unit * unidades - valor) < 0.005 ? { conta: `${brl(unit)} × ${unidades} ${unidades === 1 ? "item" : "itens"}` } : {};
+  };
+  // Valor da venda × %, como a Shopee explica a cobrança, quando o valor fecha com uma % de até 2 casas
+  // (a Shopee arredonda item a item: tolerância de 1 centavo por unidade)
+  const contaPct = (valor: number): { conta?: string } => {
+    if (!(vendaTotal > 0) || !(valor > 0)) return {};
+    for (const casas of [1, 2]) {
+      const f = Math.pow(10, casas);
+      const p = Math.round((valor / vendaTotal) * 100 * f) / f;
+      if (p > 0 && Math.abs(r2((vendaTotal * p) / 100) - valor) <= 0.01 * Math.max(1, unidades))
+        return { conta: `${brl(vendaTotal)} × ${p.toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%` };
+    }
+    return {};
   };
   const subCom: SubLinhaExtrato[] = [];
-  if (comBruta > 0.004) subCom.push({ rotulo: "Taxa de comissão bruta", valor: r2(comBruta) });
+  if (comBruta > 0.004) subCom.push({ rotulo: "Taxa de comissão bruta", valor: r2(comBruta), ...contaPct(r2(comBruta)) });
   if (comAjuste > 0.004) subCom.push({ rotulo: "Ajuste por participação em ação comercial", valor: r2(comAjuste), menos: true });
   const subServ: SubLinhaExtrato[] = regrasServ.map((r) => {
     const rotulo = nomeRegraServico(r);
-    return { rotulo, valor: r2(r.valor), ...(rotulo === "Taxa por item vendido" ? porItem(r.valor) : {}) };
+    const valor = r2(r.valor);
+    if (rotulo === "Taxa por item vendido") return { rotulo, valor, ...porItem(valor) };
+    return {
+      rotulo,
+      valor,
+      ...contaPct(valor),
+      ...(rotulo === "Taxa de serviço adicional" ? { detalhe: "campanha da Shopee em que a loja participa, como a Campanha Destaque" } : {}),
+    };
   });
   if (regrasServ.length) {
     const resto = r2(servLiq - subServ.reduce((t, x) => t + x.valor, 0));
-    if (resto > 0.02) subServ.push({ rotulo: "Outras taxas de serviço", valor: resto });
+    if (resto > 0.02) subServ.push({ rotulo: "Outras taxas de serviço", valor: resto, ...contaPct(resto) });
   } else if (transacaoDentro) {
-    subServ.push({ rotulo: "Taxa de transação", valor: r2(transacao + cartao) });
+    subServ.push({ rotulo: "Taxa de transação", valor: r2(transacao + cartao), ...contaPct(r2(transacao + cartao)) });
     const resto = r2(servLiq - transacao - cartao);
     if (resto > 0.004) subServ.push({ rotulo: "Demais taxas de serviço", valor: resto });
   }

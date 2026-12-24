@@ -572,7 +572,7 @@ export default function PainelPedido<I extends ItemPainel>({ pedido: l, loja, on
                             {s.detalhe && <span className="text-slate-400"> ({s.detalhe})</span>}
                           </span>
                           <span className="flex shrink-0 items-baseline gap-2 tabular-nums">
-                            <span className="text-slate-400">{pctDe(s.valor, l.preco)}</span>
+                            {s.conta ? <span className="text-slate-500">{s.conta}</span> : <span className="text-slate-400">{pctDe(s.valor, l.preco)}</span>}
                             <span className="min-w-[72px] text-right text-slate-700">
                               {s.menos ? "− " : ""}
                               {brl(s.valor)}
