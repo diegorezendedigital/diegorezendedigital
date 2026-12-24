@@ -17,9 +17,19 @@ const MARKETPLACES: Record<string, { nome: string; cls: string }> = {
   tiktok: { nome: "TikTok Shop", cls: "bg-[#111] text-white" },
 };
 import GerarKits from "@/components/GerarKits";
+import PainelProduto from "@/components/PainelProduto";
 
 type Painel = null | "manual" | "excel";
 type Componente = { id: string; kit_id: string; component_id: string; quantity: number };
+// Situação do anúncio como vem do marketplace, em português (o que não estiver aqui não aparece)
+const STATUS_ANUNCIO: Record<string, string> = {
+  active: "ativo",
+  paused: "pausado",
+  closed: "encerrado",
+  inactive: "inativo",
+  under_review: "em revisão",
+  banned: "bloqueado",
+};
 
 const formVazio = { sku: "", nome: "", custo: "", ean: "", ncm: "", peso: "", comp: "", larg: "", alt: "", estoque: "", company: "", tipo: "unico", cores: "", tamanhos: "", kitDeGrupo: "", kitGrupo: "", kitN: "2", kitPrefixo: "" };
 
@@ -66,6 +76,8 @@ export default function ArmazemPage() {
   const [kitBusca, setKitBusca] = useState("");
   const [kitQtd, setKitQtd] = useState("1");
   const [histId, setHistId] = useState<string | null>(null);
+  // Produto aberto no painel lateral de detalhes
+  const [produtoAberto, setProdutoAberto] = useState<string | null>(null);
   const [hist, setHist] = useState<CustoProduto[]>([]);
   const [histCusto, setHistCusto] = useState("");
   const [histData, setHistData] = useState("");
@@ -1225,7 +1237,14 @@ export default function ArmazemPage() {
                       )}
                     </div>
                     <div className="min-w-0">
-                    <div className="truncate font-medium text-slate-900" title={p.name}>{p.name}</div>
+                    <button
+                      type="button"
+                      onClick={() => setProdutoAberto(p.id)}
+                      className="block max-w-full truncate text-left font-medium text-slate-900 hover:text-brand hover:underline"
+                      title={`${p.name}: ver detalhes`}
+                    >
+                      {p.name}
+                    </button>
                     <div className="flex items-center gap-2">
                       <span className="font-mono text-[11px] text-slate-400">{p.sku}</span>
                       {!p.imagem_url && capaDoAnuncio(p) && (
@@ -1522,6 +1541,44 @@ export default function ArmazemPage() {
       </div>
       {visiveis.length > 0 && controlesPagina}
       <p className="text-xs text-slate-500">Altere custo ou estoque direto na tabela; ao sair do campo, o valor é salvo. Mudar o custo vale só para as vendas daqui para frente: as vendas antigas guardam o custo da época. O botão Histórico mostra cada custo e a data em que passou a valer.</p>
+      {produtoAberto &&
+        (() => {
+          const p = produtos.find((x) => x.id === produtoAberto);
+          if (!p) return null;
+          const pecas =
+            tipoDe(p) === "kit"
+              ? (componentes[p.id] ?? []).map((c) => {
+                  const peca = produtos.find((x) => x.id === c.component_id);
+                  return { id: c.id, nome: peca?.name ?? "Peça removida do armazém", sku: peca?.sku ?? "", qtd: Number(c.quantity) || 1, custo: Number(peca?.cost_price) || 0 };
+                })
+              : null;
+          const lista = (anunciosDoProduto[p.id] ?? []).map((l) => {
+            const mp = MARKETPLACES[l.marketplace_id];
+            const a = analisarAnuncio(l, p, empresas.find((c) => c.id === l.company_id) ?? empresas[0] ?? null, { pct: 12, fixo: 6 });
+            return {
+              id: l.id,
+              canal: mp?.nome ?? l.marketplace_id,
+              canalCls: mp?.cls ?? "bg-slate-200 text-slate-700",
+              conta: (l.ml_user_id && nomesContas[`${l.marketplace_id}:${l.ml_user_id}`]) || (l.ml_user_id ? `Conta ${l.ml_user_id}` : "Conta não identificada"),
+              titulo: l.title || "Anúncio sem título",
+              preco: Number(l.price) || 0,
+              status: STATUS_ANUNCIO[String(l.status ?? "").toLowerCase()] ?? null,
+              link: linkDoAnuncio(l),
+              foto: l.thumbnail ? l.thumbnail.replace(/^http:\/\//, "https://") : null,
+              lucro: a ? a.lucro : null,
+              margem: a ? a.margem : null,
+            };
+          });
+          return (
+            <PainelProduto
+              produto={p}
+              empresa={empresas.find((c) => c.id === p.company_id) ?? null}
+              pecas={pecas}
+              anuncios={lista}
+              onFechar={() => setProdutoAberto(null)}
+            />
+          );
+        })()}
     </div>
   );
 }
