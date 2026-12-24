@@ -292,3 +292,9 @@ Regra do Diego: peça da bermuda = R$ 20; kit = quantidade × R$ 20 (2 → R$ 40
 
 ## v2.170.1 — Volume da Magalu volta ao modelo original
 - Pedido do Diego: voltar o modelo original da etiqueta de volume da Magalu, o de antes (v2.168.1). Saiu o `magalu-volume.ts` (etiqueta remontada em pé) e a prop `volumeMagalu` do `ConversorZpl`; a página volta a `<ConversorZpl alturaSemLLmm={56} semGirar />`: etiqueta original deitada, sem girar, 100 × 56 mm no alto da página 100 × 150 (no A4, uma por parte).
+
+## v2.171.0 — Comissão da Shopee detalhada como na Minha Renda
+- Pedido do Diego (print do pedido 261224PNBK04D5): mostrar a comissão igual à Shopee. `LinhaExtrato.sub` (novo `SubLinhaExtrato`: rotulo, valor, detalhe?, menos?) e o painel do pedido mostra as partes recuadas embaixo de cada linha, com % da venda.
+- `extratoShopee`: lê `net_commission_fee_info_list` e `net_service_fee_info_list` (estrutura conferida no schema do get_escrow_detail do SDK aberto congminh1254/shopee-sdk: `rule_id`, `fee_amount` já líquido, `rule_display_name` e, na de serviço, `category`; só vendedor local BR). Taxa de comissão líquida → "Taxa de comissão bruta" (+ "Ajuste por participação em ação comercial" com sinal de menos). Taxa de serviço líquida → uma parte por regra (nome mapeado para Taxa de transação / Taxa por item vendido / Taxa de serviço adicional; nome em português passa como está), "Taxa por item vendido" com "R$ x × N itens" (a rota passa as unidades do pedido), e "Outras taxas de serviço" se a lista não fechar com o total. Sem a lista: transação + "Demais taxas de serviço" quando a transação está dentro. Regra da transação dentro: lista com transação OU a conferência com a renda do pedido.
+- Log `extrato Shopee regras` (só nomes e categorias das regras) para conferir os nomes que a Shopee manda.
+- Não conferido com a resposta real da API: depende do Diego abrir o pedido no painel.

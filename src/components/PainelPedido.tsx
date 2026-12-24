@@ -549,18 +549,42 @@ export default function PainelPedido<I extends ItemPainel>({ pedido: l, loja, on
                 {extrato.mensagem} Abaixo, a divisão pela tabela de taxas.
               </p>
             )}
-            {(ex ? ex.linhas : linhasComissao).map((c, k) => (
-              <div key={`${c.rotulo}-${k}`} className={`flex items-start justify-between gap-3 py-2.5 ${k === 0 ? "" : "border-t border-slate-100"}`}>
-                <div className="min-w-0">
-                  <p className="text-sm text-slate-800">{c.rotulo}</p>
-                  {c.detalhe && <p className="mt-0.5 text-xs leading-snug text-slate-500">{c.detalhe}</p>}
+            {(ex ? ex.linhas : linhasComissao).map((c, k) => {
+              const partes = "sub" in c ? c.sub : undefined;
+              return (
+                <div key={`${c.rotulo}-${k}`} className={`py-2.5 ${k === 0 ? "" : "border-t border-slate-100"}`}>
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-sm text-slate-800">{c.rotulo}</p>
+                      {c.detalhe && <p className="mt-0.5 text-xs leading-snug text-slate-500">{c.detalhe}</p>}
+                    </div>
+                    <div className="shrink-0 text-right tabular-nums">
+                      <p className="text-sm text-slate-900">{brl(c.valor)}</p>
+                      <p className="mt-0.5 text-xs text-slate-500">{pctDe(c.valor, l.preco)}</p>
+                    </div>
+                  </div>
+                  {partes && partes.length > 0 && (
+                    <ul className="mt-2 space-y-1.5 border-l-2 border-slate-100 pl-3">
+                      {partes.map((s, j) => (
+                        <li key={`${s.rotulo}-${j}`} className="flex items-baseline justify-between gap-3 text-xs">
+                          <span className="min-w-0 text-slate-600">
+                            {s.rotulo}
+                            {s.detalhe && <span className="text-slate-400"> ({s.detalhe})</span>}
+                          </span>
+                          <span className="flex shrink-0 items-baseline gap-2 tabular-nums">
+                            <span className="text-slate-400">{pctDe(s.valor, l.preco)}</span>
+                            <span className="min-w-[72px] text-right text-slate-700">
+                              {s.menos ? "− " : ""}
+                              {brl(s.valor)}
+                            </span>
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
-                <div className="shrink-0 text-right tabular-nums">
-                  <p className="text-sm text-slate-900">{brl(c.valor)}</p>
-                  <p className="mt-0.5 text-xs text-slate-500">{pctDe(c.valor, l.preco)}</p>
-                </div>
-              </div>
-            ))}
+              );
+            })}
             <div className="flex items-baseline justify-between gap-3 border-t border-slate-300 py-2.5 tabular-nums">
               <span className="text-sm font-semibold text-slate-900">{ex ? "Total cobrado no extrato" : "Total descontado da venda"}</span>
               <span className="flex items-baseline gap-3 whitespace-nowrap">

@@ -15,6 +15,7 @@ type VendaExtrato = {
   sold_at: string | null;
   fees_total: number | null;
   sale_price: number | null;
+  quantity: number | null;
 };
 
 // Extrato real de um pedido no marketplace (só leitura), para o painel do pedido.
@@ -31,7 +32,7 @@ export async function POST(req: Request) {
     const admin = supabaseAdmin();
     const { data, error } = await admin
       .from("sales")
-      .select("id, marketplace_id, order_number, external_id, ml_user_id, listing_id, sold_at, fees_total, sale_price")
+      .select("id, marketplace_id, order_number, external_id, ml_user_id, listing_id, sold_at, fees_total, sale_price, quantity")
       .eq("store_id", user.id)
       .in("id", ids);
     if (error) throw new Error(error.message);
@@ -55,7 +56,14 @@ export async function POST(req: Request) {
 
     let r: RespostaExtrato;
     if (mp === "mercado_livre") r = await extratoML(user.id, conta, pedidos);
-    else if (mp === "shopee") r = await extratoShopee(user.id, conta, pedidos[0], vendas.reduce((t, v) => t + (Number(v.sale_price) || 0), 0));
+    else if (mp === "shopee")
+      r = await extratoShopee(
+        user.id,
+        conta,
+        pedidos[0],
+        vendas.reduce((t, v) => t + (Number(v.sale_price) || 0), 0),
+        vendas.reduce((t, v) => t + Math.max(Number(v.quantity) || 1, 1), 0),
+      );
     else if (mp === "tiktok_shop") r = await extratoTikTok(user.id, conta, pedidos[0], vendas[0].sold_at ? String(vendas[0].sold_at) : null);
     else r = { ok: false, motivo: "sem_extrato", mensagem: "Este marketplace ainda não tem extrato por pedido aqui." };
 

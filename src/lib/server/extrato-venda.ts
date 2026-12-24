@@ -2,7 +2,7 @@ import { getAccessToken, mlGet, taxaDoAnuncio } from "@/lib/server/ml";
 import { shopeeGet, tokenShopee } from "@/lib/server/shopee";
 import { tokenTikTok, ttsRequest } from "@/lib/server/tiktok";
 import { registrosCom } from "@/lib/server/tiktok-pedidos";
-import type { Extrato, LinhaExtrato, RespostaExtrato, TipoLinhaExtrato } from "@/lib/extrato";
+import type { Extrato, LinhaExtrato, RespostaExtrato, SubLinhaExtrato, TipoLinhaExtrato } from "@/lib/extrato";
 
 // Busca no marketplace o extrato real de um pedido, linha por linha, para o painel do pedido.
 // Só lê: nada é gravado. Mensagens de falha são para o cliente; o detalhe técnico vai para o log do servidor.
@@ -105,7 +105,26 @@ function somaRebate(bloco: unknown, campo: string): number {
   return Math.abs(num((bloco as Record<string, unknown>)[campo]));
 }
 
-export async function extratoShopee(storeId: string, shopId: string, orderSn: string, vendaTotal: number): Promise<RespostaExtrato> {
+type RegraShopee = { nome: string; categoria: string; valor: number };
+// Detalhamento da comissão e da taxa de serviço líquidas (net_*_fee_info_list, só vendedor local do Brasil):
+// uma regra por item, com rule_display_name, fee_amount (já depois do ajuste) e, na de serviço, category.
+function regrasShopee(bloco: unknown): RegraShopee[] {
+  const lista: unknown[] = Array.isArray(bloco) ? bloco : bloco && typeof bloco === "object" ? [bloco] : [];
+  return lista
+    .filter((x): x is Record<string, unknown> => !!x && typeof x === "object")
+    .map((x) => ({ nome: String(x.rule_display_name ?? "").trim(), categoria: String(x.category ?? "").trim(), valor: Math.abs(num(x.fee_amount)) }))
+    .filter((x) => x.valor > 0.004);
+}
+// Nome como na página Minha Renda; um nome que já vem em português passa como está
+function nomeRegraServico(r: RegraShopee): string {
+  const t = `${r.nome} ${r.categoria}`;
+  if (/transa/i.test(t)) return "Taxa de transação";
+  if (/(per[ _-]?item|item[ _-]?(sold|fee)|fixed[ _-]?fee|por item)/i.test(t)) return "Taxa por item vendido";
+  if (/(additional[ _-]?service|servi[cç]o adicional)/i.test(t)) return "Taxa de serviço adicional";
+  return r.nome || (r.categoria ? `Taxa de serviço (${r.categoria})` : "Taxa de serviço");
+}
+
+export async function extratoShopee(storeId: string, shopId: string, orderSn: string, vendaTotal: number, unidades = 0): Promise<RespostaExtrato> {
   const token = await tokenShopee(storeId, shopId);
   if (!token) return falha("sem_conexao", "A loja da Shopee desta venda não está conectada. Reconecte em Integrações para ver o extrato.");
   let r: Record<string, unknown> | undefined;
@@ -140,7 +159,35 @@ export async function extratoShopee(storeId: string, shopId: string, orderSn: st
   // A taxa de serviço líquida já inclui a transação quando a conta só fecha com a renda do pedido sem somá-la de novo
   const semTransacao = comLiq + servLiq + cupom + moedas + ams;
   const fecha = (t: number) => recebe !== null && vendaTotal > 0 && Math.abs(vendaTotal - t - frete - recebe) <= 0.05;
-  const transacaoDentro = transacao + cartao > 0 && temValor(o.net_service_fee) && fecha(semTransacao) && !fecha(semTransacao + transacao + cartao);
+  const regrasServ = regrasShopee(o.net_service_fee_info_list);
+  const regrasCom = regrasShopee(o.net_commission_fee_info_list);
+  const transacaoNaLista = regrasServ.some((r) => nomeRegraServico(r) === "Taxa de transação");
+  const transacaoDentro =
+    transacao + cartao > 0 && temValor(o.net_service_fee) && (transacaoNaLista || (fecha(semTransacao) && !fecha(semTransacao + transacao + cartao)));
+  if (regrasServ.length || regrasCom.length)
+    console.log("extrato Shopee regras", orderSn, JSON.stringify({ servico: regrasServ.map((r) => [r.nome, r.categoria]), comissao: regrasCom.map((r) => r.nome) }));
+
+  // Partes de cada linha, como na Minha Renda: comissão bruta (e o ajuste) e as regras da taxa de serviço
+  const porItem = (valor: number): { detalhe?: string } => {
+    if (unidades < 2) return {};
+    const unit = r2(valor / unidades);
+    return Math.abs(unit * unidades - valor) < 0.005 ? { detalhe: `${brl(unit)} × ${unidades} itens` } : {};
+  };
+  const subCom: SubLinhaExtrato[] = [];
+  if (comBruta > 0.004) subCom.push({ rotulo: "Taxa de comissão bruta", valor: r2(comBruta) });
+  if (comAjuste > 0.004) subCom.push({ rotulo: "Ajuste por participação em ação comercial", valor: r2(comAjuste), menos: true });
+  const subServ: SubLinhaExtrato[] = regrasServ.map((r) => {
+    const rotulo = nomeRegraServico(r);
+    return { rotulo, valor: r2(r.valor), ...(rotulo === "Taxa por item vendido" ? porItem(r.valor) : {}) };
+  });
+  if (regrasServ.length) {
+    const resto = r2(servLiq - subServ.reduce((t, x) => t + x.valor, 0));
+    if (resto > 0.02) subServ.push({ rotulo: "Outras taxas de serviço", valor: resto });
+  } else if (transacaoDentro) {
+    subServ.push({ rotulo: "Taxa de transação", valor: r2(transacao + cartao) });
+    const resto = r2(servLiq - transacao - cartao);
+    if (resto > 0.004) subServ.push({ rotulo: "Demais taxas de serviço", valor: resto });
+  }
 
   const linhas: LinhaExtrato[] = [];
   if (comLiq > 0.004 || comBruta > 0.004)
@@ -148,15 +195,17 @@ export async function extratoShopee(storeId: string, shopId: string, orderSn: st
       rotulo: "Taxa de comissão líquida",
       valor: r2(comLiq),
       tipo: "comissao",
-      ...(comAjuste > 0.004 ? { detalhe: `bruta ${brl(comBruta)} − ajuste por participação em ação comercial ${brl(comAjuste)}` } : {}),
+      ...(regrasCom.length > 1 ? { detalhe: `regras: ${regrasCom.map((r) => `${r.nome || "comissão"} ${brl(r.valor)}`).join("; ")}` } : {}),
+      ...(subCom.length ? { sub: subCom } : {}),
     });
-  if (servLiq > 0.004 || servBruta > 0.004) {
-    const det = [
-      transacaoDentro ? `inclui taxa de transação ${brl(transacao + cartao)}` : "",
-      servAjuste > 0.004 ? `bruta ${brl(servBruta)} − ajuste por participação em ação comercial ${brl(servAjuste)}` : "",
-    ].filter(Boolean);
-    linhas.push({ rotulo: "Taxa de serviço líquida", valor: r2(servLiq), tipo: "servico", ...(det.length ? { detalhe: det.join(" · ") } : {}) });
-  }
+  if (servLiq > 0.004 || servBruta > 0.004)
+    linhas.push({
+      rotulo: "Taxa de serviço líquida",
+      valor: r2(servLiq),
+      tipo: "servico",
+      ...(servAjuste > 0.004 ? { detalhe: `já com o ajuste por participação em ação comercial de ${brl(servAjuste)} (bruta ${brl(servBruta)})` } : {}),
+      ...(subServ.length ? { sub: subServ } : {}),
+    });
   if (!transacaoDentro) {
     if (transacao > 0.004) linhas.push({ rotulo: "Taxa de transação", valor: r2(transacao), tipo: "servico", detalhe: "varia com o meio de pagamento (Pix, cartão à vista ou parcelado)" });
     if (cartao > 0.004) linhas.push({ rotulo: "Taxa de cartão de crédito", valor: r2(cartao), tipo: "servico" });
@@ -194,7 +243,7 @@ export async function extratoShopee(storeId: string, shopId: string, orderSn: st
     mp: "shopee",
     situacao: "real",
     fonte:
-      "Extrato do pedido na Shopee, com os mesmos nomes da página Minha Renda. Desde 16/12/2025 a Shopee mostra a comissão e a taxa de serviço líquidas (depois do ajuste por ação comercial). Até o pedido ser concluído, ela ainda pode ajustar estes valores.",
+      "Extrato do pedido na Shopee, com os mesmos nomes e o mesmo detalhamento da página Minha Renda. Desde 16/12/2025 a Shopee mostra a comissão e a taxa de serviço líquidas (depois do ajuste por ação comercial). Até o pedido ser concluído, ela ainda pode ajustar estes valores.",
     linhas,
     total,
     extras,
