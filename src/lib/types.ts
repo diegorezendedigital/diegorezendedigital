@@ -120,6 +120,9 @@ export type Sale = {
   ml_user_id?: string | null;
   cost_manual?: boolean;
   buyer_shipping?: number;
+  envio_status?: string | null; // situação de envio: aguardando | despachado | entregue | nao_entregue | devolucao | cancelado
+  envio_detalhe?: string | null; // o passo do envio, em português
+  envio_em?: string | null; // quando a situação foi lida
   sku?: string | null;
 };
 

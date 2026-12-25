@@ -2,6 +2,9 @@ import { NextResponse } from "next/server";
 import { exigirAba, supabaseAdmin, userFromRequest } from "@/lib/server/supabase-admin";
 import { shopeeGet, tokenShopee } from "@/lib/server/shopee";
 import { arquivarCanceladas } from "@/lib/server/vendas-canceladas";
+import { gravarEnvio } from "@/lib/server/status-envio";
+import { envioShopee } from "@/lib/envio";
+import type { Envio } from "@/lib/envio";
 import { calcularLucro } from "@/lib/pricing";
 import { CANAIS, faixaDoPreco } from "@/lib/taxas-publicas";
 import type { Company, Product } from "@/lib/types";
@@ -344,6 +347,14 @@ export async function POST(req: Request) {
         )
       );
     }
+
+    // Situação de envio de cada pedido desta página (aguardando envio, despachado, entregue...)
+    const envios = new Map<string, Envio>();
+    (det.response?.order_list ?? []).forEach((p) => {
+      const e = envioShopee(p.order_status);
+      if (e) envios.set(p.order_sn, e);
+    });
+    await gravarEnvio(admin, storeId, MARKETPLACE_ID, envios);
 
     if (!proxima) await admin.from("shopee_connections").update({ last_synced_at: new Date().toISOString() }).eq("store_id", storeId).eq("shop_id", shopId);
     return resposta({ processed: pedidos.length, imported: importadas, listings_created: anunciosCriados });

@@ -13,6 +13,9 @@ import { CANAIS, faixaDoPreco } from "@/lib/taxas-publicas";
 import IdentificarCriadores from "@/components/IdentificarCriadores";
 import EtiquetaAfiliado from "@/components/EtiquetaAfiliado";
 import { diaBrasilia, diasDeAfiliado, lerCriador, origemDoGrupo, pendentesDeCriador, situacaoAfiliado } from "@/lib/criador";
+import EtiquetaEnvio from "@/components/EtiquetaEnvio";
+import { ehSituacaoEnvio } from "@/lib/envio";
+import type { SituacaoEnvio } from "@/lib/envio";
 import PainelPedido from "@/components/PainelPedido";
 import SeletorPeriodo from "@/components/SeletorPeriodo";
 import { Sale, brl, mensagemErro, pct } from "@/lib/types";
@@ -45,6 +48,9 @@ type Linha = {
   manual: boolean;
   roi: number | null; // sobre o custo (investimento)
   armazem: "sem_produto" | "sem_custo" | "com_custo"; // situação do produto da venda no armazém (para explicar a falta de custo)
+  envio: SituacaoEnvio | null; // aguardando envio, despachado, entregue... (lido na sincronização)
+  envioDetalhe: string;
+  envioEm: string;
 };
 
 type Chave = "preco" | "comissao" | "afiliado" | "frete" | "freteComprador" | "impostos" | "custo" | "sobra";
@@ -88,6 +94,8 @@ const sentido = (o: Ordem) =>
   o.col === "data" ? (o.dir === "desc" ? "mais recentes primeiro" : "mais antigos primeiro") : COLUNAS_TEXTO.has(o.col) ? (o.dir === "asc" ? "A → Z" : "Z → A") : o.dir === "desc" ? "maior para o menor" : "menor para o maior";
 // Filtro de origem: "afiliado" pega tudo que teve comissão de afiliado ou criador identificado; "sem_arroba" pega as vendas de afiliado
 // da TikTok em que o @ do criador não está confirmado (nenhum @, aguardando a TikTok fechar o dia, ou só palpite)
+const passaEnvio = (e: SituacaoEnvio | null, f: string) =>
+  f === "todos" || (f === "sem" ? !e : f === "nao_entregue" ? e === "nao_entregue" || e === "devolucao" : e === f);
 const passaOrigem = (l: { mp: string; origem: string; afiliado: number; criador: string; data?: string }, f: string) =>
   f === "todas" ||
   (f === "loja"
@@ -278,6 +286,8 @@ export default function PedidosPage() {
   const soSemCusto = filtroCusto === "sem";
   const soNegativos = filtroCusto === "negativos";
   const [filtroOrigem, setFiltroOrigem] = useState<"todas" | "loja" | "afiliado" | "sem_arroba" | "live" | "video" | "anuncio" | "amostra">("todas");
+  // Situação de envio: "nao_entregue" junta não entregue e devolução; "sem" = o marketplace ainda não informou
+  const [filtroEnvio, setFiltroEnvio] = useState<"todos" | "aguardando" | "despachado" | "entregue" | "nao_entregue" | "cancelado" | "sem">("todos");
   const setSoSemCusto = (v: boolean) => setFiltroCusto(v ? "sem" : "todos");
   const setSoNegativos = (v: boolean) => setFiltroCusto(v ? "negativos" : "todos");
   // Link da tela inicial: /dashboard/pedidos?negativos=1&de=AAAA-MM-DD&ate=AAAA-MM-DD
@@ -638,6 +648,9 @@ export default function PedidosPage() {
             mp: s.marketplace_id || "mercado_livre",
             frete: Number(s.shipping_cost) || 0,
             freteComprador: Number(s.buyer_shipping) || 0,
+            envio: ehSituacaoEnvio(s.envio_status) ? s.envio_status : null,
+            envioDetalhe: s.envio_detalhe || "",
+            envioEm: s.envio_em || "",
             impostos: Number(s.tax_amount) || 0,
             custo,
             sobra,
@@ -711,7 +724,25 @@ export default function PedidosPage() {
 
   const baseFiltrada = useMemo(() => {
     const q = busca.trim().toLowerCase();
-    return (linhas ?? []).filter((l) => (!mpSel || l.mp === mpSel) && (lojaSel.length === 0 || lojaSel.includes(l.contaId)) && passaBusca(l, q) && passaOrigem(l, filtroOrigem));
+    return (linhas ?? []).filter(
+      (l) => (!mpSel || l.mp === mpSel) && (lojaSel.length === 0 || lojaSel.includes(l.contaId)) && passaBusca(l, q) && passaOrigem(l, filtroOrigem) && passaEnvio(l.envio, filtroEnvio),
+    );
+  }, [linhas, busca, lojaSel, mpSel, filtroOrigem, filtroEnvio]);
+  // Quantos pedidos em cada situação de envio, com os outros filtros (para o seletor de Envio)
+  const contagemEnvio = useMemo(() => {
+    const q = busca.trim().toLowerCase();
+    const porPedido = new Map<string, SituacaoEnvio | null>();
+    (linhas ?? []).forEach((l) => {
+      if ((mpSel && l.mp !== mpSel) || (lojaSel.length > 0 && !lojaSel.includes(l.contaId)) || !passaBusca(l, q) || !passaOrigem(l, filtroOrigem)) return;
+      porPedido.set(l.pack || l.pedido, l.envio);
+    });
+    const c = { aguardando: 0, despachado: 0, entregue: 0, nao_entregue: 0, cancelado: 0, sem: 0 };
+    porPedido.forEach((e) => {
+      if (!e) c.sem++;
+      else if (e === "devolucao" || e === "nao_entregue") c.nao_entregue++;
+      else c[e]++;
+    });
+    return c;
   }, [linhas, busca, lojaSel, mpSel, filtroOrigem]);
   // Pedidos (um pedido pode ter vários itens) que ainda têm alguma venda sem custo
   const pedidosSemCusto = useMemo(() => new Set(baseFiltrada.filter((l) => l.custo === 0).map((l) => l.pack || l.pedido)).size, [baseFiltrada]);
@@ -919,7 +950,7 @@ export default function PedidosPage() {
   const [porPagina, setPorPagina] = useState(50);
   const caixaTabela = useRef<HTMLDivElement>(null);
   const listaCelular = useRef<HTMLDivElement>(null);
-  useEffect(() => setPagina(1), [de, ate, busca, buscaAtiva, mpSel, lojaSel, filtroOrigem, filtroCusto, ordem.col, ordem.dir, porPagina]);
+  useEffect(() => setPagina(1), [de, ate, busca, buscaAtiva, mpSel, lojaSel, filtroOrigem, filtroEnvio, filtroCusto, ordem.col, ordem.dir, porPagina]);
   const totalPaginas = Math.max(1, Math.ceil(ordenados.length / porPagina));
   const paginaAtual = Math.min(pagina, totalPaginas);
   const inicioPagina = (paginaAtual - 1) * porPagina;
@@ -1250,6 +1281,18 @@ export default function PedidosPage() {
             <option value="amostra">Amostra (TikTok, R$ 0)</option>
           </select>
         </div>
+        <div>
+          <label className="label">Envio</label>
+          <select className={`input ${filtroEnvio !== "todos" ? "!border-brand !text-brand" : ""}`} value={filtroEnvio} onChange={(e) => setFiltroEnvio(e.target.value as typeof filtroEnvio)}>
+            <option value="todos">Todos</option>
+            <option value="aguardando">Aguardando envio ({contagemEnvio.aguardando})</option>
+            <option value="despachado">Despachado ({contagemEnvio.despachado})</option>
+            <option value="entregue">Entregue ({contagemEnvio.entregue})</option>
+            <option value="nao_entregue">Não entregue ou devolução ({contagemEnvio.nao_entregue})</option>
+            {(contagemEnvio.cancelado > 0 || filtroEnvio === "cancelado") && <option value="cancelado">Cancelamento em andamento ({contagemEnvio.cancelado})</option>}
+            <option value="sem">Sem informação ({contagemEnvio.sem})</option>
+          </select>
+        </div>
         <div className="min-w-[240px] flex-1">
           <label className="label">Buscar (nº do pedido, produto, SKU ou UF)</label>
           <input className="input" value={busca} onChange={(e) => setBusca(e.target.value)} placeholder="ex.: 2000012345, jaqueta, SP" />
@@ -1520,6 +1563,7 @@ export default function PedidosPage() {
                           <div className="flex items-center gap-1.5 text-[12px]">
                             <span className="truncate font-mono font-semibold">{l.pedido}</span>
                             {nomeLoja(l.contaId) && <span className="shrink-0 rounded bg-brand-light px-1 py-0.5 text-[10px] font-semibold text-brand">{nomeLoja(l.contaId)}</span>}
+                            {l.envio && <EtiquetaEnvio envio={l.envio} detalhe={l.envioDetalhe} em={l.envioEm} />}
                           </div>
                           <div className="mt-0.5 truncate text-[11px] text-slate-700">
                             {qtdT > 1 && <b className="text-amber-600">{qtdT}x </b>}
@@ -1593,24 +1637,25 @@ export default function PedidosPage() {
             ) : visiveis.length === 0 ? (
               <p className="p-5 text-sm text-slate-500">Nenhum pedido neste período. Escolha outras datas ou reprocesse os pedidos.</p>
             ) : (
-              <table className="w-full min-w-[1730px] table-fixed whitespace-nowrap text-[13px]">
+              <table className="w-full min-w-[1820px] table-fixed whitespace-nowrap text-[13px]">
                 <colgroup>
-                  <col style={{ width: "23.3%" }} />
-                  <col style={{ width: "2.8%" }} />
-                  <col style={{ width: "12.25%" }} />
-                  <col style={{ width: "5.55%" }} />
-                  <col style={{ width: "2.55%" }} />
-                  <col style={{ width: "5.15%" }} />
-                  <col style={{ width: "5.15%" }} />
-                  <col style={{ width: "5.15%" }} />
-                  <col style={{ width: "5.55%" }} />
-                  <col style={{ width: "4.3%" }} />
-                  <col style={{ width: "4.7%" }} />
-                  <col style={{ width: "4.7%" }} />
-                  <col style={{ width: "4.7%" }} />
-                  <col style={{ width: "5.15%" }} />
-                  <col style={{ width: "4.5%" }} />
-                  <col style={{ width: "4.5%" }} />
+                  <col style={{ width: "22.135%" }} />
+                  <col style={{ width: "2.66%" }} />
+                  <col style={{ width: "11.637%" }} />
+                  <col style={{ width: "5.272%" }} />
+                  <col style={{ width: "2.422%" }} />
+                  <col style={{ width: "5%" }} />
+                  <col style={{ width: "4.893%" }} />
+                  <col style={{ width: "4.893%" }} />
+                  <col style={{ width: "4.893%" }} />
+                  <col style={{ width: "5.272%" }} />
+                  <col style={{ width: "4.085%" }} />
+                  <col style={{ width: "4.465%" }} />
+                  <col style={{ width: "4.465%" }} />
+                  <col style={{ width: "4.465%" }} />
+                  <col style={{ width: "4.893%" }} />
+                  <col style={{ width: "4.275%" }} />
+                  <col style={{ width: "4.275%" }} />
                 </colgroup>
                 <thead>
                   <tr className="text-left text-[12px] font-medium text-slate-500">
@@ -1619,6 +1664,9 @@ export default function PedidosPage() {
                     {cab("produto", "Produto", "whitespace-nowrap px-2 py-3")}
                     {cab("sku", "SKU", "whitespace-nowrap px-2 py-3")}
                     {cab("uf", "UF", "whitespace-nowrap px-1.5 py-3")}
+                    <th className="whitespace-nowrap px-2 py-3" title="Situação do envio informada pelo marketplace">
+                      Envio
+                    </th>
                     {cab("preco", "Venda", "whitespace-nowrap px-2 py-3", true)}
                     {cab("repasse", "Repasse", "whitespace-nowrap px-2 py-3", true, "Venda – comissão – frete: o que o marketplace libera para você")}
                     {cab("comissao", "Comissão", "whitespace-nowrap px-2 py-3", true, "Comissão padrão do marketplace (sem a parte do afiliado)")}
@@ -1636,7 +1684,7 @@ export default function PedidosPage() {
                   <tbody key={b.chave}>
                     {b.titulo && (
                       <tr>
-                        <td colSpan={16} className="border-t border-slate-200 bg-slate-50 px-4 py-2">
+                        <td colSpan={17} className="border-t border-slate-200 bg-slate-50 px-4 py-2">
                           <div className="flex flex-wrap items-baseline justify-between gap-2">
                             <span className="text-[13px] font-semibold text-slate-800">
                               {b.titulo}
@@ -1702,6 +1750,9 @@ export default function PedidosPage() {
                             </div>
                           </td>
                           <td className="px-1.5 py-2.5 text-slate-600">{l.uf}</td>
+                          <td className="px-2 py-2.5">
+                            <EtiquetaEnvio envio={l.envio} detalhe={l.envioDetalhe} em={l.envioEm} />
+                          </td>
                           <td className="px-2 py-2.5 text-right tabular-nums">
                             <Tip titulo="Venda" nota={l.itens.length > 1 ? "Soma do preço dos itens do pacote (preço unitário × quantidade). Não inclui o frete que o comprador pagou." : "Preço do produto × quantidade vendida. Não inclui o frete que o comprador pagou."}>
                               {num(l.preco)}
@@ -1831,7 +1882,7 @@ export default function PedidosPage() {
                     })}
                     {b.titulo && b.depois && (
                       <tr className="border-t border-slate-200">
-                        <td colSpan={16} className="py-2.5 pl-4 pr-2 text-xs text-slate-500">
+                        <td colSpan={17} className="py-2.5 pl-4 pr-2 text-xs text-slate-500">
                           {b.titulo.split(" · ")[0]} continua na próxima página. O subtotal do dia aparece no fim dele.
                         </td>
                       </tr>
@@ -1842,7 +1893,7 @@ export default function PedidosPage() {
                           Subtotal · {b.t.n} {b.t.n === 1 ? "pedido" : "pedidos"}
                         </td>
                         <td className="px-2 py-2.5 text-center tabular-nums">{b.t.un}</td>
-                        <td colSpan={3} />
+                        <td colSpan={4} />
                         <td className="px-2 py-2.5 text-right tabular-nums">{num(b.t.preco)}</td>
                         <td className="px-2 py-2.5 text-right tabular-nums">{num(b.t.preco - b.t.comissao - b.t.frete)}</td>
                         <td className="px-2 py-2.5 text-right tabular-nums">{num(b.t.comissao - b.t.afiliado)}</td>
@@ -1866,7 +1917,7 @@ export default function PedidosPage() {
                     <td className="sticky bottom-0 border-t border-slate-300 bg-white px-2 py-3 text-center tabular-nums shadow-[0_-1px_0_#e2e8f0]" title="Unidades vendidas no período">
                       {totalUnidades}
                     </td>
-                    <td colSpan={3} className="sticky bottom-0 border-t border-slate-300 bg-white shadow-[0_-1px_0_#e2e8f0]" />
+                    <td colSpan={4} className="sticky bottom-0 border-t border-slate-300 bg-white shadow-[0_-1px_0_#e2e8f0]" />
                     <td className="sticky bottom-0 border-t border-slate-300 bg-white px-2 py-3 text-right tabular-nums shadow-[0_-1px_0_#e2e8f0]">
                       <Tip titulo="Venda total" nota="Soma das vendas listadas.">{num(totalPreco)}</Tip>
                     </td>

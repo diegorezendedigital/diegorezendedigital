@@ -1,4 +1,6 @@
 "use client";
+import EtiquetaEnvio from "@/components/EtiquetaEnvio";
+import type { SituacaoEnvio } from "@/lib/envio";
 
 import { useEffect, useRef, useState } from "react";
 import MarcaMP from "@/components/MarcaMP";
@@ -52,6 +54,9 @@ export type PedidoDoPainel<I extends ItemPainel> = {
   sobra: number;
   margem: number;
   roi: number | null;
+  envio?: SituacaoEnvio | null; // situação de envio lida na sincronização (null: o marketplace ainda não informou)
+  envioDetalhe?: string;
+  envioEm?: string;
 };
 
 type Props<I extends ItemPainel> = {
@@ -313,6 +318,23 @@ export default function PainelPedido<I extends ItemPainel>({ pedido: l, loja, on
               {quando}
               {l.uf ? ` · entrega para ${l.uf}` : ""}
             </p>
+            {l.envio !== undefined &&
+              (l.envio ? (
+                <p className="mt-2 flex flex-wrap items-center gap-2 text-[13px] text-slate-600">
+                  <EtiquetaEnvio envio={l.envio} detalhe={l.envioDetalhe} em={l.envioEm} completo />
+                  {l.envioDetalhe && <span>{l.envioDetalhe}</span>}
+                  {l.envioEm && (
+                    <span className="text-xs text-slate-400">
+                      lido em{" "}
+                      {new Date(l.envioEm)
+                        .toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })
+                        .replace(",", "")}
+                    </span>
+                  )}
+                </p>
+              ) : (
+                <p className="mt-2 text-xs text-slate-500">Envio: o marketplace ainda não informou. Aparece depois de Reprocessar pedidos.</p>
+              ))}
           </div>
           <div className="flex flex-wrap items-center gap-1.5 text-xs">
             {(sit.origem || sit.criador) && <EtiquetaAfiliado venda={l} className="text-[12px]" />}

@@ -332,3 +332,9 @@ Regra do Diego: peça da bermuda = R$ 20; kit = quantidade × R$ 20 (2 → R$ 40
 - Colocar produtos numa família: o que estiver vazio neles (custo zero, sem peso, sem NCM, sem CNPJ) vem da família.
 - Calculadora: "Salvar também nos outros N produtos da família com o mesmo custo (e o mesmo peso, no ML)" (marcado), grava margem, preço e config em todos eles.
 - Mensagens que mandavam rodar SQL (armazém e calculadora) viraram mensagem para o cliente.
+
+## v2.176.0 — Situação de envio nos pedidos
+- Pedido do Diego: identificar cada pedido entregue, despachado ou aguardando envio. Migração `supabase/migrations/20261225_status_envio.sql` (sales.envio_status, envio_detalhe, envio_em + índice) — o Diego roda no Supabase.
+- `src/lib/envio.ts`: situações (aguardando, despachado, entregue, nao_entregue, devolucao, cancelado), nomes e o mapa de cada marketplace: ML pelo status/substatus do envio (`/shipments/{id}`, chamada que a sincronização já fazia para o estado e o frete do comprador: sem chamada a mais), Shopee pelo `order_status` do `get_order_detail` (INVOICE_PENDING/READY_TO_SHIP/PROCESSED → aguardando; SHIPPED → despachado; TO_CONFIRM_RECEIVE/COMPLETED → entregue; TO_RETURN → devolução; IN_CANCEL → cancelando), TikTok pelo status do pedido (AWAITING_SHIPMENT/AWAITING_COLLECTION/ON_HOLD → aguardando; IN_TRANSIT/PARTIALLY_SHIPPING → despachado; DELIVERED/COMPLETED → entregue).
+- `src/lib/server/status-envio.ts` `gravarEnvio`: grava por order_number (ML também com marketplace_id nulo), em grupos; sem as colunas (SQL não rodado) não faz nada e não atrapalha a sincronização. Chamado no fim de cada página das sincronizações da Shopee e do ML e em `importarPedidosTT`.
+- Pedidos: coluna "Envio" depois de UF (tabela 1820px, colgroup reescalado; colSpans 17 e 4), selo no cartão do celular, filtro "Envio" com a contagem de pedidos por situação, e no painel do pedido a situação, o passo e quando foi lido. `EtiquetaEnvio` (âmbar, azul, verde, vermelho).

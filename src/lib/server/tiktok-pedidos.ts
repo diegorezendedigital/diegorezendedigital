@@ -6,6 +6,9 @@ import type { Company, Product } from "@/lib/types";
 import { IndiceSku } from "@/lib/sku";
 import { criadorConfirmado } from "@/lib/criador";
 import { arquivarCanceladas } from "@/lib/server/vendas-canceladas";
+import { gravarEnvio } from "@/lib/server/status-envio";
+import { envioTikTok } from "@/lib/envio";
+import type { Envio } from "@/lib/envio";
 
 // Importação (somente leitura) dos pedidos da TikTok Shop como vendas, no mesmo molde da Shopee:
 // uma linha por produto do pedido; custo do produto do armazém ligado ao anúncio (na data da venda);
@@ -535,6 +538,14 @@ export async function importarPedidosTT(admin: Admin, storeId: string, shopId: s
       removidas += await arquivarCanceladas(admin, storeId, { marketplace: MARKETPLACE_TT, ids: deItem }, "Item cancelado no pedido da TikTok Shop", { apagarSemTabela: true });
     }
   }
+
+  // Situação de envio de cada pedido (aguardando envio, despachado, entregue...)
+  const envios = new Map<string, Envio>();
+  pedidos.forEach((p) => {
+    const e = envioTikTok(status(p));
+    if (e) envios.set(String(p.id), e);
+  });
+  await gravarEnvio(admin, storeId, MARKETPLACE_TT, envios);
 
   return { processed: validos.length, imported: importadas, listings_created: anunciosCriados, removed: removidas };
 }

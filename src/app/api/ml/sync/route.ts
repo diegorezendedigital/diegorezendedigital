@@ -2,6 +2,9 @@ import { NextResponse } from "next/server";
 import { exigirAba, supabaseAdmin, userFromRequest } from "@/lib/server/supabase-admin";
 import { getAccessToken, getConnection, itensDoML, mlGet } from "@/lib/server/ml";
 import { arquivarCanceladas } from "@/lib/server/vendas-canceladas";
+import { gravarEnvio } from "@/lib/server/status-envio";
+import { envioMl } from "@/lib/envio";
+import type { Envio } from "@/lib/envio";
 import { calcularLucro } from "@/lib/pricing";
 import { atualizarFretes } from "@/lib/server/frete";
 import type { Company, Product } from "@/lib/types";
@@ -215,6 +218,7 @@ export async function POST(req: Request) {
     const frete = new Map<number, number>();
     const estado = new Map<number, string>();
     const freteComprador = new Map<number, number>();
+    const envios = new Map<string, Envio>(); // situação do envio de cada pedido (aguardando, despachado, entregue...)
     for (let i = 0; i < orders.length; i += 5) {
       await Promise.all(
         orders.slice(i, i + 5).map(async (o) => {
@@ -227,8 +231,15 @@ export async function POST(req: Request) {
             /* mantém 0 */
           }
           try {
-            const sh = await mlGet<{ receiver_address?: { state?: { id?: string; name?: string } }; shipping_option?: { cost?: number } }>(token, `/shipments/${shipId}`);
+            const sh = await mlGet<{
+              status?: string;
+              substatus?: string | null;
+              receiver_address?: { state?: { id?: string; name?: string } };
+              shipping_option?: { cost?: number };
+            }>(token, `/shipments/${shipId}`);
             freteComprador.set(o.id, Number(sh.shipping_option?.cost) || 0);
+            const envio = envioMl(sh.status, sh.substatus);
+            if (envio) envios.set(String(o.id), envio);
             const st = sh.receiver_address?.state;
             const uf = (st?.id || "").replace(/^BR-/, "") || st?.name || "";
             if (uf) estado.set(o.id, uf);
@@ -352,6 +363,7 @@ export async function POST(req: Request) {
     }
 
     const proximo = offset + orders.length;
+    await gravarEnvio(admin, storeId, MARKETPLACE_ID, envios);
     const temMais = orders.length > 0 && proximo < total;
     if (!temMais) {
       await admin
