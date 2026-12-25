@@ -288,8 +288,11 @@ export async function POST(req: Request) {
         const preco = (Number(oi.unit_price) || 0) * q;
         const taxa = (Number(oi.sale_fee) || 0) * q;
         const freteVenda = idx === 0 && ehLider(o) ? frete.get(o.id) ?? 0 : 0;
+        // O frete pago pelo comprador vai na nota fiscal (o Mercado Livre pede o valor que ele pagou), então entra na base
+        // do imposto. O dinheiro dele vai para o envio, não fica com o vendedor: entra também como custo e só o imposto muda.
+        const freteComp = idx === 0 && ehLider(o) ? freteComprador.get(o.id) ?? 0 : 0;
         const imposto = empresa
-          ? Math.max(0, calcularLucro(preco, { custo, credito, feePct: 0, feeFixo: taxa, frete: freteVenda, empresa }).impostos)
+          ? Math.max(0, calcularLucro(preco + freteComp, { custo, credito, feePct: 0, feeFixo: taxa, frete: freteVenda + freteComp, empresa }).impostos)
           : 0;
         return {
           store_id: storeId,
@@ -308,7 +311,7 @@ export async function POST(req: Request) {
           title: oi.item.title || oi.item.id,
           sku: skuDoItem.get(oi.item.id) || prod?.sku || null,
           buyer_state: estado.get(o.id) ?? null,
-          buyer_shipping: idx === 0 && ehLider(o) ? freteComprador.get(o.id) ?? 0 : 0,
+          buyer_shipping: freteComp,
           pack_id: o.pack_id ? String(o.pack_id) : null,
           ml_user_id: conn.ml_user_id,
         };

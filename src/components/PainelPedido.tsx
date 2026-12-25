@@ -9,6 +9,7 @@ import { situacaoAfiliado } from "@/lib/criador";
 import { brl, pct } from "@/lib/types";
 import { CANAIS, faixaDoPreco, type Canal } from "@/lib/taxas-publicas";
 import { apiFetch } from "@/lib/supabase/client";
+import type { NotaFiscal, RespostaNota } from "@/lib/nota-fiscal";
 import type { RespostaExtrato } from "@/lib/extrato";
 
 // Painel lateral da tela de Pedidos: tudo de um pedido (itens, conta da venda até o que sobrou, origem e frete do comprador)
@@ -128,6 +129,8 @@ const FONTE: Record<string, string> = {
 const numero = (txt: string) => Number(txt.replace(/\./g, "").replace(",", "."));
 // Extrato já buscado nesta sessão (10 minutos), para não chamar o marketplace de novo ao reabrir o mesmo pedido
 const cacheExtrato = new Map<string, { quando: number; r: RespostaExtrato }>();
+// Nota fiscal já buscada nesta sessão (10 minutos)
+const cacheNota = new Map<string, { quando: number; r: RespostaNota }>();
 const NO_MP: Record<string, string> = { mercado_livre: "no Mercado Livre", shopee: "na Shopee", tiktok_shop: "na TikTok Shop" };
 const DO_MP: Record<string, string> = { mercado_livre: "do Mercado Livre", shopee: "da Shopee", tiktok_shop: "da TikTok Shop" };
 
@@ -138,6 +141,7 @@ export default function PainelPedido<I extends ItemPainel>({ pedido: l, loja, on
   const [copiado, setCopiado] = useState(false);
   const [verComissao, setVerComissao] = useState(false);
   const [verPadrao, setVerPadrao] = useState(false);
+  const [verNota, setVerNota] = useState(false);
 
   // Extrato real do pedido no marketplace (busca ao abrir; se falhar, fica a divisão pela tabela)
   const chaveExtrato = l.itens
@@ -163,6 +167,28 @@ export default function PainelPedido<I extends ItemPainel>({ pedido: l, loja, on
       vivo = false;
     };
   }, [chaveExtrato, extrato, verComissao]);
+
+  // Nota fiscal do pedido (Mercado Livre): busca só quando abre a seção
+  const [nota, setNota] = useState<RespostaNota | "carregando">(() => {
+    const c = cacheNota.get(chaveExtrato);
+    return c && Date.now() - c.quando < 10 * 60 * 1000 ? c.r : "carregando";
+  });
+  useEffect(() => {
+    if (!verNota || nota !== "carregando") return;
+    let vivo = true;
+    apiFetch<RespostaNota>("/api/vendas/nota-fiscal", { method: "POST", body: JSON.stringify({ sale_ids: chaveExtrato.split(",") }) })
+      .then((r) => {
+        if (r.ok) cacheNota.set(chaveExtrato, { quando: Date.now(), r });
+        if (vivo) setNota(r);
+      })
+      .catch((e) => {
+        if (vivo) setNota({ ok: false, motivo: "erro", mensagem: e instanceof Error && e.message ? e.message : "Não deu para buscar a nota fiscal agora." });
+      });
+    return () => {
+      vivo = false;
+    };
+  }, [chaveExtrato, nota, verNota]);
+  const nf: NotaFiscal | null = nota !== "carregando" && nota.ok ? nota.nota : null;
 
   // Só ao abrir: foco no X e Esc fecha (a função muda a cada render da página; o ref evita roubar o foco de quem digita)
   useEffect(() => {
@@ -676,6 +702,107 @@ export default function PainelPedido<I extends ItemPainel>({ pedido: l, loja, on
             )}
           </section>
 
+          {l.mp === "mercado_livre" && (
+            <section aria-labelledby="painel-nota" aria-busy={verNota && nota === "carregando"}>
+              <h3 id="painel-nota">
+                <button
+                  type="button"
+                  onClick={() => setVerNota((v) => !v)}
+                  aria-expanded={verNota}
+                  aria-controls="painel-nota-corpo"
+                  className="-mx-2 flex w-[calc(100%+1rem)] items-center justify-between gap-3 rounded-lg px-2 py-2 text-left hover:bg-slate-50"
+                >
+                  <span className="text-[13px] font-semibold text-slate-600">Nota fiscal</span>
+                  <span className="flex items-center gap-3 tabular-nums">
+                    {nf && <span className="text-sm font-semibold text-slate-900">{brl(nf.total)}</span>}
+                    <svg
+                      width="16"
+                      height="16"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                      className={`text-slate-400 transition-transform ${verNota ? "rotate-180" : ""}`}
+                    >
+                      <path d="m6 9 6 6 6-6" />
+                    </svg>
+                  </span>
+                </button>
+              </h3>
+              {verNota && (
+                <div id="painel-nota-corpo" className="mt-2 rounded-xl border border-slate-200 p-3 text-sm">
+                  {nota === "carregando" ? (
+                    <p className="text-slate-500">Buscando a nota no Mercado Livre…</p>
+                  ) : !nota.ok ? (
+                    <p className="leading-relaxed text-slate-600">{nota.mensagem}</p>
+                  ) : (
+                    <>
+                      <p className="text-xs text-slate-500">
+                        NF-e {nota.nota.numero ? `nº ${nota.nota.numero}` : ""}
+                        {nota.nota.serie ? `, série ${nota.nota.serie}` : ""}
+                        {nota.nota.emitidaEm ? `, emitida em ${new Date(nota.nota.emitidaEm).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}` : ""}.{" "}
+                        {nota.nota.origem === "emissor_ml" ? "Emitida pelo emissor do Mercado Livre." : "XML anexado na venda."}
+                      </p>
+                      <dl className="mt-2 divide-y divide-slate-100 tabular-nums">
+                        {(
+                          [
+                            ["Produtos", nota.nota.produtos, false],
+                            ["Frete cobrado do comprador", nota.nota.frete, false],
+                            ["Outras despesas (acréscimos)", nota.nota.outras, false],
+                            ["Seguro", nota.nota.seguro, false],
+                            ["IPI", nota.nota.ipi, false],
+                            ["ICMS de substituição tributária", nota.nota.st, false],
+                            ["Desconto", nota.nota.desconto, true],
+                          ] as [string, number, boolean][]
+                        )
+                          .filter(([rot, v]) => v > 0 || rot === "Produtos")
+                          .map(([rot, v, menos]) => (
+                            <div key={rot} className="flex items-baseline justify-between gap-3 py-1.5">
+                              <dt className="text-slate-600">{rot}</dt>
+                              <dd className="text-slate-900">
+                                {menos ? "− " : ""}
+                                {brl(v)}
+                              </dd>
+                            </div>
+                          ))}
+                        <div className="flex items-baseline justify-between gap-3 py-1.5 font-semibold">
+                          <dt className="text-slate-900">Total da nota</dt>
+                          <dd className="text-slate-900">{brl(nota.nota.total)}</dd>
+                        </div>
+                      </dl>
+                      {nota.nota.impostos.length > 0 && (
+                        <div className="mt-2 border-t border-slate-100 pt-2">
+                          <p className="text-xs font-medium text-slate-500">Impostos destacados na nota</p>
+                          <ul className="mt-1 space-y-1 tabular-nums">
+                            {nota.nota.impostos.map((x) => (
+                              <li key={x.rotulo} className="flex justify-between gap-3 text-xs">
+                                <span className="text-slate-600">{x.rotulo}</span>
+                                <span className="text-slate-800">{brl(x.valor)}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                      {Math.abs(nota.nota.produtos - l.preco) > 0.05 && (
+                        <p className="mt-2 text-xs leading-relaxed text-amber-700">
+                          Os produtos na nota somam {brl(nota.nota.produtos)}, e a venda aqui é de {brl(l.preco)}.
+                        </p>
+                      )}
+                      {nota.nota.outras > 0 && (
+                        <p className="mt-2 text-xs leading-relaxed text-slate-500">
+                          A nota tem {brl(nota.nota.outras)} de outras despesas, que também entram na base do imposto.
+                        </p>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
+            </section>
+          )}
+
           <section className="grid grid-cols-2 gap-2.5">
             <div className="rounded-xl bg-slate-50 p-3">
               <p className="text-xs text-slate-500">Margem de contribuição</p>
@@ -687,7 +814,12 @@ export default function PainelPedido<I extends ItemPainel>({ pedido: l, loja, on
               {l.roi == null && <p className="text-xs text-amber-700">falta o custo</p>}
             </div>
           </section>
-          <p className="text-xs leading-relaxed text-slate-500">Frete pago pelo comprador: {brl(l.freteComprador)}. Só informativo, não entra no lucro.</p>
+          <p className="text-xs leading-relaxed text-slate-500">
+            Frete pago pelo comprador: {brl(l.freteComprador)}.{" "}
+            {l.mp === "mercado_livre"
+              ? "Ele não fica com você, mas vai na nota fiscal: entra no cálculo do imposto."
+              : "Só informativo, não entra no lucro."}
+          </p>
         </div>
 
         <div className="flex gap-2 border-t border-slate-100 px-6 py-3.5">
