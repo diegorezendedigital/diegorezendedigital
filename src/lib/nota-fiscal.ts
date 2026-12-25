@@ -1,4 +1,8 @@
 // Nota fiscal da venda (NF-e), lida do XML: valores do total (ICMSTot) e identificação.
+
+/** Mercado Livre: a partir desta data o frete pago pelo comprador (que vai na nota fiscal) entra na base do imposto. */
+export const INICIO_FRETE_NA_NOTA_ML = "2027-01-01T00:00:00-03:00";
+export const freteNaNotaML = (data: string | null | undefined) => !!data && new Date(data).getTime() >= new Date(INICIO_FRETE_NA_NOTA_ML).getTime();
 export type NotaFiscal = {
   origem: "emissor_ml" | "anexada";
   numero: string;

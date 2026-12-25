@@ -9,6 +9,7 @@ import { situacaoAfiliado } from "@/lib/criador";
 import { brl, pct } from "@/lib/types";
 import { CANAIS, faixaDoPreco, type Canal } from "@/lib/taxas-publicas";
 import { apiFetch } from "@/lib/supabase/client";
+import { freteNaNotaML } from "@/lib/nota-fiscal";
 import type { NotaFiscal, RespostaNota } from "@/lib/nota-fiscal";
 import type { RespostaExtrato } from "@/lib/extrato";
 
@@ -816,9 +817,11 @@ export default function PainelPedido<I extends ItemPainel>({ pedido: l, loja, on
           </section>
           <p className="text-xs leading-relaxed text-slate-500">
             Frete pago pelo comprador: {brl(l.freteComprador)}.{" "}
-            {l.mp === "mercado_livre"
+            {l.mp === "mercado_livre" && freteNaNotaML(l.data)
               ? "Ele não fica com você, mas vai na nota fiscal: entra no cálculo do imposto."
-              : "Só informativo, não entra no lucro."}
+              : l.mp === "mercado_livre"
+                ? "Só informativo: no Mercado Livre ele entra no cálculo do imposto nas vendas a partir de 1º/01/2027."
+                : "Só informativo, não entra no lucro."}
           </p>
         </div>
 

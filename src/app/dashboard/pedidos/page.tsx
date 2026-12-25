@@ -2181,8 +2181,11 @@ function ResumoPeriodo({
         <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
           <p className="text-xs font-medium text-slate-500">Onde o faturamento foi gasto</p>
           {freteComprador > 0 && (
-            <p className="text-[11px] text-slate-500" title="O frete pago pelo comprador não fica com você; no Mercado Livre ele vai na nota fiscal, então entra na base do imposto">
-              Frete pago pelo comprador: {brl(freteComprador)} ({pctTexto(freteComprador, faturamento)}). No Mercado Livre, entra no imposto
+            <p
+              className="text-[11px] text-slate-500"
+              title="O frete pago pelo comprador não fica com você; no Mercado Livre ele vai na nota fiscal e, nas vendas a partir de 1º/01/2027, entra na base do imposto"
+            >
+              Frete pago pelo comprador: {brl(freteComprador)} ({pctTexto(freteComprador, faturamento)}). No Mercado Livre, entra no imposto a partir de 1º/01/2027
             </p>
           )}
         </div>

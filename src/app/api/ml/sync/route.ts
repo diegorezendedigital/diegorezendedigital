@@ -6,6 +6,7 @@ import { gravarEnvio } from "@/lib/server/status-envio";
 import { envioMl } from "@/lib/envio";
 import type { Envio } from "@/lib/envio";
 import { calcularLucro } from "@/lib/pricing";
+import { freteNaNotaML } from "@/lib/nota-fiscal";
 import { atualizarFretes } from "@/lib/server/frete";
 import type { Company, Product } from "@/lib/types";
 import { IndiceSku } from "@/lib/sku";
@@ -288,11 +289,13 @@ export async function POST(req: Request) {
         const preco = (Number(oi.unit_price) || 0) * q;
         const taxa = (Number(oi.sale_fee) || 0) * q;
         const freteVenda = idx === 0 && ehLider(o) ? frete.get(o.id) ?? 0 : 0;
-        // O frete pago pelo comprador vai na nota fiscal (o Mercado Livre pede o valor que ele pagou), então entra na base
-        // do imposto. O dinheiro dele vai para o envio, não fica com o vendedor: entra também como custo e só o imposto muda.
+        // O frete pago pelo comprador vai na nota fiscal (o Mercado Livre pede o valor que ele pagou), então, nas vendas a partir
+        // de 1º/01/2027, entra na base do imposto. O dinheiro dele vai para o envio, não fica com o vendedor: entra também
+        // como custo e só o imposto muda.
         const freteComp = idx === 0 && ehLider(o) ? freteComprador.get(o.id) ?? 0 : 0;
+        const freteNaBase = freteNaNotaML(o.date_created) ? freteComp : 0;
         const imposto = empresa
-          ? Math.max(0, calcularLucro(preco + freteComp, { custo, credito, feePct: 0, feeFixo: taxa, frete: freteVenda + freteComp, empresa }).impostos)
+          ? Math.max(0, calcularLucro(preco + freteNaBase, { custo, credito, feePct: 0, feeFixo: taxa, frete: freteVenda + freteNaBase, empresa }).impostos)
           : 0;
         return {
           store_id: storeId,
