@@ -10,9 +10,8 @@ import MarcaMP from "@/components/MarcaMP";
 import FaixaMarketplaces from "@/components/FaixaMarketplaces";
 import { filtrarPorCusto, passaBusca, totaisPorMarketplace } from "@/lib/pedidos-filtros";
 import { CANAIS, faixaDoPreco } from "@/lib/taxas-publicas";
-import IdentificarCriadores from "@/components/IdentificarCriadores";
 import EtiquetaAfiliado from "@/components/EtiquetaAfiliado";
-import { diaBrasilia, diasDeAfiliado, lerCriador, origemDoGrupo, pendentesDeCriador, situacaoAfiliado } from "@/lib/criador";
+import { diaBrasilia, origemDoGrupo, situacaoAfiliado } from "@/lib/criador";
 import EtiquetaEnvio from "@/components/EtiquetaEnvio";
 import { ehSituacaoEnvio } from "@/lib/envio";
 import type { SituacaoEnvio } from "@/lib/envio";
@@ -1033,35 +1032,6 @@ export default function PedidosPage() {
     return Array.from(m.values()).sort((x, y) => (y.canceladoEm || "").localeCompare(x.canceladoEm || ""));
   }, [canceladas, mpSel, lojaSel]);
 
-  const [verRanking, setVerRanking] = useState(false);
-  const ranking = useMemo(() => {
-    const m = new Map<string, { criador: string; pedidos: Set<string>; fat: number; afil: number; lucro: number; live: number; provaveis: number }>();
-    for (const l of visiveis) {
-      if (!l.criador && l.afiliado <= 0 && l.origem !== "live" && l.origem !== "afiliado") continue;
-      const palpite = lerCriador(l.criador);
-      // Só o @ certo leva a venda para um criador; o palpite "provável" fica em "(@ não identificado)"
-      const c = palpite && !palpite.provavel ? palpite : null;
-      const chave = c ? c.principal.toLowerCase() : "(@ não identificado)";
-      const r = m.get(chave) ?? { criador: c ? `@${c.principal}` : "(@ não identificado)", pedidos: new Set<string>(), fat: 0, afil: 0, lucro: 0, live: 0, provaveis: 0 };
-      if (palpite?.provavel) r.provaveis += 1;
-      r.pedidos.add(String(l.pedido));
-      r.fat += l.preco;
-      r.afil += l.afiliado;
-      r.lucro += l.sobra;
-      if (l.origem === "live") r.live += 1;
-      m.set(chave, r);
-    }
-    return [...m.values()].sort((a, b) => b.fat - a.fat);
-  }, [visiveis]);
-
-  // Vendas de afiliado da TikTok sem @ (ou só com @ provável): o botão "Identificar criadores" trabalha em cima delas
-  const pendentesCriador = useMemo(() => pendentesDeCriador(visiveis), [visiveis]);
-  const diasCriador = useMemo(() => diasDeAfiliado(visiveis), [visiveis]);
-  // Lojas da TikTok que o "Reprocessar um dia" confere: respeita a loja e o marketplace escolhidos nos filtros
-  const lojasTikTok = useMemo(
-    () => (mpSel && mpSel !== "tiktok_shop" ? [] : lojas.filter((l) => l.mp === "TikTok Shop" && (lojaSel.length === 0 || lojaSel.includes(l.id))).map((l) => l.id)),
-    [lojas, lojaSel, mpSel]
-  );
   const totalFrete = soma(visiveis, "frete");
   const totalFreteComprador = soma(visiveis, "freteComprador");
   const totalUnidades = visiveis.reduce((t, l) => t + l.qtd, 0);
@@ -1300,39 +1270,6 @@ export default function PedidosPage() {
         </div>
       </div>
 
-      <FaixaMarketplaces itens={totaisMp} selecionado={mpSel} onEscolher={escolherMarketplace} />
-
-      <div className="card p-4">
-        <button type="button" className="flex w-full items-center justify-between text-left text-sm font-semibold" onClick={() => setVerRanking(!verRanking)}>
-          <span>Ranking de criadores ({ranking.length}) <span className="font-normal text-slate-500">· quem mais vendeu nos pedidos filtrados</span></span>
-          <span className="text-slate-400">{verRanking ? "▲" : "▼"}</span>
-        </button>
-        <IdentificarCriadores className="mt-3" pendentes={pendentesCriador} todos={diasCriador} lojas={lojasTikTok} nomeLoja={nomeLoja} aoTerminar={() => carregarRef.current()} />
-        {verRanking && (ranking.length === 0 ? (
-          <p className="mt-3 text-sm text-slate-500">Nenhum pedido com afiliado/criador nos filtros atuais.</p>
-        ) : (
-          <div className="mt-3 overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead className="text-left text-xs text-slate-500"><tr><th className="py-1 pr-3">#</th><th className="pr-3">Criador</th><th className="pr-3 text-right">Pedidos</th><th className="pr-3 text-right">Vendas</th><th className="pr-3 text-right">Comissão do afiliado</th><th className="pr-3 text-right">% pago</th><th className="pr-3 text-right">Sobrou</th><th className="text-right">Em LIVE</th></tr></thead>
-              <tbody>
-                {ranking.map((r, i) => (
-                  <tr key={r.criador} className="border-t border-slate-100">
-                    <td className="py-1.5 pr-3 text-slate-400">{i + 1}</td>
-                    <td className="pr-3 font-medium">{r.criador}{r.provaveis > 0 && <span className="ml-1.5 text-[11px] font-normal text-amber-700">({r.provaveis === 1 ? "1 venda com palpite" : `${r.provaveis} vendas com palpite`})</span>}</td>
-                    <td className="pr-3 text-right">{r.pedidos.size}</td>
-                    <td className="pr-3 text-right">{brl(r.fat)}</td>
-                    <td className="pr-3 text-right">{r.afil > 0 ? brl(r.afil) : "—"}</td>
-                    <td className="pr-3 text-right">{r.afil > 0 && r.fat > 0 ? `${((r.afil / r.fat) * 100).toFixed(1)}%` : "—"}</td>
-                    <td className="pr-3 text-right">{brl(r.lucro)}</td>
-                    <td className="text-right">{r.live || "—"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ))}
-      </div>
-
       <div className="grid gap-4 xl:grid-cols-[1fr_400px]">
         <div className="space-y-3">
           <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
@@ -1363,6 +1300,8 @@ export default function PedidosPage() {
           ]}
         />
       </div>
+
+      <FaixaMarketplaces itens={totaisMp} selecionado={mpSel} onEscolher={escolherMarketplace} />
 
       {(
         <>
