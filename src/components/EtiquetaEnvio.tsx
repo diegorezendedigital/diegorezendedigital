@@ -11,6 +11,15 @@ const COR: Record<SituacaoEnvio, string> = {
   cancelado: "bg-slate-100 text-slate-600 ring-slate-200",
 };
 
+const PONTO: Record<SituacaoEnvio, string> = {
+  aguardando: "bg-amber-500",
+  despachado: "bg-sky-500",
+  entregue: "bg-emerald-500",
+  nao_entregue: "bg-red-500",
+  devolucao: "bg-red-500",
+  cancelado: "bg-slate-400",
+};
+
 const quando = (iso: string) =>
   new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).replace(",", "");
 
@@ -28,14 +37,22 @@ export default function EtiquetaEnvio({
 }) {
   if (!envio)
     return (
-      <span className="text-[11px] text-slate-400" title="O marketplace ainda não informou o envio deste pedido. Ele aparece depois de Reprocessar pedidos.">
-        sem envio
+      <span className="text-[10px] text-slate-400" title="O marketplace ainda não informou o envio deste pedido. Ele aparece depois de Reprocessar pedidos.">
+        —
       </span>
     );
   const titulo = `${NOME_ENVIO[envio]}${detalhe ? `: ${detalhe}` : ""}${em ? ` (lido em ${quando(em)})` : ""}`;
+  // Na tabela, pequeno: bolinha da cor + nome curto; no painel do pedido, o nome inteiro
+  if (!completo)
+    return (
+      <span className={`inline-flex max-w-full items-center gap-1 rounded-full px-1.5 text-[10px] font-medium leading-[18px] ring-1 ring-inset ${COR[envio]}`} title={titulo}>
+        <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${PONTO[envio]}`} aria-hidden="true" />
+        <span className="truncate">{ENVIO_CURTO[envio]}</span>
+      </span>
+    );
   return (
     <span className={`inline-flex max-w-full items-center rounded-full px-2 py-0.5 text-[11px] font-medium ring-1 ring-inset ${COR[envio]}`} title={titulo}>
-      <span className="truncate">{completo ? NOME_ENVIO[envio] : ENVIO_CURTO[envio]}</span>
+      <span className="truncate">{NOME_ENVIO[envio]}</span>
     </span>
   );
 }

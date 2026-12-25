@@ -1566,10 +1566,10 @@ export default function PedidosPage() {
                 <colgroup>
                   <col style={{ width: "22.135%" }} />
                   <col style={{ width: "2.66%" }} />
-                  <col style={{ width: "11.637%" }} />
+                  <col style={{ width: "12.837%" }} />
                   <col style={{ width: "5.272%" }} />
                   <col style={{ width: "2.422%" }} />
-                  <col style={{ width: "5%" }} />
+                  <col style={{ width: "3.8%" }} />
                   <col style={{ width: "4.893%" }} />
                   <col style={{ width: "4.893%" }} />
                   <col style={{ width: "4.893%" }} />
@@ -1675,7 +1675,7 @@ export default function PedidosPage() {
                             </div>
                           </td>
                           <td className="px-1.5 py-2.5 text-slate-600">{l.uf}</td>
-                          <td className="px-2 py-2.5">
+                          <td className="px-1.5 py-2.5">
                             <EtiquetaEnvio envio={l.envio} detalhe={l.envioDetalhe} em={l.envioEm} />
                           </td>
                           <td className="px-2 py-2.5 text-right tabular-nums">

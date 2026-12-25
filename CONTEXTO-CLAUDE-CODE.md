@@ -346,3 +346,6 @@ Regra do Diego: peça da bermuda = R$ 20; kit = quantidade × R$ 20 (2 → R$ 40
 - Pedido do Diego: diminuir os números do topo e usar mais cores. Os 9 cards grandes + a pizza viraram `ResumoPeriodo`: um card com os 4 números (Pedidos, Faturamento, Sobrou/Prejuízo, Margem/ROI) em linha, cada um com ícone em chip colorido (azul, índigo, verde ou vermelho, âmbar), e "Onde o faturamento foi gasto" como barra empilhada (2px entre as partes) + legenda com valor e % de cada parte. O frete pago pelo comprador aparece como informativo, fora da conta.
 - Cores das partes (ordem da barra): custo #f47230, taxa #257de0, frete #ee7fac, impostos #f2a600, sobrou #00b894 — paleta categórica padrão do skill de gráficos, reordenada e validada com `validate_palette.js` (passou CVD e visão normal nos vizinhos; contraste < 3:1 compensado pela legenda com nome e valor).
 - Saíram `Resumo`, `Pizza` e `pDe` (sem uso).
+
+## v2.176.3 — Situação de envio menor na tabela
+- Pedido do Diego: status de envio pequeno na tela de Pedidos. `EtiquetaEnvio` na tabela: 10px, bolinha da cor + nome curto, altura de 18px; sem informação vira "—". No painel do pedido continua o nome inteiro. Coluna Envio de 5% para 3,8% (a diferença foi para Produto).
