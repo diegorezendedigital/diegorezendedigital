@@ -341,3 +341,8 @@ Regra do Diego: peça da bermuda = R$ 20; kit = quantidade × R$ 20 (2 → R$ 40
 
 ## v2.176.1 — Pedidos sem o ranking de criadores; marketplaces abaixo dos números
 - Pedido do Diego: tirar o "Ranking de criadores" da tela de Pedidos (o ranking e os botões de identificar criador já existem em Afiliados TikTok, com `useIdentificarCriadores`) e levar a faixa dos marketplaces (`FaixaMarketplaces`) para baixo dos números (cards de resumo e pizza). Saíram também o estado/memos que só o ranking usava (ranking, pendentesCriador, diasCriador, lojasTikTok) e os imports.
+
+## v2.176.2 — Resumo do período mais compacto e com cor (Pedidos)
+- Pedido do Diego: diminuir os números do topo e usar mais cores. Os 9 cards grandes + a pizza viraram `ResumoPeriodo`: um card com os 4 números (Pedidos, Faturamento, Sobrou/Prejuízo, Margem/ROI) em linha, cada um com ícone em chip colorido (azul, índigo, verde ou vermelho, âmbar), e "Onde o faturamento foi gasto" como barra empilhada (2px entre as partes) + legenda com valor e % de cada parte. O frete pago pelo comprador aparece como informativo, fora da conta.
+- Cores das partes (ordem da barra): custo #f47230, taxa #257de0, frete #ee7fac, impostos #f2a600, sobrou #00b894 — paleta categórica padrão do skill de gráficos, reordenada e validada com `validate_palette.js` (passou CVD e visão normal nos vizinhos; contraste < 3:1 compensado pela legenda com nome e valor).
+- Saíram `Resumo`, `Pizza` e `pDe` (sem uso).

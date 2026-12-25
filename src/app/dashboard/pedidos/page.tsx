@@ -1270,36 +1270,22 @@ export default function PedidosPage() {
         </div>
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-[1fr_400px]">
-        <div className="space-y-3">
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-            <Resumo t="Pedidos" v={String(grupos.length)} />
-            <Resumo t="Faturamento" v={brl(totalPreco)} />
-            <Resumo t="Sobrou" v={brl(totalSobra)} cls={cor(totalSobra)} />
-            <Resumo t="Margem / ROI" v={`${margemTotal != null ? pct(margemTotal) : "—"} / ${roiTotal != null ? pct(roiTotal) : "—"}`} />
-          </div>
-          <div>
-            <p className="mb-2 px-1 text-xs font-medium text-slate-500">Onde o faturamento foi gasto</p>
-            <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
-              <Resumo t="Custo dos produtos" v={brl(totalCusto)} sub={pDe(totalCusto, totalPreco)} />
-              <Resumo t="Taxa do marketplace" v={brl(totalTaxa)} sub={pDe(totalTaxa, totalPreco)} />
-              <Resumo t="Impostos" v={brl(totalImpostos)} sub={pDe(totalImpostos, totalPreco)} />
-              <Resumo t="Frete pago por você" v={brl(totalFrete)} sub={pDe(totalFrete, totalPreco)} />
-              <Resumo t="Frete pago pelo comprador" v={brl(totalFreteComprador)} sub={pDe(totalFreteComprador, totalPreco)} />
-            </div>
-          </div>
-        </div>
-        <Pizza
-          total={totalPreco}
-          partes={[
-            { nome: "Custo dos produtos", valor: totalCusto, cor: "#C9E7F4" },
-            { nome: "Taxa do marketplace", valor: totalTaxa, cor: "#7FB8D0" },
-            { nome: "Frete pago por você", valor: totalFrete, cor: "#1F6E94" },
-            { nome: "Impostos", valor: totalImpostos, cor: "#0A3342" },
-            { nome: "Sobrou", valor: Math.max(0, totalSobra), cor: "#6FD3AA" },
-          ]}
-        />
-      </div>
+      <ResumoPeriodo
+        pedidos={grupos.length}
+        faturamento={totalPreco}
+        sobra={totalSobra}
+        margem={margemTotal}
+        roi={roiTotal}
+        partes={[
+          // Cores validadas para daltonismo na ordem da barra (laranja, azul, rosa, amarelo, verde-água)
+          { nome: "Custo dos produtos", valor: totalCusto, cor: "#f47230" },
+          { nome: "Taxa do marketplace", valor: totalTaxa, cor: "#257de0" },
+          { nome: "Frete pago por você", valor: totalFrete, cor: "#ee7fac" },
+          { nome: "Impostos", valor: totalImpostos, cor: "#f2a600" },
+          { nome: "Sobrou", valor: Math.max(0, totalSobra), cor: "#00b894" },
+        ]}
+        freteComprador={totalFreteComprador}
+      />
 
       <FaixaMarketplaces itens={totaisMp} selecionado={mpSel} onEscolher={escolherMarketplace} />
 
@@ -2128,59 +2114,105 @@ function Tip({ titulo, linhas, nota, children, className = "" }: { titulo: strin
   );
 }
 
-const pDe = (parte: number, base: number) => (base > 0 ? `${((parte / base) * 100).toFixed(1).replace(".", ",")}% do faturamento` : undefined);
 const pCel = (parte: number, base: number) => (base > 0 && parte > 0 ? `${((parte / base) * 100).toFixed(1).replace(".", ",")}%` : null);
 const Pc = ({ v }: { v: string | null }) => (v ? <div className="font-mono text-[11px] text-slate-500">{v}</div> : null);
 
-function Resumo({ t, v, cls = "", sub }: { t: string; v: string; cls?: string; sub?: string }) {
-  return (
-    <div className="card">
-      <div className="text-[13px] font-medium text-slate-500">{t}</div>
-      <div className={`mt-1 text-2xl font-semibold ${cls}`}>{v}</div>
-      {sub && <div className="mt-0.5 font-mono text-[11px] text-slate-500">{sub}</div>}
-    </div>
-  );
-}
-
 type Parte = { nome: string; valor: number; cor: string };
 
-// Para onde vai cada real do faturamento do período (pizza minimalista).
-function Pizza({ total, partes }: { total: number; partes: Parte[] }) {
-  const soma = partes.reduce((a, p) => a + p.valor, 0);
-  const R = 70;
-  const C = 2 * Math.PI * R;
-  let acumulado = 0;
+const pctTexto = (parte: number, base: number) => (base > 0 ? `${((parte / base) * 100).toFixed(1).replace(".", ",")}%` : "—");
+
+// Números do período num bloco só: os 4 principais em cima e, embaixo, para onde foi cada real do faturamento
+// (barra empilhada com legenda; as cores passaram no teste de daltonismo na ordem da barra).
+function ResumoPeriodo({
+  pedidos,
+  faturamento,
+  sobra,
+  margem,
+  roi,
+  partes,
+  freteComprador,
+}: {
+  pedidos: number;
+  faturamento: number;
+  sobra: number;
+  margem: number | null;
+  roi: number | null;
+  partes: Parte[];
+  freteComprador: number;
+}) {
+  const base = Math.max(faturamento, partes.reduce((t, p) => t + p.valor, 0));
+  const visiveis = partes.filter((p) => p.valor > 0);
+  const kpis: { rotulo: string; valor: string; chip: string; icone: string; valorCls?: string }[] = [
+    { rotulo: "Pedidos", valor: String(pedidos), chip: "bg-sky-100 text-sky-700", icone: "M4 7h16l-1.5 12h-13zM9 7V5a3 3 0 0 1 6 0v2" },
+    { rotulo: "Faturamento", valor: brl(faturamento), chip: "bg-indigo-100 text-indigo-700", icone: "M3 17l6-6 4 4 8-8M15 7h6v6" },
+    {
+      rotulo: sobra < 0 ? "Prejuízo" : "Sobrou",
+      valor: brl(sobra),
+      chip: sobra < 0 ? "bg-red-100 text-red-700" : "bg-emerald-100 text-emerald-700",
+      icone: "M12 3v18M17 7.5c0-1.9-2.2-3-5-3s-5 1.1-5 3 2.2 2.6 5 3.2 5 1.3 5 3.3-2.2 3.5-5 3.5-5-1.4-5-3.3",
+      valorCls: sobra < 0 ? "text-red-700" : "text-emerald-700",
+    },
+    {
+      rotulo: "Margem / ROI",
+      valor: `${margem != null ? pct(margem) : "—"} / ${roi != null ? pct(roi) : "—"}`,
+      chip: "bg-amber-100 text-amber-700",
+      icone: "M19 5 5 19M7.5 9a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM16.5 18a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z",
+    },
+  ];
   return (
-    <div className="card flex items-center gap-5">
-      {soma > 0 ? (
-        <div className="relative h-40 w-40 shrink-0">
-        <svg viewBox="0 0 180 180" className="h-40 w-40 -rotate-90" role="img" aria-label="Para onde vai o faturamento">
-          {partes.map((p) => {
-            const fatia = (p.valor / soma) * C;
-            const el = <circle key={p.nome} cx="90" cy="90" r={R} fill="none" stroke={p.cor} strokeWidth="24" strokeDasharray={`${fatia} ${C - fatia}`} strokeDashoffset={-acumulado} />;
-            acumulado += fatia;
-            return el;
-          })}
-        </svg>
-        <div className="absolute inset-0 flex flex-col items-center justify-center">
-          <span className="text-2xl font-semibold">{total > 0 ? pct((partes[partes.length - 1].valor / total) * 100) : "—"}</span>
-          <span className="text-xs text-slate-500">sobrou</span>
-        </div>
-        </div>
-      ) : (
-        <p className="w-40 shrink-0 text-center text-sm text-slate-500">Sem vendas neste período.</p>
-      )}
-      <ul className="min-w-0 flex-1 space-y-1.5 text-sm">
-        {partes.map((p) => (
-          <li key={p.nome} className="flex items-center justify-between gap-2">
-            <span className="flex min-w-0 items-center gap-2">
-              <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: p.cor }} />
-              <span className="truncate">{p.nome}</span>
+    <section className="card p-4" aria-label="Resumo do período">
+      <div className="grid grid-cols-2 gap-2.5 md:grid-cols-4">
+        {kpis.map((k) => (
+          <div key={k.rotulo} className="flex items-center gap-3 rounded-xl border border-slate-100 bg-slate-50/60 px-3 py-2.5">
+            <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${k.chip}`} aria-hidden="true">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d={k.icone} />
+              </svg>
             </span>
-            <span className="shrink-0 font-mono text-xs text-slate-600">{total > 0 ? pct((p.valor / total) * 100) : "—"}</span>
-          </li>
+            <div className="min-w-0">
+              <p className="text-[11px] font-medium text-slate-500">{k.rotulo}</p>
+              <p className={`truncate text-lg font-semibold leading-tight tabular-nums ${k.valorCls ?? "text-slate-900"}`}>{k.valor}</p>
+            </div>
+          </div>
         ))}
-      </ul>
-    </div>
+      </div>
+
+      <div className="mt-4">
+        <div className="mb-2 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+          <p className="text-xs font-medium text-slate-500">Onde o faturamento foi gasto</p>
+          {freteComprador > 0 && (
+            <p className="text-[11px] text-slate-500" title="Informativo: o frete pago pelo comprador não entra na conta">
+              Frete pago pelo comprador: {brl(freteComprador)} ({pctTexto(freteComprador, faturamento)}), fora da conta
+            </p>
+          )}
+        </div>
+        {base > 0 ? (
+          <div className="flex h-3 w-full gap-[2px] overflow-hidden rounded-full bg-white" role="img" aria-label={visiveis.map((p) => `${p.nome} ${pctTexto(p.valor, base)}`).join(", ")}>
+            {visiveis.map((p) => (
+              <div key={p.nome} className="h-full" style={{ width: `${(p.valor / base) * 100}%`, background: p.cor }} title={`${p.nome}: ${brl(p.valor)} (${pctTexto(p.valor, faturamento)})`} />
+            ))}
+          </div>
+        ) : (
+          <div className="h-3 w-full rounded-full bg-slate-100" />
+        )}
+        <ul className="mt-3 grid grid-cols-2 gap-x-4 gap-y-2.5 sm:grid-cols-3 lg:grid-cols-5">
+          {partes.map((p) => {
+            const prejuizo = p.nome === "Sobrou" && sobra < 0;
+            return (
+              <li key={p.nome} className="flex min-w-0 items-start gap-2">
+                <span className="mt-1 h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: p.cor }} aria-hidden="true" />
+                <div className="min-w-0">
+                  <p className="truncate text-[11px] text-slate-500">{prejuizo ? "Prejuízo" : p.nome}</p>
+                  <p className={`text-sm font-semibold tabular-nums ${prejuizo ? "text-red-700" : "text-slate-900"}`}>
+                    {brl(prejuizo ? sobra : p.valor)}{" "}
+                    <span className="text-[11px] font-normal text-slate-500">{pctTexto(prejuizo ? sobra : p.valor, faturamento)}</span>
+                  </p>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    </section>
   );
 }
