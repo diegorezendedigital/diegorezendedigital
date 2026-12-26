@@ -6,6 +6,7 @@ export const freteNaNotaML = (data: string | null | undefined) => !!data && new 
 export type NotaFiscal = {
   origem: "emissor_ml" | "anexada" | "shopee";
   resumida?: boolean; // só o resumo (número, chave e totais), sem o XML: frete, despesas e impostos não vêm separados
+  destinatario?: string; // nome de quem recebe a nota (o cliente)
   numero: string;
   serie: string;
   chave: string;
@@ -73,6 +74,14 @@ export function lerNotaFiscalXml(xml: string): Omit<NotaFiscal, "origem"> | null
   const t = tot[1];
   const ide = (/<(?:\w+:)?ide>([\s\S]*?)<\/(?:\w+:)?ide>/.exec(xml) || ["", ""])[1];
   const chave = (/Id="NFe(\d{44})"/.exec(xml) || ["", ""])[1] || tag(xml, "chNFe");
+  const dest = (/<(?:\w+:)?dest>([\s\S]*?)<\/(?:\w+:)?dest>/.exec(xml) || ["", ""])[1];
+  const destinatario = tag(dest, "xNome")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;|&#39;/g, "'")
+    .trim();
   const impostos = [
     { rotulo: "ICMS", valor: valor(t, "vICMS") },
     { rotulo: "ICMS de substituição tributária", valor: valor(t, "vST") },
@@ -97,5 +106,6 @@ export function lerNotaFiscalXml(xml: string): Omit<NotaFiscal, "origem"> | null
     st: valor(t, "vST"),
     total: valor(t, "vNF"),
     impostos,
+    ...(destinatario ? { destinatario } : {}),
   };
 }

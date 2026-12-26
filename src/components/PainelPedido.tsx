@@ -8,7 +8,7 @@ import EtiquetaAfiliado from "@/components/EtiquetaAfiliado";
 import { situacaoAfiliado } from "@/lib/criador";
 import { brl, pct } from "@/lib/types";
 import { CANAIS, faixaDoPreco, type Canal } from "@/lib/taxas-publicas";
-import { apiFetch } from "@/lib/supabase/client";
+import { apiArquivo, apiFetch } from "@/lib/supabase/client";
 import { freteNaNotaML } from "@/lib/nota-fiscal";
 import type { NotaFiscal, RespostaNota } from "@/lib/nota-fiscal";
 import type { RespostaExtrato } from "@/lib/extrato";
@@ -56,6 +56,7 @@ export type PedidoDoPainel<I extends ItemPainel> = {
   sobra: number;
   margem: number;
   roi: number | null;
+  cliente?: string; // nome do cliente (da nota fiscal, quando lida, ou do marketplace)
   envio?: SituacaoEnvio | null; // situação de envio lida na sincronização (null: o marketplace ainda não informou)
   envioDetalhe?: string;
   envioEm?: string;
@@ -204,6 +205,28 @@ export default function PainelPedido<I extends ItemPainel>({ pedido: l, loja, on
     };
   }, [chaveExtrato, nota, l.mp]);
   const nf: NotaFiscal | null = nota !== "carregando" && nota.ok ? nota.nota : null;
+  // Nome do cliente: o destinatário da nota lida agora ou o guardado na venda
+  const cliente = (nf?.destinatario || l.cliente || "").trim();
+
+  // PDF (DANFE) da nota, como o Mercado Livre guarda
+  const [pdf, setPdf] = useState<{ baixando: boolean; erro: string }>({ baixando: false, erro: "" });
+  async function baixarPdf() {
+    setPdf({ baixando: true, erro: "" });
+    try {
+      const arquivo = await apiArquivo("/api/vendas/nota-fiscal/pdf", { method: "POST", body: JSON.stringify({ sale_ids: l.itens.map((i) => i.id) }) });
+      const url = URL.createObjectURL(arquivo);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `nota-fiscal-${String(nf?.numero || l.pedido).replace(/[^\w-]/g, "")}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      setPdf({ baixando: false, erro: "" });
+    } catch (e) {
+      setPdf({ baixando: false, erro: e instanceof Error ? e.message : "Não deu para baixar o PDF agora." });
+    }
+  }
 
   // Só ao abrir: foco no X e Esc fecha (a função muda a cada render da página; o ref evita roubar o foco de quem digita)
   useEffect(() => {
@@ -388,6 +411,28 @@ export default function PainelPedido<I extends ItemPainel>({ pedido: l, loja, on
                     {nota.nota.emitidaEm ? `, emitida em ${new Date(nota.nota.emitidaEm).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}` : ""}.{" "}
                     {nota.nota.origem === "emissor_ml" ? "Emitida pelo emissor do Mercado Livre." : nota.nota.origem === "shopee" ? "Nota enviada para a Shopee." : "XML anexado na venda."}
                   </p>
+                  {l.mp === "mercado_livre" && (
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={baixarPdf}
+                        disabled={pdf.baixando}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 disabled:opacity-60"
+                      >
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M12 3v12" />
+                          <path d="m7 10 5 5 5-5" />
+                          <path d="M5 21h14" />
+                        </svg>
+                        {pdf.baixando ? "Baixando…" : "Baixar PDF da nota"}
+                      </button>
+                      {pdf.erro && (
+                        <span role="alert" className="text-xs leading-snug text-amber-800">
+                          {pdf.erro}
+                        </span>
+                      )}
+                    </div>
+                  )}
                   <dl className="mt-1.5">
                     {(
                       [
@@ -425,7 +470,7 @@ export default function PainelPedido<I extends ItemPainel>({ pedido: l, loja, on
                     </div>
                   </dl>
                   {nota.nota.resumida && (
-                    <p className="mt-2 leading-snug text-slate-500">A Shopee informa só o número, a chave e os totais da nota. O frete, as despesas e os impostos não vêm separados.</p>
+                    <p className="mt-2 leading-snug text-slate-500">A Shopee informa só o número, a chave e os totais da nota. O frete, as despesas e os impostos não vêm separados, e o PDF fica no seu emissor de notas ou na Central do Vendedor da Shopee.</p>
                   )}
                   {nota.nota.impostos.length > 0 && (
                     <div className="mt-2 border-t border-slate-200 pt-2">
@@ -486,6 +531,12 @@ export default function PainelPedido<I extends ItemPainel>({ pedido: l, loja, on
                 {copiado ? "Copiado" : "Copiar"}
               </button>
             </div>
+            {cliente && (
+              <p className="mt-1 text-sm text-slate-800">
+                <span className="text-slate-500">Cliente: </span>
+                {cliente}
+              </p>
+            )}
             <p className="mt-1 text-[13px] text-slate-500">
               {quando}
               {l.uf ? ` · entrega para ${l.uf}` : ""}

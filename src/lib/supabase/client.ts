@@ -43,3 +43,22 @@ export async function apiFetch<T = any>(path: string, init: RequestInit = {}): P
   if (!res.ok) throw new Error((json as { error?: string }).error || "Erro na requisição");
   return json as T;
 }
+
+// Igual ao apiFetch, mas para baixar arquivo (PDF): devolve o arquivo; com erro, a mensagem que a rota mandou.
+export async function apiArquivo(path: string, init: RequestInit = {}): Promise<Blob> {
+  const { data } = await supabase.auth.getSession();
+  const token = data.session?.access_token;
+  const res = await fetch(path, {
+    ...init,
+    headers: {
+      "Content-Type": "application/json",
+      ...(init.headers || {}),
+      Authorization: `Bearer ${token ?? ""}`,
+    },
+  });
+  if (!res.ok) {
+    const json = await res.json().catch(() => ({}));
+    throw new Error((json as { error?: string }).error || "Não deu para baixar o arquivo agora.");
+  }
+  return res.blob();
+}

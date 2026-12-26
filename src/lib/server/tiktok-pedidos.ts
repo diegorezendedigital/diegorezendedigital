@@ -7,6 +7,7 @@ import { IndiceSku } from "@/lib/sku";
 import { criadorConfirmado } from "@/lib/criador";
 import { arquivarCanceladas } from "@/lib/server/vendas-canceladas";
 import { gravarEnvio } from "@/lib/server/status-envio";
+import { gravarClientes, nomeLegivel } from "@/lib/server/nota-vendas";
 import { envioTikTok } from "@/lib/envio";
 import type { Envio } from "@/lib/envio";
 
@@ -34,6 +35,9 @@ export type ItemTT = {
 };
 export type EnderecoTT = {
   region_code?: string;
+  name?: string;
+  first_name?: string;
+  last_name?: string;
   district_info?: { address_level?: string; address_level_name?: string; address_name?: string; iso_code?: string }[];
 };
 export type PedidoTT = {
@@ -546,6 +550,14 @@ export async function importarPedidosTT(admin: Admin, storeId: string, shopId: s
     if (e) envios.set(String(p.id), e);
   });
   await gravarEnvio(admin, storeId, MARKETPLACE_TT, envios);
+  // Nome do cliente: o do destinatário (quando a TikTok não mascara)
+  const clientes = new Map<string, string>();
+  pedidos.forEach((p) => {
+    const e = p.recipient_address;
+    const nome = nomeLegivel(e?.name) || nomeLegivel([e?.first_name, e?.last_name].filter(Boolean).join(" "));
+    if (nome) clientes.set(String(p.id), nome);
+  });
+  await gravarClientes(admin, storeId, MARKETPLACE_TT, clientes);
 
   return { processed: validos.length, imported: importadas, listings_created: anunciosCriados, removed: removidas };
 }

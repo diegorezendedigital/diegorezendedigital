@@ -55,6 +55,7 @@ type Linha = {
   nfNumero: string;
   nfTotal: number;
   nfEm: string;
+  cliente: string; // nome do cliente (da nota fiscal, quando lida, ou do marketplace)
 };
 
 type Chave = "preco" | "comissao" | "afiliado" | "frete" | "freteComprador" | "impostos" | "custo" | "sobra";
@@ -67,9 +68,13 @@ const dataHora = (iso: string) =>
 // Ordenação da tabela: clique no título da coluna (1º clique: maior → menor; 2º: menor → maior; 3º: volta ao normal)
 type ColOrdem = "data" | "produto" | "qtd" | "sku" | "uf" | "preco" | "repasse" | "comissao" | "afiliado" | "frete" | "freteComprador" | "impostos" | "custo" | "sobra" | "margem" | "roi";
 // Nota fiscal na tabela: lida, sem nota no marketplace, lendo agora, ou não deu para ler
-type EstadoNota = { nf: "lida" | "sem_nota"; numero: string; total: number } | "lendo" | "erro";
+type EstadoNota = { nf: "lida" | "sem_nota"; numero: string; total: number; cliente?: string } | "lendo" | "erro";
 const estadoDaResposta = (r: RespostaNota): EstadoNota =>
-  r.ok ? { nf: "lida", numero: r.nota.numero, total: r.nota.total } : r.motivo === "sem_nota" ? { nf: "sem_nota", numero: "", total: 0 } : "erro";
+  r.ok
+    ? { nf: "lida", numero: r.nota.numero, total: r.nota.total, cliente: r.nota.destinatario ?? "" }
+    : r.motivo === "sem_nota"
+      ? { nf: "sem_nota", numero: "", total: 0 }
+      : "erro";
 type Ordem = { col: ColOrdem; dir: "asc" | "desc" };
 const ORDEM_PADRAO: Ordem = { col: "data", dir: "desc" };
 const CANAL_SHOPEE = CANAIS.find((c) => c.id === "shopee")!;
@@ -663,6 +668,7 @@ export default function PedidosPage() {
             nfNumero: s.nf_numero || "",
             nfTotal: Number(s.nf_total) || 0,
             nfEm: s.nf_em || "",
+            cliente: s.cliente_nome || "",
             impostos: Number(s.tax_amount) || 0,
             custo,
             sobra,
@@ -1701,6 +1707,8 @@ export default function PedidosPage() {
                           : { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" },
                       ).replace(",", "");
                       const sit = situacaoAfiliado(l);
+                      const estNota = notasLidas[l.pedido];
+                      const nomeCliente = (estNota && typeof estNota === "object" && estNota.cliente) || l.cliente;
                       return (
                         <tr key={l.id} onClick={() => { setAberto(l.pedido); setEditId(null); setRetornoCusto(null); }} className={`cursor-pointer border-t border-slate-100 ${aberto === l.pedido ? "bg-sky-50" : "hover:bg-slate-50"}`}>
                           <td className="py-2.5 pl-4 pr-2">
@@ -1726,6 +1734,11 @@ export default function PedidosPage() {
                               </span>
                               <span className="tabular-nums">{quando}</span>
                             </div>
+                            {nomeCliente && (
+                              <div className="mt-0.5 truncate pl-[30px] text-xs text-slate-500" title={`Cliente: ${nomeCliente}`}>
+                                {nomeCliente}
+                              </div>
+                            )}
                           </td>
                           <td className={`px-2 py-2.5 text-center tabular-nums ${qtdTotal > 1 ? "font-semibold text-amber-700" : ""}`} title={l.itens.length > 1 ? l.itens.map((i) => `${i.qtd}x ${i.sku || i.produto}`).join("\n") : undefined}>
                             {qtdTotal}

@@ -3,6 +3,7 @@ import { exigirAba, supabaseAdmin, userFromRequest } from "@/lib/server/supabase
 import { getAccessToken, getConnection, itensDoML, mlGet } from "@/lib/server/ml";
 import { arquivarCanceladas } from "@/lib/server/vendas-canceladas";
 import { gravarEnvio } from "@/lib/server/status-envio";
+import { gravarClientes, nomeLegivel } from "@/lib/server/nota-vendas";
 import { envioMl } from "@/lib/envio";
 import type { Envio } from "@/lib/envio";
 import { calcularLucro } from "@/lib/pricing";
@@ -29,6 +30,7 @@ type Order = {
   date_created: string;
   shipping?: { id?: number | null };
   order_items: OrderItem[];
+  buyer?: { nickname?: string; first_name?: string; last_name?: string };
 };
 
 // Importa pedidos pagos do Mercado Livre como vendas. Cada item vira (ou usa) um anúncio; o custo vem do
@@ -370,6 +372,13 @@ export async function POST(req: Request) {
 
     const proximo = offset + orders.length;
     await gravarEnvio(admin, storeId, MARKETPLACE_ID, envios);
+    // Nome do comprador (nome e sobrenome; sem eles, o apelido no Mercado Livre)
+    const clientes = new Map<string, string>();
+    orders.forEach((o) => {
+      const nome = nomeLegivel([o.buyer?.first_name, o.buyer?.last_name].filter(Boolean).join(" ")) || nomeLegivel(o.buyer?.nickname);
+      if (nome) clientes.set(String(o.id), nome);
+    });
+    await gravarClientes(admin, storeId, MARKETPLACE_ID, clientes);
     const temMais = orders.length > 0 && proximo < total;
     if (!temMais) {
       await admin

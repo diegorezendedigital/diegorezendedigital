@@ -4,8 +4,8 @@ import type { RespostaNota } from "@/lib/nota-fiscal";
 type Admin = ReturnType<typeof supabaseAdmin>;
 type Guardar = { nf_status: "lida" | "sem_nota"; nf_numero: string | null; nf_total: number | null; nf_em: string };
 
-// Sem as colunas nf_* no banco (migração 20261226_nota_fiscal_vendas.sql não rodada): a leitura funciona, só não fica guardada
-const semColuna = (m: string) => /nf_|column|schema cache/i.test(m);
+// Sem as colunas no banco (migrações 20261226_nota_fiscal_vendas.sql e 20261226_cliente_nome.sql): a leitura funciona, só não fica guardada
+const semColuna = (m: string) => /nf_|cliente_nome|column|schema cache/i.test(m);
 
 // O que fica guardado na venda: lida (com número e total) ou sem_nota. Erro de leitura não é guardado (tenta de novo depois).
 function paraGuardar(r: RespostaNota, em: string): Guardar | null {
@@ -20,6 +20,11 @@ export async function gravarNotaVendas(admin: Admin, storeId: string, ids: strin
   if (!dados || !ids.length) return;
   const { error } = await admin.from("sales").update(dados).eq("store_id", storeId).in("id", ids);
   if (error && !semColuna(error.message)) console.error("nota fiscal: gravar", error.message);
+  // O destinatário da nota é o nome do cliente que vale (separado: sem a coluna do cliente, a nota continua guardada)
+  if (r.ok && r.nota.destinatario) {
+    const { error: e2 } = await admin.from("sales").update({ cliente_nome: r.nota.destinatario.slice(0, 120) }).eq("store_id", storeId).in("id", ids);
+    if (e2 && !semColuna(e2.message)) console.error("cliente: gravar", e2.message);
+  }
 }
 
 // Por pedido (order_number), na sincronização de um marketplace. "Sem nota" não apaga uma nota já lida.
@@ -57,3 +62,33 @@ export async function gravarNotasPorPedido(admin: Admin, storeId: string, market
     }
   }
 }
+
+// Nome do cliente de cada pedido, lido na sincronização (nome do comprador no marketplace).
+// Só preenche venda que ainda não tem nome: o da nota fiscal, quando lida, vale mais e não é trocado.
+export async function gravarClientes(admin: Admin, storeId: string, marketplace: string, porPedido: Map<string, string>): Promise<void> {
+  const lista: [string, string][] = [];
+  porPedido.forEach((nome, pedido) => {
+    const n = nome.replace(/\s+/g, " ").trim().slice(0, 120);
+    if (n && pedido) lista.push([pedido, n]);
+  });
+  for (let i = 0; i < lista.length; i += 10) {
+    const respostas = await Promise.all(
+      lista
+        .slice(i, i + 10)
+        .map(([pedido, nome]) =>
+          admin.from("sales").update({ cliente_nome: nome }).eq("store_id", storeId).eq("marketplace_id", marketplace).eq("order_number", pedido).is("cliente_nome", null),
+        ),
+    );
+    const erro = respostas.find((x) => x.error)?.error;
+    if (erro) {
+      if (!semColuna(erro.message)) console.error("cliente: gravar", marketplace, erro.message);
+      return;
+    }
+  }
+}
+
+// Nome que o marketplace mostra mascarado (com *) não serve
+export const nomeLegivel = (v: unknown): string => {
+  const t = typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "";
+  return t && !t.includes("*") ? t : "";
+};

@@ -127,6 +127,7 @@ export type Sale = {
   nf_numero?: string | null;
   nf_total?: number | null;
   nf_em?: string | null; // quando a nota foi lida
+  cliente_nome?: string | null; // nome do cliente (da nota fiscal, quando lida, ou do marketplace)
   sku?: string | null;
 };
 
