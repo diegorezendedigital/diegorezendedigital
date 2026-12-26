@@ -132,6 +132,12 @@ const numero = (txt: string) => Number(txt.replace(/\./g, "").replace(",", "."))
 const cacheExtrato = new Map<string, { quando: number; r: RespostaExtrato }>();
 // Nota fiscal já buscada nesta sessão (10 minutos)
 const cacheNota = new Map<string, { quando: number; r: RespostaNota }>();
+// O que a linha fechada da nota diz quando não deu para ler (o motivo completo aparece ao abrir)
+const RESUMO_NOTA: Record<"sem_nota" | "sem_conexao" | "erro", string> = {
+  sem_nota: "Nota não encontrada",
+  sem_conexao: "Conta desconectada",
+  erro: "Não deu para ler agora",
+};
 const NO_MP: Record<string, string> = { mercado_livre: "no Mercado Livre", shopee: "na Shopee", tiktok_shop: "na TikTok Shop" };
 const DO_MP: Record<string, string> = { mercado_livre: "do Mercado Livre", shopee: "da Shopee", tiktok_shop: "da TikTok Shop" };
 
@@ -169,13 +175,13 @@ export default function PainelPedido<I extends ItemPainel>({ pedido: l, loja, on
     };
   }, [chaveExtrato, extrato, verComissao]);
 
-  // Nota fiscal do pedido (Mercado Livre): busca só quando abre a seção
+  // Nota fiscal do pedido (Mercado Livre): lida ao abrir o pedido, para a linha já dizer se achou a nota
   const [nota, setNota] = useState<RespostaNota | "carregando">(() => {
     const c = cacheNota.get(chaveExtrato);
     return c && Date.now() - c.quando < 10 * 60 * 1000 ? c.r : "carregando";
   });
   useEffect(() => {
-    if (!verNota || nota !== "carregando") return;
+    if (l.mp !== "mercado_livre" || nota !== "carregando") return;
     let vivo = true;
     apiFetch<RespostaNota>("/api/vendas/nota-fiscal", { method: "POST", body: JSON.stringify({ sale_ids: chaveExtrato.split(",") }) })
       .then((r) => {
@@ -188,7 +194,7 @@ export default function PainelPedido<I extends ItemPainel>({ pedido: l, loja, on
     return () => {
       vivo = false;
     };
-  }, [chaveExtrato, nota, verNota]);
+  }, [chaveExtrato, nota, l.mp]);
   const nf: NotaFiscal | null = nota !== "carregando" && nota.ok ? nota.nota : null;
 
   // Só ao abrir: foco no X e Esc fecha (a função muda a cada render da página; o ref evita roubar o foco de quem digita)
@@ -704,7 +710,7 @@ export default function PainelPedido<I extends ItemPainel>({ pedido: l, loja, on
           </section>
 
           {l.mp === "mercado_livre" && (
-            <section aria-labelledby="painel-nota" aria-busy={verNota && nota === "carregando"}>
+            <section aria-labelledby="painel-nota" aria-busy={nota === "carregando"}>
               <h3 id="painel-nota">
                 <button
                   type="button"
@@ -715,7 +721,16 @@ export default function PainelPedido<I extends ItemPainel>({ pedido: l, loja, on
                 >
                   <span className="text-[13px] font-semibold text-slate-600">Nota fiscal</span>
                   <span className="flex items-center gap-3 tabular-nums">
-                    {nf && <span className="text-sm font-semibold text-slate-900">{brl(nf.total)}</span>}
+                    {nota === "carregando" ? (
+                      <span className="text-xs text-slate-400">Lendo a nota…</span>
+                    ) : nf ? (
+                      <>
+                        <span className="text-xs font-medium text-emerald-700">{nf.numero ? `Nota nº ${nf.numero} lida` : "Nota lida"}</span>
+                        <span className="text-sm font-semibold text-slate-900">{brl(nf.total)}</span>
+                      </>
+                    ) : (
+                      <span className="text-xs text-slate-500">{RESUMO_NOTA[nota.ok ? "erro" : nota.motivo]}</span>
+                    )}
                     <svg
                       width="16"
                       height="16"

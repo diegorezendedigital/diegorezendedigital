@@ -358,3 +358,7 @@ Regra do Diego: peça da bermuda = R$ 20; kit = quantidade × R$ 20 (2 → R$ 40
 
 ## v2.177.1 — Frete do comprador no imposto só a partir de 1º/01/2027
 - Pedido do Diego: o frete pago pelo comprador entra na base do imposto do ML só nas vendas a partir de 1º de janeiro (de 2027, quando o ML passa a conferir o total da NF com o valor pago). `INICIO_FRETE_NA_NOTA_ML` e `freteNaNotaML(data)` em `src/lib/nota-fiscal.ts` (meia-noite de Brasília, comparando o instante). Sync do ML, texto do painel do pedido e do resumo seguem a data; vendas antes disso ficam como eram (frete do comprador só informativo).
+
+## v2.177.2 — Nota fiscal lida ao abrir o pedido; envio sem borda
+- Diego não achava onde aparecia a leitura da NF: a seção "Nota fiscal" (só ML) ficava fechada e só buscava ao clicar. Agora busca ao abrir o painel do pedido (mesma rota e cache de 10 min) e a linha fechada já diz "Nota nº X lida" + total, ou "Nota não encontrada" / "Conta desconectada" / "Não deu para ler agora" (`RESUMO_NOTA`); o motivo completo e os valores aparecem ao abrir.
+- `EtiquetaEnvio`: tirada a borda colorida (ring) da situação de envio, na tabela e no painel; fica o fundo claro e a bolinha da cor.

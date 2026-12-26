@@ -1,14 +1,14 @@
 import { ENVIO_CURTO, NOME_ENVIO } from "@/lib/envio";
 import type { SituacaoEnvio } from "@/lib/envio";
 
-// Cor só para a situação: aguardando (âmbar), despachado (azul), entregue (verde), problema (vermelho)
+// Cor só para a situação, sem borda: aguardando (âmbar), despachado (azul), entregue (verde), problema (vermelho)
 const COR: Record<SituacaoEnvio, string> = {
-  aguardando: "bg-amber-50 text-amber-800 ring-amber-200",
-  despachado: "bg-sky-50 text-sky-800 ring-sky-200",
-  entregue: "bg-emerald-50 text-emerald-800 ring-emerald-200",
-  nao_entregue: "bg-red-50 text-red-700 ring-red-200",
-  devolucao: "bg-red-50 text-red-700 ring-red-200",
-  cancelado: "bg-slate-100 text-slate-600 ring-slate-200",
+  aguardando: "bg-amber-50 text-amber-800",
+  despachado: "bg-sky-50 text-sky-800",
+  entregue: "bg-emerald-50 text-emerald-800",
+  nao_entregue: "bg-red-50 text-red-700",
+  devolucao: "bg-red-50 text-red-700",
+  cancelado: "bg-slate-100 text-slate-600",
 };
 
 const PONTO: Record<SituacaoEnvio, string> = {
@@ -45,13 +45,13 @@ export default function EtiquetaEnvio({
   // Na tabela, pequeno: bolinha da cor + nome curto; no painel do pedido, o nome inteiro
   if (!completo)
     return (
-      <span className={`inline-flex max-w-full items-center gap-1 rounded-full px-1.5 text-[10px] font-medium leading-[18px] ring-1 ring-inset ${COR[envio]}`} title={titulo}>
+      <span className={`inline-flex max-w-full items-center gap-1 rounded-full px-1.5 text-[10px] font-medium leading-[18px] ${COR[envio]}`} title={titulo}>
         <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${PONTO[envio]}`} aria-hidden="true" />
         <span className="truncate">{ENVIO_CURTO[envio]}</span>
       </span>
     );
   return (
-    <span className={`inline-flex max-w-full items-center rounded-full px-2 py-0.5 text-[11px] font-medium ring-1 ring-inset ${COR[envio]}`} title={titulo}>
+    <span className={`inline-flex max-w-full items-center rounded-full px-2 py-0.5 text-[11px] font-medium ${COR[envio]}`} title={titulo}>
       <span className="truncate">{NOME_ENVIO[envio]}</span>
     </span>
   );
