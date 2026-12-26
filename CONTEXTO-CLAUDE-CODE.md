@@ -362,3 +362,7 @@ Regra do Diego: peça da bermuda = R$ 20; kit = quantidade × R$ 20 (2 → R$ 40
 ## v2.177.2 — Nota fiscal lida ao abrir o pedido; envio sem borda
 - Diego não achava onde aparecia a leitura da NF: a seção "Nota fiscal" (só ML) ficava fechada e só buscava ao clicar. Agora busca ao abrir o painel do pedido (mesma rota e cache de 10 min) e a linha fechada já diz "Nota nº X lida" + total, ou "Nota não encontrada" / "Conta desconectada" / "Não deu para ler agora" (`RESUMO_NOTA`); o motivo completo e os valores aparecem ao abrir.
 - `EtiquetaEnvio`: tirada a borda colorida (ring) da situação de envio, na tabela e no painel; fica o fundo claro e a bolinha da cor.
+
+## v2.177.3 — Nota fiscal como linha antes do imposto
+- Pedido do Diego: a nota fiscal na conta do pedido, antes do imposto, para saber que a leitura foi feita. A seção separada saiu; agora é a linha "Nota fiscal" em "Para onde foi a venda" (`linhaNota`, `id: "nota"`, só ML), entre "= Repasse do marketplace" e "− Impostos". Mostra "Lendo a nota…", "✓ Lida, nº X" + total da nota, ou o motivo curto (`RESUMO_NOTA`); abre os detalhes como a linha da comissão (`blocoNota`).
+- Texto de "outras despesas" corrigido: elas entram na base do imposto da nota, mas ainda não no imposto calculado pelo sistema.

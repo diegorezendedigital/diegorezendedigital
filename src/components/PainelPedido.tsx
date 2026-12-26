@@ -74,7 +74,7 @@ type Props<I extends ItemPainel> = {
   onSalvar: (i: I) => void;
 };
 
-type LinhaConta = { id?: "comissao"; rotulo: string; valor: string; pct: string; nota?: string; tipo: "base" | "menos" | "total" | "final" };
+type LinhaConta = { id?: "comissao" | "nota"; rotulo: string; valor: string; pct: string; nota?: string; tipo: "base" | "menos" | "total" | "final" };
 
 const pctDe = (parte: number, base: number) => (base > 0 ? `${((parte / base) * 100).toFixed(1).replace(".", ",")}%` : "—");
 const taxaTxt = (v: number) => (Number.isInteger(v) ? `${v}%` : pct(v));
@@ -236,6 +236,8 @@ export default function PainelPedido<I extends ItemPainel>({ pedido: l, loja, on
   const totalPadrao = padrao ? padrao.percentual + padrao.fixa : 0;
   const difPadrao = plataforma - totalPadrao;
 
+  // Nota fiscal (só Mercado Livre): fica logo antes do imposto e já diz se foi lida
+  const linhaNota: LinhaConta[] = l.mp === "mercado_livre" ? [{ id: "nota", rotulo: "Nota fiscal", valor: "", pct: "", tipo: "base" }] : [];
   const conta: LinhaConta[] = [
     { rotulo: "Venda", valor: brl(l.preco), pct: "100%", nota: l.itens.length > 1 ? `Soma dos ${l.itens.length} itens do pacote, sem o frete do comprador` : undefined, tipo: "base" },
     { id: "comissao", rotulo: "− Comissão do marketplace", valor: brl(plataforma), pct: pctDe(plataforma, l.preco), tipo: "menos" },
@@ -248,6 +250,7 @@ export default function PainelPedido<I extends ItemPainel>({ pedido: l, loja, on
     },
     { rotulo: "− Frete pago por você", valor: brl(l.frete), pct: pctDe(l.frete, l.preco), tipo: "menos" },
     { rotulo: "= Repasse do marketplace", valor: brl(repasse), pct: pctDe(repasse, l.preco), nota: "O que o marketplace libera para você", tipo: "total" },
+    ...linhaNota,
     { rotulo: "− Impostos", valor: brl(l.impostos), pct: pctDe(l.impostos, l.preco), nota: "Pelo regime do CNPJ ligado ao anúncio", tipo: "menos" },
     {
       rotulo: "− Custo dos produtos",
@@ -318,6 +321,120 @@ export default function PainelPedido<I extends ItemPainel>({ pedido: l, loja, on
 
   const corSobra = l.sobra < 0 ? "text-red-700" : "text-emerald-700";
   const linkMl = l.mp === "mercado_livre" ? `https://www.mercadolivre.com.br/vendas/${l.pedidosML[0] || l.pedido}/detalhe` : "";
+
+  const chevron = (aberto: boolean) => (
+    <svg
+      width="16"
+      height="16"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      className={`-mr-1 text-slate-500 transition-transform motion-reduce:transition-none ${aberto ? "rotate-180" : ""}`}
+    >
+      <path d="m6 9 6 6 6-6" />
+    </svg>
+  );
+  const blocoNota = (
+    <>
+      <button
+        type="button"
+        onClick={() => setVerNota((v) => !v)}
+        aria-expanded={verNota}
+        aria-controls="painel-nota-corpo"
+        className="-mx-2 flex w-[calc(100%+1rem)] items-center justify-between gap-3 rounded-lg px-2 py-0.5 text-left tabular-nums hover:bg-slate-50"
+      >
+        <span className="text-sm text-slate-700">Nota fiscal</span>
+        <span className="flex items-center gap-3 whitespace-nowrap">
+          {nota === "carregando" ? (
+            <span className="text-xs text-slate-500">Lendo a nota…</span>
+          ) : nf ? (
+            <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M20 6 9 17l-5-5" />
+              </svg>
+              {nf.numero ? `Lida, nº ${nf.numero}` : "Lida"}
+            </span>
+          ) : (
+            <span className="text-xs font-medium text-amber-700">{RESUMO_NOTA[nota.ok ? "erro" : nota.motivo]}</span>
+          )}
+          <span className="min-w-[96px] text-right text-sm text-slate-800">{nf ? brl(nf.total) : "—"}</span>
+          {chevron(verNota)}
+        </span>
+      </button>
+      {verNota && (
+        <div id="painel-nota-corpo" className="mt-2 rounded-xl bg-slate-50 p-3 text-xs tabular-nums">
+          {nota === "carregando" ? (
+            <p className="text-slate-500">Buscando a nota no Mercado Livre…</p>
+          ) : !nota.ok ? (
+            <p className="leading-relaxed text-slate-600">{nota.mensagem}</p>
+          ) : (
+            <>
+              <p className="text-slate-500">
+                NF-e {nota.nota.numero ? `nº ${nota.nota.numero}` : ""}
+                {nota.nota.serie ? `, série ${nota.nota.serie}` : ""}
+                {nota.nota.emitidaEm ? `, emitida em ${new Date(nota.nota.emitidaEm).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}` : ""}.{" "}
+                {nota.nota.origem === "emissor_ml" ? "Emitida pelo emissor do Mercado Livre." : "XML anexado na venda."}
+              </p>
+              <dl className="mt-1.5">
+                {(
+                  [
+                    ["Produtos", nota.nota.produtos, false],
+                    ["Frete cobrado do comprador", nota.nota.frete, false],
+                    ["Outras despesas (acréscimos)", nota.nota.outras, false],
+                    ["Seguro", nota.nota.seguro, false],
+                    ["IPI", nota.nota.ipi, false],
+                    ["ICMS de substituição tributária", nota.nota.st, false],
+                    ["Desconto", nota.nota.desconto, true],
+                  ] as [string, number, boolean][]
+                )
+                  .filter(([rot, v]) => v > 0 || rot === "Produtos")
+                  .map(([rot, v, menos]) => (
+                    <div key={rot} className="flex items-baseline justify-between gap-3 py-1">
+                      <dt className="text-slate-600">{rot}</dt>
+                      <dd className="text-slate-800">
+                        {menos ? "− " : ""}
+                        {brl(v)}
+                      </dd>
+                    </div>
+                  ))}
+                <div className="mt-1 flex items-baseline justify-between gap-3 border-t border-slate-200 pt-2 font-semibold text-slate-900">
+                  <dt>Total da nota</dt>
+                  <dd>{brl(nota.nota.total)}</dd>
+                </div>
+              </dl>
+              {nota.nota.impostos.length > 0 && (
+                <div className="mt-2 border-t border-slate-200 pt-2">
+                  <p className="font-medium text-slate-700">Impostos destacados na nota</p>
+                  <ul className="mt-1 space-y-1">
+                    {nota.nota.impostos.map((x) => (
+                      <li key={x.rotulo} className="flex justify-between gap-3">
+                        <span className="text-slate-600">{x.rotulo}</span>
+                        <span className="text-slate-800">{brl(x.valor)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {Math.abs(nota.nota.produtos - l.preco) > 0.05 && (
+                <p className="mt-2 leading-snug text-amber-800">
+                  Os produtos na nota somam {brl(nota.nota.produtos)}, e a venda aqui é de {brl(l.preco)}.
+                </p>
+              )}
+              {nota.nota.outras > 0 && (
+                <p className="mt-2 leading-snug text-slate-600">
+                  A nota tem {brl(nota.nota.outras)} de outras despesas. Elas entram na base do imposto da nota, mas ainda não estão no imposto calculado aqui.
+                </p>
+              )}
+            </>
+          )}
+        </div>
+      )}
+    </>
+  );
 
   return (
     <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-labelledby="painel-pedido-titulo">
@@ -469,8 +586,14 @@ export default function PainelPedido<I extends ItemPainel>({ pedido: l, loja, on
           <section>
             <h3 className="mb-1.5 text-[13px] font-semibold text-slate-600">Para onde foi a venda</h3>
             {conta.map((c, k) => (
-              <div key={c.rotulo} className={`py-2.5 ${k === 0 ? "" : c.tipo === "total" || c.tipo === "final" ? "border-t border-slate-300" : "border-t border-slate-100"}`}>
-                {c.id === "comissao" && padrao ? (
+              <div
+                key={c.rotulo}
+                aria-busy={c.id === "nota" ? nota === "carregando" : undefined}
+                className={`py-2.5 ${k === 0 ? "" : c.tipo === "total" || c.tipo === "final" ? "border-t border-slate-300" : "border-t border-slate-100"}`}
+              >
+                {c.id === "nota" ? (
+                  blocoNota
+                ) : c.id === "comissao" && padrao ? (
                   <>
                     <button
                       type="button"
@@ -708,116 +831,6 @@ export default function PainelPedido<I extends ItemPainel>({ pedido: l, loja, on
             </div>
             )}
           </section>
-
-          {l.mp === "mercado_livre" && (
-            <section aria-labelledby="painel-nota" aria-busy={nota === "carregando"}>
-              <h3 id="painel-nota">
-                <button
-                  type="button"
-                  onClick={() => setVerNota((v) => !v)}
-                  aria-expanded={verNota}
-                  aria-controls="painel-nota-corpo"
-                  className="-mx-2 flex w-[calc(100%+1rem)] items-center justify-between gap-3 rounded-lg px-2 py-2 text-left hover:bg-slate-50"
-                >
-                  <span className="text-[13px] font-semibold text-slate-600">Nota fiscal</span>
-                  <span className="flex items-center gap-3 tabular-nums">
-                    {nota === "carregando" ? (
-                      <span className="text-xs text-slate-400">Lendo a nota…</span>
-                    ) : nf ? (
-                      <>
-                        <span className="text-xs font-medium text-emerald-700">{nf.numero ? `Nota nº ${nf.numero} lida` : "Nota lida"}</span>
-                        <span className="text-sm font-semibold text-slate-900">{brl(nf.total)}</span>
-                      </>
-                    ) : (
-                      <span className="text-xs text-slate-500">{RESUMO_NOTA[nota.ok ? "erro" : nota.motivo]}</span>
-                    )}
-                    <svg
-                      width="16"
-                      height="16"
-                      viewBox="0 0 24 24"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      aria-hidden="true"
-                      className={`text-slate-400 transition-transform ${verNota ? "rotate-180" : ""}`}
-                    >
-                      <path d="m6 9 6 6 6-6" />
-                    </svg>
-                  </span>
-                </button>
-              </h3>
-              {verNota && (
-                <div id="painel-nota-corpo" className="mt-2 rounded-xl border border-slate-200 p-3 text-sm">
-                  {nota === "carregando" ? (
-                    <p className="text-slate-500">Buscando a nota no Mercado Livre…</p>
-                  ) : !nota.ok ? (
-                    <p className="leading-relaxed text-slate-600">{nota.mensagem}</p>
-                  ) : (
-                    <>
-                      <p className="text-xs text-slate-500">
-                        NF-e {nota.nota.numero ? `nº ${nota.nota.numero}` : ""}
-                        {nota.nota.serie ? `, série ${nota.nota.serie}` : ""}
-                        {nota.nota.emitidaEm ? `, emitida em ${new Date(nota.nota.emitidaEm).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}` : ""}.{" "}
-                        {nota.nota.origem === "emissor_ml" ? "Emitida pelo emissor do Mercado Livre." : "XML anexado na venda."}
-                      </p>
-                      <dl className="mt-2 divide-y divide-slate-100 tabular-nums">
-                        {(
-                          [
-                            ["Produtos", nota.nota.produtos, false],
-                            ["Frete cobrado do comprador", nota.nota.frete, false],
-                            ["Outras despesas (acréscimos)", nota.nota.outras, false],
-                            ["Seguro", nota.nota.seguro, false],
-                            ["IPI", nota.nota.ipi, false],
-                            ["ICMS de substituição tributária", nota.nota.st, false],
-                            ["Desconto", nota.nota.desconto, true],
-                          ] as [string, number, boolean][]
-                        )
-                          .filter(([rot, v]) => v > 0 || rot === "Produtos")
-                          .map(([rot, v, menos]) => (
-                            <div key={rot} className="flex items-baseline justify-between gap-3 py-1.5">
-                              <dt className="text-slate-600">{rot}</dt>
-                              <dd className="text-slate-900">
-                                {menos ? "− " : ""}
-                                {brl(v)}
-                              </dd>
-                            </div>
-                          ))}
-                        <div className="flex items-baseline justify-between gap-3 py-1.5 font-semibold">
-                          <dt className="text-slate-900">Total da nota</dt>
-                          <dd className="text-slate-900">{brl(nota.nota.total)}</dd>
-                        </div>
-                      </dl>
-                      {nota.nota.impostos.length > 0 && (
-                        <div className="mt-2 border-t border-slate-100 pt-2">
-                          <p className="text-xs font-medium text-slate-500">Impostos destacados na nota</p>
-                          <ul className="mt-1 space-y-1 tabular-nums">
-                            {nota.nota.impostos.map((x) => (
-                              <li key={x.rotulo} className="flex justify-between gap-3 text-xs">
-                                <span className="text-slate-600">{x.rotulo}</span>
-                                <span className="text-slate-800">{brl(x.valor)}</span>
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                      )}
-                      {Math.abs(nota.nota.produtos - l.preco) > 0.05 && (
-                        <p className="mt-2 text-xs leading-relaxed text-amber-700">
-                          Os produtos na nota somam {brl(nota.nota.produtos)}, e a venda aqui é de {brl(l.preco)}.
-                        </p>
-                      )}
-                      {nota.nota.outras > 0 && (
-                        <p className="mt-2 text-xs leading-relaxed text-slate-500">
-                          A nota tem {brl(nota.nota.outras)} de outras despesas, que também entram na base do imposto.
-                        </p>
-                      )}
-                    </>
-                  )}
-                </div>
-              )}
-            </section>
-          )}
 
           <section className="grid grid-cols-2 gap-2.5">
             <div className="rounded-xl bg-slate-50 p-3">
