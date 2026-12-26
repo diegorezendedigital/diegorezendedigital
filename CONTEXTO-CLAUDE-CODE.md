@@ -373,3 +373,7 @@ Regra do Diego: peça da bermuda = R$ 20; kit = quantidade × R$ 20 (2 → R$ 40
 - Rota `POST /api/vendas/nota-fiscal`: além de `{ sale_ids }` (um pedido), aceita `{ pedidos: { chave, ids }[] }` (até 25, 4 por vez, para de começar novas leituras aos 40 s; maxDuration 60) e responde `{ resultados: { chave, r }[] }`. As duas formas gravam o resultado nas vendas (`gravarNota`; erros não são gravados).
 - Pedidos: coluna "NF" (46px; tabela 1866px; colSpan 18). `SinalNota`: ✓ verde (lida, Tip com número e total), ponto âmbar (o ML não tem a nota), "…" lendo, "—" outros marketplaces ou erro. A página lê sozinha os pedidos do ML da página sem leitura guardada (e "sem nota" com mais de 6 h), uma vez por visita, e passa as notas lidas ao painel (`guardarNotaLida`) para ele abrir sem buscar de novo; o painel avisa a tabela (`onNota`).
 - Não conferido com pedido real: endpoints da NF do ML ainda deduzidos da documentação.
+
+## v2.177.5 — Cabeçalhos "Envio" e "NF" presos no topo; célula da NF no total
+- Diego: "o envio e a nf não estão congelados". Os `<th>` de Envio e NF eram simples; agora têm as mesmas classes do `cab()` (sticky z-20 bg-white, top 0, sombra).
+- A linha "Total do período" (tfoot) não tinha a célula da coluna NF (v2.177.4): os totais depois do frete do comprador ficavam uma coluna para a esquerda. Célula vazia adicionada.

@@ -1649,7 +1649,7 @@ export default function PedidosPage() {
                     {cab("produto", "Produto", "whitespace-nowrap px-2 py-3")}
                     {cab("sku", "SKU", "whitespace-nowrap px-2 py-3")}
                     {cab("uf", "UF", "whitespace-nowrap px-1.5 py-3")}
-                    <th className="whitespace-nowrap px-2 py-3" title="Situação do envio informada pelo marketplace">
+                    <th className="sticky z-20 whitespace-nowrap bg-white px-2 py-3 shadow-[0_1px_0_#e2e8f0]" style={{ top: 0 }} title="Situação do envio informada pelo marketplace">
                       Envio
                     </th>
                     {cab("preco", "Venda", "whitespace-nowrap px-2 py-3", true)}
@@ -1658,7 +1658,7 @@ export default function PedidosPage() {
                     {cab("afiliado", "Afiliado", "whitespace-nowrap px-2 py-3", true, "Comissão paga ao afiliado/criador e de onde veio a venda")}
                     {cab("frete", "Frete", "whitespace-nowrap px-2 py-3", true, "Frete pago por você")}
                     {cab("freteComprador", "Frete compr.", "whitespace-nowrap px-2 py-3", true, "Frete pago pelo comprador: informativo, não entra no lucro")}
-                    <th className="whitespace-nowrap px-1 py-3 text-center" title="Nota fiscal do pedido, lida no Mercado Livre">
+                    <th className="sticky z-20 whitespace-nowrap bg-white px-1 py-3 text-center shadow-[0_1px_0_#e2e8f0]" style={{ top: 0 }} title="Nota fiscal do pedido, lida no Mercado Livre">
                       NF
                     </th>
                     {cab("impostos", "Impostos", "whitespace-nowrap px-2 py-3", true)}
@@ -1924,6 +1924,7 @@ export default function PedidosPage() {
                     <td className="sticky bottom-0 border-t border-slate-300 bg-white px-2 py-3 text-right tabular-nums shadow-[0_-1px_0_#e2e8f0]">{totalAfiliado > 0 ? num(totalAfiliado) : "—"}</td>
                     <td className="sticky bottom-0 border-t border-slate-300 bg-white px-2 py-3 text-right tabular-nums shadow-[0_-1px_0_#e2e8f0]">{num(totalFrete)}</td>
                     <td className="sticky bottom-0 border-t border-slate-300 bg-white px-2 py-3 text-right tabular-nums text-slate-500 shadow-[0_-1px_0_#e2e8f0]">{num(totalFreteComprador)}</td>
+                    <td className="sticky bottom-0 border-t border-slate-300 bg-white shadow-[0_-1px_0_#e2e8f0]" />
                     <td className="sticky bottom-0 border-t border-slate-300 bg-white px-2 py-3 text-right tabular-nums shadow-[0_-1px_0_#e2e8f0]">{num(totalImpostos)}</td>
                     <td className="sticky bottom-0 border-t border-slate-300 bg-white px-2 py-3 text-right tabular-nums shadow-[0_-1px_0_#e2e8f0]">{num(totalCusto)}</td>
                     <td className={`sticky bottom-0 border-t border-slate-300 bg-white px-2 py-3 text-right tabular-nums shadow-[0_-1px_0_#e2e8f0] ${cor(totalSobra)}`}>
