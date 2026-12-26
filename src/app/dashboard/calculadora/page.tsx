@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase/client";
 import { lojaAtual } from "@/lib/loja";
 import CalculadoraCanal from "@/components/CalculadoraCanal";
+import CalculadoraTodos from "@/components/CalculadoraTodos";
 import { Marketplace, Product, brl, calcularTaxas, campo, num, pct } from "@/lib/types";
 
 function CalculadoraGeral() {
@@ -158,20 +159,21 @@ function CalculadoraGeral() {
   );
 }
 
-type Aba = "tiktok_shop" | "shopee" | "mercado_livre" | "outros";
+type Aba = "tiktok_shop" | "shopee" | "mercado_livre" | "outros" | "todos";
 
 const ABAS: [Aba, string][] = [
   ["tiktok_shop", "TikTok Shop"],
   ["shopee", "Shopee"],
   ["mercado_livre", "Mercado Livre"],
   ["outros", "Outros marketplaces"],
+  ["todos", "Todos de uma vez"],
 ];
 
 export default function CalculadoraPage() {
   const [aba, setAba] = useState<Aba>("tiktok_shop");
   const [pronto, setPronto] = useState(false);
 
-  // Vindo do Armazém (?canal=shopee&produto=id) abre direto no canal certo.
+  // Vindo do Armazém (?canal=shopee&produto=id) abre direto no canal certo; ?canal=todos abre a aba "Todos de uma vez".
   useEffect(() => {
     const c = new URLSearchParams(window.location.search).get("canal");
     if (ABAS.some(([id]) => id === c)) setAba(c as Aba);
@@ -195,7 +197,7 @@ export default function CalculadoraPage() {
           </button>
         ))}
       </div>
-      {aba === "outros" ? <CalculadoraGeral /> : <CalculadoraCanal key={aba} canal={aba} />}
+      {aba === "outros" ? <CalculadoraGeral /> : aba === "todos" ? <CalculadoraTodos /> : <CalculadoraCanal key={aba} canal={aba} />}
     </div>
   );
 }

@@ -3,20 +3,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase/client";
 import { Product, brl, campo, num, pct } from "@/lib/types";
-import { calcularLucro, precoParaMargem, type EntradaPreco } from "@/lib/pricing";
+import { calcularLucro } from "@/lib/pricing";
 import { CANAIS, type CanalId } from "@/lib/taxas-publicas";
-import { custoEnvioMl, limitesEnvioMl, medidasDoProduto, pesoCubicoKg } from "@/lib/frete-ml";
+import { custoEnvioMl, medidasDoProduto, pesoCubicoKg } from "@/lib/frete-ml";
+import { CFG_CANAL, contaCanal } from "@/lib/conta-canal";
 import { linkContato } from "@/lib/contato";
 
-// O que muda de um canal para outro: onde a margem/preço são salvos no produto e quais campos aparecem.
-const CFG: Record<CanalId, {
-  margemKey: string; precoKey: string; configKey: string;
-  freteGratis: boolean; fretePago: boolean; comissaoEditavel: boolean; cpf: boolean; rotuloTarifa: string; afiliadoSeparado: boolean; adsSempreAberto: boolean;
-}> = {
-  tiktok_shop: { margemKey: "tiktok_margem", precoKey: "tiktok_preco", configKey: "tiktok_config", freteGratis: true, fretePago: false, comissaoEditavel: false, cpf: false, rotuloTarifa: "Tarifa por item", afiliadoSeparado: false, adsSempreAberto: false },
-  shopee: { margemKey: "shopee_margem", precoKey: "shopee_preco", configKey: "shopee_config", freteGratis: false, fretePago: false, comissaoEditavel: false, cpf: true, rotuloTarifa: "Taxa fixa por item", afiliadoSeparado: true, adsSempreAberto: true },
-  mercado_livre: { margemKey: "promo_min_margin", precoKey: "ml_preco", configKey: "ml_config", freteGratis: false, fretePago: true, comissaoEditavel: true, cpf: false, rotuloTarifa: "Taxa fixa por item", afiliadoSeparado: true, adsSempreAberto: false },
-};
+// O que muda de um canal para outro (onde a margem/preço são salvos e quais campos aparecem): em lib/conta-canal
+const CFG = CFG_CANAL;
 
 const semAcento = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const arred2 = (v: number) => Math.round(v * 100) / 100;
@@ -229,15 +223,7 @@ export default function CalculadoraCanal({ canal, publico = false }: { canal: Ca
     setRoas(a > 0 ? campo(arred2(100 / a)) : "");
   }
 
-  // Imposto simples: % sobre o preço de venda, editável (padrão 10%).
-  const empresa: EntradaPreco["empresa"] = {
-    regime: "simples",
-    simples_aliquota: num(imposto),
-    icms_pct: 0,
-    pis_pct: 0,
-    cofins_pct: 0,
-    irpj_csll_pct: 0,
-  };
+
   const precoN = num(preco);
   // Subsídio Pix da Shopee: a própria Shopee paga o desconto ao comprador; não altera a comissão do vendedor.
   const pixShopee = canal === "shopee" && precoN > 0 ? (precoN >= 500 ? 0.08 : precoN >= 80 ? 0.05 : 0) : 0;
@@ -259,43 +245,33 @@ export default function CalculadoraCanal({ canal, publico = false }: { canal: Ca
   // Na Shopee o afiliado vale com ou sem publicidade; nos outros canais ele faz parte do bloco de ads.
   const afiliadoPct = cfgCanal.afiliadoSeparado || usarAds ? num(afiliado) : num(afiliadoSemAds);
 
-  // Comissão e tarifa da faixa do preço (a tabela de cada canal está em taxas-publicas).
-  // "metade" (Mercado Livre abaixo de R$ 12,50): a taxa fixa é metade do preço, tratada como +50% de comissão.
-  function taxasDe(p: number) {
-    const f = CAN.faixas.find((x) => p <= x.ate) ?? CAN.faixas[CAN.faixas.length - 1];
-    const metade = f.fixa === "metade";
-    const com = cfgCanal.comissaoEditavel && comissao.trim() ? num(comissao) : f.comissao;
-    const fixa = (typeof f.fixa === "number" ? f.fixa : 0) + (cfgCanal.cpf && cpf ? 3 : 0);
-    return { com, fixa, metade };
-  }
-
-  // Custo de envio do Mercado Livre no preço p: pela tabela ou o valor digitado. O Mercado Livre cobra pelo
-  // maior entre o peso real e o peso cúbico (C × L × A ÷ 6000); sem o peso real, não calcula.
+  // Peso que o Mercado Livre considera: o maior entre o real e o cúbico (C × L × A ÷ 6000); sem o peso real, não calcula.
   const pesoN = num(peso);
   const cubico = pesoCubicoKg({ comprimentoCm: num(comp), larguraCm: num(larg), alturaCm: num(alt) });
   const pesoConta = pesoN > 0 ? Math.max(pesoN, cubico) : 0;
-  const envioPelaTabela = cfgCanal.fretePago && !freteManual;
-  function envioDe(p: number): { valor: number; metade: boolean } | null {
-    if (!cfgCanal.fretePago) return null;
-    if (freteManual) return { valor: num(frete), metade: false };
-    const c = custoEnvioMl(p, pesoConta, freteRapido);
-    return c ? { valor: c.valor, metade: c.regra === "metade" } : null;
-  }
 
-  function entrada(p: number): EntradaPreco {
-    const t = taxasDe(p);
-    const env = envioDe(p);
-    // Abaixo de R$ 19 o envio pode ser metade do preço: entra como +50% para o preço mínimo sair certo.
-    const envMetade = env?.metade === true;
-    return {
-      custo: custoN,
-      credito: 0,
-      feePct: t.com + (t.metade ? 50 : 0) + (envMetade ? 50 : 0) + afiliadoPct + (cfgCanal.freteGratis ? num(freteGratis) : 0) + adsPct,
-      feeFixo: t.fixa,
-      frete: num(extra) + (env && !envMetade ? env.valor : 0),
-      empresa,
-    };
-  }
+  // A conta do canal (comissão e tarifa pela faixa, envio do ML, afiliado, ads, imposto, preço para a meta)
+  // fica em lib/conta-canal: é a mesma da aba "Todos de uma vez".
+  const conta = contaCanal(canal, {
+    custo: custoN,
+    imposto: num(imposto),
+    extra: num(extra),
+    comissao: cfgCanal.comissaoEditavel && comissao.trim() ? num(comissao) : null,
+    cpf,
+    freteGratisPct: num(freteGratis),
+    afiliadoPct,
+    adsPct,
+    freteManual,
+    freteDigitado: num(frete),
+    freteRapido,
+    pesoContaKg: pesoConta,
+  });
+  const taxasDe = conta.taxas;
+  const envioDe = conta.envio;
+  const entrada = conta.entrada;
+  const envioPelaTabela = conta.envioPelaTabela;
+  const precoMinimo = conta.precoMinimo;
+  const precoParaSobra = conta.precoParaSobra;
 
   const envioInfo = envioPelaTabela ? custoEnvioMl(precoN, pesoConta, freteRapido) : null;
   const envioAgora = envioDe(precoN);
@@ -303,44 +279,6 @@ export default function CalculadoraCanal({ canal, publico = false }: { canal: Ca
   const t = taxasDe(precoN);
   const r = calcularLucro(precoN, entrada(precoN));
   const roi = custoN > 0 ? (r.lucro / custoN) * 100 : 0;
-
-  // Onde a conta muda: faixas de comissão do canal e, no Mercado Livre, as do custo de envio pelo preço.
-  const limites = Array.from(new Set(CAN.faixas.map((f) => f.ate).concat(envioPelaTabela ? limitesEnvioMl(pesoConta) : []))).sort((a, b) => a - b);
-
-  // Menor preço que entrega a margem, faixa por faixa.
-  function precoMinimo(m: number): number | null {
-    let inicio = 0;
-    for (const ate of limites) {
-      const ent = entrada(Math.min(ate, inicio + 0.01));
-      const p = precoParaMargem(m, ent);
-      if (p != null && p <= ate) {
-        if (p > inicio) return p;
-        const piso = inicio + 0.01;
-        if (calcularLucro(piso, entrada(piso)).margem >= m) return piso;
-      }
-      inicio = ate;
-    }
-    return null;
-  }
-
-  // Menor preço que deixa "v" reais de sobra por venda, faixa por faixa.
-  function precoParaSobra(v: number): number | null {
-    let inicio = 0;
-    for (const ate of limites) {
-      const ent = entrada(Math.min(ate, inicio + 0.01));
-      const denom = 1 - (ent.feePct + num(imposto)) / 100;
-      if (denom > 0) {
-        const p = (v + custoN + ent.frete + ent.feeFixo) / denom;
-        if (p <= ate) {
-          if (p > inicio) return p;
-          const piso = inicio + 0.01;
-          if (calcularLucro(piso, entrada(piso)).lucro >= v) return piso;
-        }
-      }
-      inicio = ate;
-    }
-    return null;
-  }
 
   const sobraN = num(sobraAlvo);
   const metaOk = custoN > 0 && (base === "pct" ? true : sobraN > 0);
