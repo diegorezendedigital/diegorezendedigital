@@ -15,7 +15,8 @@ import { diaBrasilia, origemDoGrupo, situacaoAfiliado } from "@/lib/criador";
 import EtiquetaEnvio from "@/components/EtiquetaEnvio";
 import { ehSituacaoEnvio } from "@/lib/envio";
 import type { SituacaoEnvio } from "@/lib/envio";
-import PainelPedido from "@/components/PainelPedido";
+import PainelPedido, { guardarNotaLida } from "@/components/PainelPedido";
+import type { RespostaNota } from "@/lib/nota-fiscal";
 import SeletorPeriodo from "@/components/SeletorPeriodo";
 import { Sale, brl, mensagemErro, pct } from "@/lib/types";
 
@@ -50,6 +51,10 @@ type Linha = {
   envio: SituacaoEnvio | null; // aguardando envio, despachado, entregue... (lido na sincronização)
   envioDetalhe: string;
   envioEm: string;
+  nf: "lida" | "sem_nota" | null; // nota fiscal lida no marketplace (por enquanto, Mercado Livre)
+  nfNumero: string;
+  nfTotal: number;
+  nfEm: string;
 };
 
 type Chave = "preco" | "comissao" | "afiliado" | "frete" | "freteComprador" | "impostos" | "custo" | "sobra";
@@ -61,6 +66,10 @@ const dataHora = (iso: string) =>
 
 // Ordenação da tabela: clique no título da coluna (1º clique: maior → menor; 2º: menor → maior; 3º: volta ao normal)
 type ColOrdem = "data" | "produto" | "qtd" | "sku" | "uf" | "preco" | "repasse" | "comissao" | "afiliado" | "frete" | "freteComprador" | "impostos" | "custo" | "sobra" | "margem" | "roi";
+// Nota fiscal na tabela: lida, sem nota no marketplace, lendo agora, ou não deu para ler
+type EstadoNota = { nf: "lida" | "sem_nota"; numero: string; total: number } | "lendo" | "erro";
+const estadoDaResposta = (r: RespostaNota): EstadoNota =>
+  r.ok ? { nf: "lida", numero: r.nota.numero, total: r.nota.total } : r.motivo === "sem_nota" ? { nf: "sem_nota", numero: "", total: 0 } : "erro";
 type Ordem = { col: ColOrdem; dir: "asc" | "desc" };
 const ORDEM_PADRAO: Ordem = { col: "data", dir: "desc" };
 const CANAL_SHOPEE = CANAIS.find((c) => c.id === "shopee")!;
@@ -650,6 +659,10 @@ export default function PedidosPage() {
             envio: ehSituacaoEnvio(s.envio_status) ? s.envio_status : null,
             envioDetalhe: s.envio_detalhe || "",
             envioEm: s.envio_em || "",
+            nf: s.nf_status === "lida" || s.nf_status === "sem_nota" ? s.nf_status : null,
+            nfNumero: s.nf_numero || "",
+            nfTotal: Number(s.nf_total) || 0,
+            nfEm: s.nf_em || "",
             impostos: Number(s.tax_amount) || 0,
             custo,
             sobra,
@@ -954,6 +967,51 @@ export default function PedidosPage() {
   const paginaAtual = Math.min(pagina, totalPaginas);
   const inicioPagina = (paginaAtual - 1) * porPagina;
   const daPagina = useMemo(() => ordenados.slice(inicioPagina, inicioPagina + porPagina), [ordenados, inicioPagina, porPagina]);
+
+  // Nota fiscal (Mercado Livre): lê sozinho a nota dos pedidos da página que ainda não têm leitura guardada.
+  // "Sem nota" é lido de novo depois de 6 horas (a nota costuma sair no envio). Cada pedido uma vez por visita.
+  const [notasLidas, setNotasLidas] = useState<Record<string, EstadoNota>>({});
+  const tentouNota = useRef(new Set<string>());
+  useEffect(() => {
+    const agora = Date.now();
+    const faltam = daPagina
+      .filter(
+        (g) =>
+          g.mp === "mercado_livre" &&
+          !tentouNota.current.has(g.pedido) &&
+          (g.nf == null || (g.nf === "sem_nota" && (!g.nfEm || agora - new Date(g.nfEm).getTime() > 6 * 3600 * 1000))),
+      )
+      .slice(0, 25);
+    if (!faltam.length) return;
+    faltam.forEach((g) => tentouNota.current.add(g.pedido));
+    const marcar = (f: (g: Grupo, atual: EstadoNota | undefined) => EstadoNota | undefined) =>
+      setNotasLidas((m) => {
+        const n = { ...m };
+        faltam.forEach((g) => {
+          const e = f(g, n[g.pedido]);
+          if (e) n[g.pedido] = e;
+        });
+        return n;
+      });
+    marcar((_, atual) => atual ?? "lendo");
+    apiFetch<{ resultados?: { chave: string; r: RespostaNota }[] }>("/api/vendas/nota-fiscal", {
+      method: "POST",
+      body: JSON.stringify({ pedidos: faltam.map((g) => ({ chave: g.pedido, ids: g.itens.map((i) => i.id) })) }),
+    })
+      .then((res) => {
+        const porChave = new Map<string, RespostaNota>();
+        (res.resultados ?? []).forEach((x) => porChave.set(x.chave, x.r));
+        faltam.forEach((g) => {
+          const r = porChave.get(g.pedido);
+          if (r) guardarNotaLida(g.itens.map((i) => i.id), r);
+        });
+        marcar((g) => {
+          const r = porChave.get(g.pedido);
+          return r ? estadoDaResposta(r) : "erro";
+        });
+      })
+      .catch(() => marcar((_, atual) => (atual === "lendo" ? "erro" : atual)));
+  }, [daPagina]);
   const irParaPagina = (n: number) => {
     setPagina(Math.min(Math.max(1, n), totalPaginas));
     caixaTabela.current?.scrollTo({ top: 0 });
@@ -1562,24 +1620,26 @@ export default function PedidosPage() {
             ) : visiveis.length === 0 ? (
               <p className="p-5 text-sm text-slate-500">Nenhum pedido neste período. Escolha outras datas ou reprocesse os pedidos.</p>
             ) : (
-              <table className="w-full min-w-[1820px] table-fixed whitespace-nowrap text-[13px]">
+              <table className="w-full min-w-[1866px] table-fixed whitespace-nowrap text-[13px]">
                 <colgroup>
-                  <col style={{ width: "22.135%" }} />
-                  <col style={{ width: "2.66%" }} />
-                  <col style={{ width: "12.837%" }} />
-                  <col style={{ width: "5.272%" }} />
-                  <col style={{ width: "2.422%" }} />
-                  <col style={{ width: "3.8%" }} />
-                  <col style={{ width: "4.893%" }} />
-                  <col style={{ width: "4.893%" }} />
-                  <col style={{ width: "4.893%" }} />
-                  <col style={{ width: "5.272%" }} />
-                  <col style={{ width: "4.085%" }} />
-                  <col style={{ width: "4.465%" }} />
-                  <col style={{ width: "4.465%" }} />
-                  <col style={{ width: "4.465%" }} />
-                  <col style={{ width: "4.893%" }} />
-                  <col style={{ width: "4.275%" }} />
+                  <col style={{ width: "21.591%" }} />
+                  <col style={{ width: "2.594%" }} />
+                  <col style={{ width: "12.521%" }} />
+                  <col style={{ width: "5.142%" }} />
+                  <col style={{ width: "2.362%" }} />
+                  <col style={{ width: "3.706%" }} />
+                  <col style={{ width: "4.772%" }} />
+                  <col style={{ width: "4.772%" }} />
+                  <col style={{ width: "4.772%" }} />
+                  <col style={{ width: "5.142%" }} />
+                  <col style={{ width: "3.984%" }} />
+                  <col style={{ width: "4.355%" }} />
+                  <col style={{ width: "2.465%" }} />
+                  <col style={{ width: "4.355%" }} />
+                  <col style={{ width: "4.355%" }} />
+                  <col style={{ width: "4.772%" }} />
+                  <col style={{ width: "4.17%" }} />
+                  <col style={{ width: "4.17%" }} />
                   <col style={{ width: "4.275%" }} />
                 </colgroup>
                 <thead>
@@ -1598,6 +1658,9 @@ export default function PedidosPage() {
                     {cab("afiliado", "Afiliado", "whitespace-nowrap px-2 py-3", true, "Comissão paga ao afiliado/criador e de onde veio a venda")}
                     {cab("frete", "Frete", "whitespace-nowrap px-2 py-3", true, "Frete pago por você")}
                     {cab("freteComprador", "Frete compr.", "whitespace-nowrap px-2 py-3", true, "Frete pago pelo comprador: informativo, não entra no lucro")}
+                    <th className="whitespace-nowrap px-1 py-3 text-center" title="Nota fiscal do pedido, lida no Mercado Livre">
+                      NF
+                    </th>
                     {cab("impostos", "Impostos", "whitespace-nowrap px-2 py-3", true)}
                     {cab("custo", "Custo", "whitespace-nowrap px-2 py-3", true)}
                     {cab("sobra", "Sobrou", "whitespace-nowrap px-2 py-3", true)}
@@ -1609,7 +1672,7 @@ export default function PedidosPage() {
                   <tbody key={b.chave}>
                     {b.titulo && (
                       <tr>
-                        <td colSpan={17} className="border-t border-slate-200 bg-slate-50 px-4 py-2">
+                        <td colSpan={18} className="border-t border-slate-200 bg-slate-50 px-4 py-2">
                           <div className="flex flex-wrap items-baseline justify-between gap-2">
                             <span className="text-[13px] font-semibold text-slate-800">
                               {b.titulo}
@@ -1746,6 +1809,9 @@ export default function PedidosPage() {
                               {num(l.freteComprador)}
                             </Tip>
                           </td>
+                          <td className="px-1 py-2.5 text-center">
+                            <SinalNota estado={notasLidas[l.pedido] ?? (l.nf ? { nf: l.nf, numero: l.nfNumero, total: l.nfTotal } : null)} mp={l.mp} />
+                          </td>
                           <td className="px-2 py-2.5 text-right tabular-nums">
                             <Tip titulo="Impostos" linhas={[["Imposto calculado", brl(l.impostos)], ["% da venda", f(l.impostos)]]} nota="Calculado pelo regime do CNPJ ligado ao anúncio (Simples Nacional ou Lucro Real), configurado em Configurações.">
                               {num(l.impostos)}
@@ -1807,7 +1873,7 @@ export default function PedidosPage() {
                     })}
                     {b.titulo && b.depois && (
                       <tr className="border-t border-slate-200">
-                        <td colSpan={17} className="py-2.5 pl-4 pr-2 text-xs text-slate-500">
+                        <td colSpan={18} className="py-2.5 pl-4 pr-2 text-xs text-slate-500">
                           {b.titulo.split(" · ")[0]} continua na próxima página. O subtotal do dia aparece no fim dele.
                         </td>
                       </tr>
@@ -1825,6 +1891,7 @@ export default function PedidosPage() {
                         <td className="px-2 py-2.5 text-right tabular-nums">{b.t.afiliado > 0 ? num(b.t.afiliado) : "—"}</td>
                         <td className="px-2 py-2.5 text-right tabular-nums">{num(b.t.frete)}</td>
                         <td className="px-2 py-2.5 text-right tabular-nums text-slate-500">{num(b.t.freteComprador)}</td>
+                        <td />
                         <td className="px-2 py-2.5 text-right tabular-nums">{num(b.t.impostos)}</td>
                         <td className="px-2 py-2.5 text-right tabular-nums">{num(b.t.custo)}</td>
                         <td className={`px-2 py-2.5 text-right tabular-nums ${cor(b.t.sobra)}`}>{num(b.t.sobra)}</td>
@@ -1986,6 +2053,10 @@ export default function PedidosPage() {
           onValor={setCustoManual}
           onSenha={setSenha}
           onSalvar={(i) => salvarCusto(i)}
+          onNota={(r) => {
+            const e = estadoDaResposta(r);
+            if (e !== "erro") setNotasLidas((m) => ({ ...m, [pedidoAberto.pedido]: e }));
+          }}
         />
       )}
     </div>
@@ -2083,6 +2154,43 @@ function BotaoCopiar({ texto, rotulo }: { texto: string; rotulo: string }) {
   );
 }
 // Balãozinho que explica de onde veio o número (aparece ao passar o mouse).
+// Nota fiscal na tabela (só Mercado Livre): ✓ verde quando foi lida, ponto âmbar quando o marketplace não tem a nota
+function SinalNota({ estado, mp }: { estado: EstadoNota | null; mp: string }) {
+  if (mp !== "mercado_livre")
+    return (
+      <span className="text-slate-300" title="A leitura da nota fiscal ainda é só para o Mercado Livre.">
+        —
+      </span>
+    );
+  if (estado === "lendo")
+    return (
+      <span className="text-xs text-slate-400" title="Lendo a nota fiscal">
+        …
+      </span>
+    );
+  if (estado && estado !== "erro" && estado.nf === "lida")
+    return (
+      <Tip titulo="Nota fiscal lida" linhas={[["Número", estado.numero || "—"], ["Total da nota", brl(estado.total)]]} nota="Abra o pedido para ver os valores da nota.">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="block text-emerald-600">
+          <path d="M20 6 9 17l-5-5" />
+        </svg>
+        <span className="sr-only">Nota lida</span>
+      </Tip>
+    );
+  if (estado && estado !== "erro")
+    return (
+      <Tip titulo="Nota fiscal não encontrada" nota="O Mercado Livre ainda não tem a nota deste pedido, nem pelo emissor dele nem anexada na venda. Ela é procurada de novo depois de algumas horas.">
+        <span className="block h-2 w-2 rounded-full bg-amber-500" aria-hidden="true" />
+        <span className="sr-only">Nota não encontrada</span>
+      </Tip>
+    );
+  return (
+    <span className="text-slate-300" title="Não deu para ler a nota agora. Abra o pedido para tentar de novo.">
+      —
+    </span>
+  );
+}
+
 function Tip({ titulo, linhas, nota, children, className = "" }: { titulo: string; linhas?: TipLinha[]; nota?: string; children: ReactNode; className?: string }) {
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
   return (

@@ -123,6 +123,10 @@ export type Sale = {
   envio_status?: string | null; // situação de envio: aguardando | despachado | entregue | nao_entregue | devolucao | cancelado
   envio_detalhe?: string | null; // o passo do envio, em português
   envio_em?: string | null; // quando a situação foi lida
+  nf_status?: string | null; // nota fiscal: lida | sem_nota (por enquanto, Mercado Livre)
+  nf_numero?: string | null;
+  nf_total?: number | null;
+  nf_em?: string | null; // quando a nota foi lida
   sku?: string | null;
 };
 
