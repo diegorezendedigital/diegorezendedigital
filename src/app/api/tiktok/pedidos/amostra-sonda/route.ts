@@ -11,6 +11,12 @@ export const maxDuration = 60;
 const PADRAO_NOTA = /invoice|nfe|nf_e|fiscal|access_?key|chave|danfe|tax_?(id|number|code)|document|receipt/i;
 
 type Achado = { caminho: string; valor: string };
+// Números longos e documentos (CPF, CNPJ, chave de acesso) aparecem só com os 4 últimos dígitos
+const mascarar = (t: string) =>
+  t
+    .replace(/\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}/g, "…(CNPJ)")
+    .replace(/\d{3}\.\d{3}\.\d{3}-\d{2}/g, "…(CPF)")
+    .replace(/\d{11,}/g, (m) => `…${m.slice(-4)} (${m.length} dígitos)`);
 function varrer(v: unknown, caminho: string, caminhos: Set<string>, achados: Achado[], nivel = 0) {
   if (nivel > 8 || v === null || v === undefined) return;
   if (Array.isArray(v)) {
@@ -21,7 +27,7 @@ function varrer(v: unknown, caminho: string, caminhos: Set<string>, achados: Ach
     for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
       const c = caminho ? `${caminho}.${k}` : k;
       caminhos.add(c);
-      if (PADRAO_NOTA.test(k) && achados.length < 40) achados.push({ caminho: c, valor: typeof x === "object" ? JSON.stringify(x).slice(0, 300) : String(x).slice(0, 300) });
+      if (PADRAO_NOTA.test(k) && achados.length < 40) achados.push({ caminho: c, valor: mascarar(typeof x === "object" ? JSON.stringify(x).slice(0, 300) : String(x).slice(0, 300)) });
       varrer(x, c, caminhos, achados, nivel + 1);
     }
   }
@@ -38,6 +44,8 @@ export async function POST(req: Request) {
   const shopId = String(body.shop_id ?? "");
   if (!shopId) return NextResponse.json({ error: "Informe a loja" }, { status: 400 });
   const dias = Math.min(Math.max(Number(body.days) || 30, 1), 90);
+  // amostras: pedidos de amostra; pedidos: pedidos normais já enviados (os que já devem ter a nota)
+  const tipo = body.tipo === "pedidos" ? "pedidos" : "amostras";
   const ac = await tokenTikTok(user.id, shopId);
   if (!ac) return NextResponse.json({ error: "Conecte a loja da TikTok Shop primeiro (Integrações)" }, { status: 400 });
   try {
@@ -51,17 +59,26 @@ export async function POST(req: Request) {
       if (!pageToken) break;
     }
     const campoNaLista = lidos.some((p) => p.is_sample_order !== undefined);
-    let amostras = lidos.filter((p) => p.is_sample_order);
+    let amostras: PedidoTT[] = [];
     let detalhados = 0;
-    if (amostras.length === 0) {
-      // A lista pode não trazer o campo: confere o detalhe dos 150 pedidos mais recentes
-      const ids = lidos.slice(-150).map((p) => p.id);
-      const det = await detalhesPedidosTT(ac.token, ac.cipher, ids);
-      detalhados = det.length;
-      amostras = det.filter((p) => p.is_sample_order);
+    let alvo: PedidoTT[];
+    if (tipo === "pedidos") {
+      const normais = lidos.filter((p) => !p.is_sample_order).sort((x, y) => (Number(y.create_time) || 0) - (Number(x.create_time) || 0));
+      const enviados = normais.filter((p) => /IN_TRANSIT|DELIVERED|COMPLETED|AWAITING_COLLECTION/i.test(String(p.status ?? "")));
+      alvo = (enviados.length ? enviados : normais).slice(0, 3);
+    } else {
+      amostras = lidos.filter((p) => p.is_sample_order);
+      if (amostras.length === 0) {
+        // A lista pode não trazer o campo: confere o detalhe dos 150 pedidos mais recentes
+        const ids = lidos.slice(-150).map((p) => p.id);
+        const det = await detalhesPedidosTT(ac.token, ac.cipher, ids);
+        detalhados = det.length;
+        amostras = det.filter((p) => p.is_sample_order);
+      }
+      alvo = amostras.slice(0, 3);
     }
     const saida = [];
-    for (const p of amostras.slice(0, 3)) {
+    for (const p of alvo) {
       const det = (await detalhesPedidosTT(ac.token, ac.cipher, [p.id]))[0] ?? p;
       const caminhos = new Set<string>();
       const achados: Achado[] = [];
@@ -81,7 +98,7 @@ export async function POST(req: Request) {
       }
       saida.push({ id: p.id, status: p.status ?? "", criado_em: p.create_time ? new Date(p.create_time * 1000).toISOString() : "", campos_do_pedido: Array.from(caminhos).slice(0, 200), achados_no_pedido: achados, pacote });
     }
-    return NextResponse.json({ dias, pedidos_lidos: lidos.length, campo_is_sample_na_lista: campoNaLista, detalhados_para_conferir: detalhados, amostras_encontradas: amostras.length, amostras: saida });
+    return NextResponse.json({ tipo, dias, pedidos_lidos: lidos.length, pedidos_examinados: alvo.length, campo_is_sample_na_lista: campoNaLista, detalhados_para_conferir: detalhados, amostras_encontradas: amostras.length, amostras: saida });
   } catch (e) {
     return NextResponse.json({ error: e instanceof Error ? e.message : String(e) }, { status: 502 });
   }

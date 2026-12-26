@@ -4,7 +4,8 @@
 export const INICIO_FRETE_NA_NOTA_ML = "2027-01-01T00:00:00-03:00";
 export const freteNaNotaML = (data: string | null | undefined) => !!data && new Date(data).getTime() >= new Date(INICIO_FRETE_NA_NOTA_ML).getTime();
 export type NotaFiscal = {
-  origem: "emissor_ml" | "anexada";
+  origem: "emissor_ml" | "anexada" | "shopee";
+  resumida?: boolean; // só o resumo (número, chave e totais), sem o XML: frete, despesas e impostos não vêm separados
   numero: string;
   serie: string;
   chave: string;
@@ -19,6 +20,40 @@ export type NotaFiscal = {
   total: number; // vNF
   impostos: { rotulo: string; valor: number }[]; // destacados na nota
 };
+
+// Bloco invoice_data do detalhe do pedido da Shopee (Brasil): a nota que o vendedor enviou para a Shopee.
+// undefined: a Shopee não mandou o campo; null: mandou sem nota; senão, o resumo da nota (a Shopee não devolve o XML).
+export function notaDaShopee(inv: unknown): NotaFiscal | null | undefined {
+  if (inv === undefined) return undefined;
+  if (!inv || typeof inv !== "object") return null;
+  const o = inv as { number?: unknown; series_number?: unknown; access_key?: unknown; issue_date?: unknown; total_value?: unknown; products_total_value?: unknown };
+  const numero = String(o.number ?? "").trim();
+  const chave = String(o.access_key ?? "").replace(/\D/g, "");
+  if (!numero && !chave) return null;
+  const num = (v: unknown) => {
+    const x = Number(v);
+    return Number.isFinite(x) ? Math.round(x * 100) / 100 : 0;
+  };
+  const data = Number(o.issue_date);
+  const total = num(o.total_value);
+  return {
+    origem: "shopee",
+    resumida: true,
+    numero,
+    serie: String(o.series_number ?? "").trim(),
+    chave,
+    emitidaEm: data > 0 ? new Date(data > 1e12 ? data : data * 1000).toISOString() : null,
+    produtos: num(o.products_total_value) || total,
+    frete: 0,
+    seguro: 0,
+    desconto: 0,
+    outras: 0,
+    ipi: 0,
+    st: 0,
+    total,
+    impostos: [],
+  };
+}
 
 export type RespostaNota = { ok: true; nota: NotaFiscal } | { ok: false; motivo: "sem_nota" | "sem_conexao" | "erro"; mensagem: string };
 

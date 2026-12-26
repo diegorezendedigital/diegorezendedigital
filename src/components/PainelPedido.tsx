@@ -188,7 +188,7 @@ export default function PainelPedido<I extends ItemPainel>({ pedido: l, loja, on
     return c && Date.now() - c.quando < 10 * 60 * 1000 ? c.r : "carregando";
   });
   useEffect(() => {
-    if (l.mp !== "mercado_livre" || nota !== "carregando") return;
+    if ((l.mp !== "mercado_livre" && l.mp !== "shopee") || nota !== "carregando") return;
     let vivo = true;
     apiFetch<RespostaNota>("/api/vendas/nota-fiscal", { method: "POST", body: JSON.stringify({ sale_ids: chaveExtrato.split(",") }) })
       .then((r) => {
@@ -327,9 +327,9 @@ export default function PainelPedido<I extends ItemPainel>({ pedido: l, loja, on
   const corSobra = l.sobra < 0 ? "text-red-700" : "text-emerald-700";
   const linkMl = l.mp === "mercado_livre" ? `https://www.mercadolivre.com.br/vendas/${l.pedidosML[0] || l.pedido}/detalhe` : "";
 
-  // Nota fiscal (só Mercado Livre): seção depois da comissão em detalhe; a linha fechada já diz se a nota foi lida
+  // Nota fiscal (Mercado Livre e Shopee): seção depois da comissão em detalhe; a linha fechada já diz se a nota foi lida
   const secaoNota =
-    l.mp === "mercado_livre" ? (
+    l.mp === "mercado_livre" || l.mp === "shopee" ? (
       <section aria-labelledby="painel-nota" aria-busy={nota === "carregando"}>
         <h3 id="painel-nota">
           <button
@@ -377,7 +377,7 @@ export default function PainelPedido<I extends ItemPainel>({ pedido: l, loja, on
           <div id="painel-nota-corpo" className="pt-1">
             <div className="rounded-xl bg-slate-50 p-3 text-xs tabular-nums">
               {nota === "carregando" ? (
-                <p className="text-slate-500">Buscando a nota no Mercado Livre…</p>
+                <p className="text-slate-500">Buscando a nota {NO_MP[l.mp] ?? "no marketplace"}…</p>
               ) : !nota.ok ? (
                 <p className="leading-relaxed text-slate-600">{nota.mensagem}</p>
               ) : (
@@ -386,7 +386,7 @@ export default function PainelPedido<I extends ItemPainel>({ pedido: l, loja, on
                     NF-e {nota.nota.numero ? `nº ${nota.nota.numero}` : ""}
                     {nota.nota.serie ? `, série ${nota.nota.serie}` : ""}
                     {nota.nota.emitidaEm ? `, emitida em ${new Date(nota.nota.emitidaEm).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}` : ""}.{" "}
-                    {nota.nota.origem === "emissor_ml" ? "Emitida pelo emissor do Mercado Livre." : "XML anexado na venda."}
+                    {nota.nota.origem === "emissor_ml" ? "Emitida pelo emissor do Mercado Livre." : nota.nota.origem === "shopee" ? "Nota enviada para a Shopee." : "XML anexado na venda."}
                   </p>
                   <dl className="mt-1.5">
                     {(
@@ -410,11 +410,23 @@ export default function PainelPedido<I extends ItemPainel>({ pedido: l, loja, on
                           </dd>
                         </div>
                       ))}
+                    {nota.nota.resumida && Math.abs(nota.nota.total - nota.nota.produtos) > 0.004 && (
+                      <div className="flex items-baseline justify-between gap-3 py-1">
+                        <dt className="text-slate-600">{nota.nota.total > nota.nota.produtos ? "Frete e outros valores" : "Descontos"}</dt>
+                        <dd className="text-slate-800">
+                          {nota.nota.total > nota.nota.produtos ? "" : "− "}
+                          {brl(Math.abs(nota.nota.total - nota.nota.produtos))}
+                        </dd>
+                      </div>
+                    )}
                     <div className="mt-1 flex items-baseline justify-between gap-3 border-t border-slate-200 pt-2 font-semibold text-slate-900">
                       <dt>Total da nota</dt>
                       <dd>{brl(nota.nota.total)}</dd>
                     </div>
                   </dl>
+                  {nota.nota.resumida && (
+                    <p className="mt-2 leading-snug text-slate-500">A Shopee informa só o número, a chave e os totais da nota. O frete, as despesas e os impostos não vêm separados.</p>
+                  )}
                   {nota.nota.impostos.length > 0 && (
                     <div className="mt-2 border-t border-slate-200 pt-2">
                       <p className="font-medium text-slate-700">Impostos destacados na nota</p>

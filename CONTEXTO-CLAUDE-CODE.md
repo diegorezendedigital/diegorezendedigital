@@ -377,3 +377,11 @@ Regra do Diego: peça da bermuda = R$ 20; kit = quantidade × R$ 20 (2 → R$ 40
 ## v2.177.5 — Cabeçalhos "Envio" e "NF" presos no topo; célula da NF no total
 - Diego: "o envio e a nf não estão congelados". Os `<th>` de Envio e NF eram simples; agora têm as mesmas classes do `cab()` (sticky z-20 bg-white, top 0, sombra).
 - A linha "Total do período" (tfoot) não tinha a célula da coluna NF (v2.177.4): os totais depois do frete do comprador ficavam uma coluna para a esquerda. Célula vazia adicionada.
+
+## v2.178.0 — Nota fiscal da Shopee; teste da nota nos pedidos normais da TikTok
+- Shopee: o detalhe do pedido (`get_order_detail`) traz `invoice_data` (number, series_number, access_key, issue_date, total_value, products_total_value), a nota que o vendedor enviou para a Shopee. Sem XML: frete, despesas e impostos não vêm separados (`NotaFiscal.resumida`, origem "shopee"). Campos tirados de uma biblioteca que espelha a API (documentação oficial não aberta): não conferido com pedido real.
+  - `notaDaShopee(inv)` em `src/lib/nota-fiscal.ts`: undefined = a Shopee não mandou o campo (não grava nada); null = sem nota; senão o resumo.
+  - Sincronização: `invoice_data` entra em `response_optional_fields` (sem chamada a mais) e `gravarNotasPorPedido` grava por order_number ("sem nota" não apaga nota lida). Log "nota fiscal Shopee (sincronização)" com contagens (pedidos, com_o_campo, com_nota).
+  - Painel/tabela: `notaFiscalShopee(storeId, shopId, orderSn)` (`src/lib/server/nota-fiscal-shopee.ts`) na rota `/api/vendas/nota-fiscal`; sem o campo, loga só os nomes dos campos ("nota fiscal Shopee sem o campo invoice_data"). Seção "Nota fiscal" e coluna NF valem para ML e Shopee; na Shopee, a diferença entre total e produtos aparece como "Frete e outros valores" e um aviso explica o resumo.
+- Gravação compartilhada em `src/lib/server/nota-vendas.ts` (`gravarNotaVendas` por ids, `gravarNotasPorPedido` por pedido).
+- TikTok: botão "Testar nota dos pedidos (TikTok)" no menu Diagnóstico da tela de pedidos (`tipo: "pedidos"` na sonda `/api/tiktok/pedidos/amostra-sonda`): examina os 3 pedidos normais mais recentes já enviados (pedido + pacote) atrás de campos de nota. A sonda agora mascara CPF, CNPJ e números longos (chave de acesso) e mostra só os 4 últimos dígitos.

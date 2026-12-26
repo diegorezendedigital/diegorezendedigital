@@ -3,6 +3,8 @@ import { exigirAba, supabaseAdmin, userFromRequest } from "@/lib/server/supabase
 import { shopeeGet, tokenShopee } from "@/lib/server/shopee";
 import { arquivarCanceladas } from "@/lib/server/vendas-canceladas";
 import { gravarEnvio } from "@/lib/server/status-envio";
+import { gravarNotasPorPedido } from "@/lib/server/nota-vendas";
+import { notaDaShopee, type RespostaNota } from "@/lib/nota-fiscal";
 import { envioShopee } from "@/lib/envio";
 import type { Envio } from "@/lib/envio";
 import { calcularLucro } from "@/lib/pricing";
@@ -36,6 +38,7 @@ type Pedido = {
   update_time?: number;
   recipient_address?: { state?: string };
   item_list?: ItemPedido[];
+  invoice_data?: unknown; // nota fiscal enviada para a Shopee (Brasil)
 };
 type Renda = {
   commission_fee?: number; // bruta
@@ -105,7 +108,7 @@ export async function POST(req: Request) {
 
     const det = await shopeeGet<{ response?: { order_list?: Pedido[] } }>(token, shopId, "/api/v2/order/get_order_detail", {
       order_sn_list: sns.join(","),
-      response_optional_fields: "item_list,recipient_address,pay_time,total_amount",
+      response_optional_fields: "item_list,recipient_address,pay_time,total_amount,invoice_data",
     });
     const pedidos = (det.response?.order_list ?? []).filter((p) => !NAO_CONTAM.has(String(p.order_status)) && (p.item_list?.length ?? 0) > 0);
 
@@ -355,6 +358,21 @@ export async function POST(req: Request) {
       if (e) envios.set(p.order_sn, e);
     });
     await gravarEnvio(admin, storeId, MARKETPLACE_ID, envios);
+
+    // Nota fiscal de cada pedido desta página, do mesmo detalhe (sem chamada a mais). Sem o campo na resposta, não grava nada.
+    const notas = new Map<string, RespostaNota>();
+    let comCampo = 0;
+    pedidos.forEach((p) => {
+      const nota = notaDaShopee(p.invoice_data);
+      if (nota === undefined) return;
+      comCampo++;
+      notas.set(p.order_sn, nota ? { ok: true, nota } : { ok: false, motivo: "sem_nota", mensagem: "" });
+    });
+    await gravarNotasPorPedido(admin, storeId, MARKETPLACE_ID, notas);
+    if (pedidos.length) {
+      const lidas = Array.from(notas.values()).filter((r) => r.ok).length;
+      console.log("nota fiscal Shopee (sincronização)", { pedidos: pedidos.length, com_o_campo: comCampo, com_nota: lidas });
+    }
 
     if (!proxima) await admin.from("shopee_connections").update({ last_synced_at: new Date().toISOString() }).eq("store_id", storeId).eq("shop_id", shopId);
     return resposta({ processed: pedidos.length, imported: importadas, listings_created: anunciosCriados });

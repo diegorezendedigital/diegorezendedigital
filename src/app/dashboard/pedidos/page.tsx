@@ -381,13 +381,13 @@ export default function PedidosPage() {
   const [modalLojas, setModalLojas] = useState<null | "pedidos" | "custos" | "sem_custo">(null);
   // Sondagem: procura a nota fiscal (chave/valor) nos pedidos de amostra da TikTok
   const [sondaNota, setSondaNota] = useState<{ rodando: boolean; texto: string }>({ rodando: false, texto: "" });
-  async function sondarNotaAmostra() {
+  async function sondarNotaAmostra(tipo: "amostras" | "pedidos") {
     setSondaNota({ rodando: true, texto: "" });
     try {
       const { accounts } = await apiFetch<{ accounts: { shop_id: string; shop_name: string | null }[] }>("/api/tiktok/accounts");
       const partes: string[] = [];
       for (const c of accounts ?? []) {
-        const r = await apiFetch<unknown>("/api/tiktok/pedidos/amostra-sonda", { method: "POST", body: JSON.stringify({ shop_id: c.shop_id, days: 30 }) });
+        const r = await apiFetch<unknown>("/api/tiktok/pedidos/amostra-sonda", { method: "POST", body: JSON.stringify({ shop_id: c.shop_id, days: 30, tipo }) });
         partes.push(`### ${c.shop_name ?? c.shop_id}\n${JSON.stringify(r, null, 2)}`);
       }
       setSondaNota({ rodando: false, texto: partes.join("\n\n") || "Nenhuma loja da TikTok conectada." });
@@ -968,7 +968,7 @@ export default function PedidosPage() {
   const inicioPagina = (paginaAtual - 1) * porPagina;
   const daPagina = useMemo(() => ordenados.slice(inicioPagina, inicioPagina + porPagina), [ordenados, inicioPagina, porPagina]);
 
-  // Nota fiscal (Mercado Livre): lê sozinho a nota dos pedidos da página que ainda não têm leitura guardada.
+  // Nota fiscal (Mercado Livre e Shopee): lê sozinho a nota dos pedidos da página que ainda não têm leitura guardada.
   // "Sem nota" é lido de novo depois de 6 horas (a nota costuma sair no envio). Cada pedido uma vez por visita.
   const [notasLidas, setNotasLidas] = useState<Record<string, EstadoNota>>({});
   const tentouNota = useRef(new Set<string>());
@@ -977,7 +977,7 @@ export default function PedidosPage() {
     const faltam = daPagina
       .filter(
         (g) =>
-          g.mp === "mercado_livre" &&
+          (g.mp === "mercado_livre" || g.mp === "shopee") &&
           !tentouNota.current.has(g.pedido) &&
           (g.nf == null || (g.nf === "sem_nota" && (!g.nfEm || agora - new Date(g.nfEm).getTime() > 6 * 3600 * 1000))),
       )
@@ -1132,8 +1132,11 @@ export default function PedidosPage() {
                   {reprocessandoCustos ? "Reprocessando custos…" : "Reprocessar custos"}
                 </button>
                 <p className="px-2 pb-1 pt-2 text-xs font-medium text-slate-500">Diagnóstico</p>
-                <button className="block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-slate-50 disabled:opacity-50" onClick={sondarNotaAmostra} disabled={sondaNota.rodando} title="Teste: procura a nota fiscal (chave e valor) nos pedidos de amostra da TikTok dos últimos 30 dias">
+                <button className="block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-slate-50 disabled:opacity-50" onClick={() => sondarNotaAmostra("amostras")} disabled={sondaNota.rodando} title="Teste: procura a nota fiscal (chave e valor) nos pedidos de amostra da TikTok dos últimos 30 dias">
                   {sondaNota.rodando ? "Procurando…" : "Testar nota das amostras"}
+                </button>
+                <button className="block w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-slate-50 disabled:opacity-50" onClick={() => sondarNotaAmostra("pedidos")} disabled={sondaNota.rodando} title="Teste: procura a nota fiscal (chave e valor) nos pedidos normais da TikTok Shop já enviados">
+                  {sondaNota.rodando ? "Procurando…" : "Testar nota dos pedidos (TikTok)"}
                 </button>
               </div>
             </details>
@@ -1143,7 +1146,7 @@ export default function PedidosPage() {
           </div>
           {sondaNota.texto && (
             <details open className="w-full max-w-3xl rounded border border-slate-200 bg-white p-2 text-xs text-slate-700">
-              <summary className="cursor-pointer font-medium">Resultado do teste da nota das amostras</summary>
+              <summary className="cursor-pointer font-medium">Resultado do teste da nota (TikTok)</summary>
               <pre className="mt-2 max-h-96 overflow-auto whitespace-pre-wrap break-all">{sondaNota.texto}</pre>
             </details>
           )}
@@ -1658,7 +1661,7 @@ export default function PedidosPage() {
                     {cab("afiliado", "Afiliado", "whitespace-nowrap px-2 py-3", true, "Comissão paga ao afiliado/criador e de onde veio a venda")}
                     {cab("frete", "Frete", "whitespace-nowrap px-2 py-3", true, "Frete pago por você")}
                     {cab("freteComprador", "Frete compr.", "whitespace-nowrap px-2 py-3", true, "Frete pago pelo comprador: informativo, não entra no lucro")}
-                    <th className="sticky z-20 whitespace-nowrap bg-white px-1 py-3 text-center shadow-[0_1px_0_#e2e8f0]" style={{ top: 0 }} title="Nota fiscal do pedido, lida no Mercado Livre">
+                    <th className="sticky z-20 whitespace-nowrap bg-white px-1 py-3 text-center shadow-[0_1px_0_#e2e8f0]" style={{ top: 0 }} title="Nota fiscal do pedido, lida no Mercado Livre e na Shopee">
                       NF
                     </th>
                     {cab("impostos", "Impostos", "whitespace-nowrap px-2 py-3", true)}
@@ -2155,11 +2158,11 @@ function BotaoCopiar({ texto, rotulo }: { texto: string; rotulo: string }) {
   );
 }
 // Balãozinho que explica de onde veio o número (aparece ao passar o mouse).
-// Nota fiscal na tabela (só Mercado Livre): ✓ verde quando foi lida, ponto âmbar quando o marketplace não tem a nota
+// Nota fiscal na tabela (Mercado Livre e Shopee): ✓ verde quando foi lida, ponto âmbar quando o marketplace não tem a nota
 function SinalNota({ estado, mp }: { estado: EstadoNota | null; mp: string }) {
-  if (mp !== "mercado_livre")
+  if (mp !== "mercado_livre" && mp !== "shopee")
     return (
-      <span className="text-slate-300" title="A leitura da nota fiscal ainda é só para o Mercado Livre.">
+      <span className="text-slate-300" title="A leitura da nota fiscal ainda não existe para este marketplace.">
         —
       </span>
     );
@@ -2180,7 +2183,14 @@ function SinalNota({ estado, mp }: { estado: EstadoNota | null; mp: string }) {
     );
   if (estado && estado !== "erro")
     return (
-      <Tip titulo="Nota fiscal não encontrada" nota="O Mercado Livre ainda não tem a nota deste pedido, nem pelo emissor dele nem anexada na venda. Ela é procurada de novo depois de algumas horas.">
+      <Tip
+        titulo="Nota fiscal não encontrada"
+        nota={
+          mp === "shopee"
+            ? "A Shopee ainda não tem a nota deste pedido (ela é enviada para a Shopee antes do envio). Ela é procurada de novo depois de algumas horas."
+            : "O Mercado Livre ainda não tem a nota deste pedido, nem pelo emissor dele nem anexada na venda. Ela é procurada de novo depois de algumas horas."
+        }
+      >
         <span className="block h-2 w-2 rounded-full bg-amber-500" aria-hidden="true" />
         <span className="sr-only">Nota não encontrada</span>
       </Tip>
