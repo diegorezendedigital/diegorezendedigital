@@ -7,7 +7,8 @@ export type LinhaPdf = {
   preco: number | null; // null: não chega na margem com essas taxas
   comissaoTarifa: number;
   envio: number | null; // null: sem envio nesta conta
-  afiliadoAds: number;
+  afiliado: number;
+  ads: number;
   imposto: number;
   custo: number; // custo do produto + custo extra
   sobra: number;
@@ -35,7 +36,7 @@ const limpo = (t: string) =>
     .replace(/[\u201c\u201d]/g, '"')
     .replace(/\u2026/g, "...");
 
-const reais = (v: number) => limpo(v.toLocaleString("pt-BR", { style: "currency", currency: "BRL" }));
+const valor = (v: number) => limpo(v.toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 const porcento = (v: number) => `${limpo(v.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }))}%`;
 
 function rgb(hex: string): [number, number, number] {
@@ -114,15 +115,16 @@ export async function pdfMargens(d: DadosPdf): Promise<ArrayBuffer> {
 
   // Tabela
   const col = [
-    { t: "Marketplace", w: 38 },
-    { t: "Preço", w: 20 },
-    { t: "Comissão\ne tarifas", w: 23 },
-    { t: "Envio", w: 16 },
-    { t: "Afiliado\ne ads", w: 18 },
+    { t: "Marketplace", w: 32 },
+    { t: "Preço", w: 19 },
+    { t: "Comissão\ne tarifas", w: 21 },
+    { t: "Envio", w: 15 },
+    { t: "Afiliado", w: 16 },
+    { t: "Ads", w: 15 },
     { t: "Imposto", w: 16 },
-    { t: "Custo", w: 17 },
-    { t: "Sobra", w: 17 },
-    { t: "Margem", w: 17 },
+    { t: "Custo", w: 16 },
+    { t: "Sobra", w: 16 },
+    { t: "Margem", w: 16 },
   ];
   const xs: number[] = [];
   col.reduce((x, c) => {
@@ -130,6 +132,8 @@ export async function pdfMargens(d: DadosPdf): Promise<ArrayBuffer> {
     return x + c.w;
   }, L);
 
+  texto("Valores em reais (R$) por venda", L, y - 1.5, { tam: 7.5, cor: APAGADO });
+  y += 1;
   const cabecalho = () => {
     doc.setFillColor(...FUNDO);
     doc.rect(L, y, W, 10, "F");
@@ -161,18 +165,19 @@ export async function pdfMargens(d: DadosPdf): Promise<ArrayBuffer> {
     doc.circle(xs[0] + 3.2, base - 1.2, 1.5, "F");
     texto(l.nome, xs[0] + 6.5, base, { tam: 9, negrito: true, cor: TINTA });
     const celula = (i: number, v: string, o: { negrito?: boolean; cor?: [number, number, number] } = {}) =>
-      texto(v, xs[i] + col[i].w - 2, base, { tam: 9, direita: true, negrito: o.negrito, cor: o.cor ?? TEXTO });
+      texto(v, xs[i] + col[i].w - 2, base, { tam: 8.5, direita: true, negrito: o.negrito, cor: o.cor ?? TEXTO });
     if (l.preco == null) {
       texto("Não chega na margem com essas tarifas", xs[1] + 2, base, { tam: 8.5, cor: VERMELHO });
     } else {
-      celula(1, reais(l.preco), { negrito: true, cor: TINTA });
-      celula(2, reais(l.comissaoTarifa));
-      celula(3, l.envio == null ? "-" : reais(l.envio));
-      celula(4, l.afiliadoAds > 0.004 ? reais(l.afiliadoAds) : "-");
-      celula(5, reais(l.imposto));
-      celula(6, reais(l.custo));
-      celula(7, reais(l.sobra), { negrito: true, cor: TINTA });
-      celula(8, porcento(l.margem), { negrito: true, cor: l.sobra < 0 ? VERMELHO : VERDE });
+      celula(1, valor(l.preco), { negrito: true, cor: TINTA });
+      celula(2, valor(l.comissaoTarifa));
+      celula(3, l.envio == null ? "-" : valor(l.envio));
+      celula(4, l.afiliado > 0.004 ? valor(l.afiliado) : "-");
+      celula(5, l.ads > 0.004 ? valor(l.ads) : "-");
+      celula(6, valor(l.imposto));
+      celula(7, valor(l.custo));
+      celula(8, valor(l.sobra), { negrito: true, cor: TINTA });
+      celula(9, porcento(l.margem), { negrito: true, cor: l.sobra < 0 ? VERMELHO : VERDE });
     }
     notas.forEach((n, k) => texto(n, xs[0] + 6.5, base + 4 + k * 3.4, { tam: 7, cor: APAGADO }));
     y += alt;
@@ -188,7 +193,7 @@ export async function pdfMargens(d: DadosPdf): Promise<ArrayBuffer> {
     y = 16;
   }
   const n1 = texto(
-    "Preço: o que o comprador paga. Sobra: o que fica depois do custo, das tarifas do marketplace, do envio, do afiliado, da publicidade e do imposto. Margem: sobra dividida pelo preço.",
+    "Preço: o que o comprador paga. Sobra: o que fica depois do custo, das tarifas do marketplace, do envio, do afiliado, dos ads e do imposto. Margem: sobra dividida pelo preço.",
     L,
     y,
     { tam: 7.5, cor: APAGADO, largura: W },

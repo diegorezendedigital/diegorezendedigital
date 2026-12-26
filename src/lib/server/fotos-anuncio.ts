@@ -20,7 +20,6 @@ const HOSTS_ANUNCIO = [
   "magalu.com",
   "shein.com",
   "shein.com.br",
-  "americanas.com.br",
   "casasbahia.com.br",
   "pontofrio.com.br",
   "extra.com.br",
@@ -44,8 +43,6 @@ const HOSTS_FOTO = [
   "magazineluiza.com.br",
   "ltwebstatic.com",
   "shein.com",
-  "americanas.com.br",
-  "b2wdigital.com",
   "casasbahia.com.br",
   "kabum.com.br",
   "alicdn.com",
@@ -198,7 +195,7 @@ export type ResultadoFotos = { ok: true; dados: FotosAnuncio } | { ok: false; me
 
 export async function fotosDoAnuncio(storeId: string, link: string): Promise<ResultadoFotos> {
   const u0 = urlSegura(link, HOSTS_ANUNCIO);
-  if (!u0) return { ok: false, mensagem: "Cole o link de um anúncio do Mercado Livre, Shopee, TikTok Shop, Amazon, Magalu, Shein, Americanas ou Casas Bahia (começando com https://)." };
+  if (!u0) return { ok: false, mensagem: "Cole o link de um anúncio do Mercado Livre, da Shopee ou da TikTok Shop (começando com https://)." };
   const u = await resolverLink(u0);
   const h = u.hostname.toLowerCase();
   const tentativas: (() => Promise<FotosAnuncio | null>)[] = [];
